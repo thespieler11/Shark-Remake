@@ -1,0 +1,151 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Shark! Remake",
+  "repo": "thespieler11/Shark-Remake",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Shark! Hunting the Great White (2001) — shark_base.zipfs or install folder",
+      "help": "Select shark_base.zipfs (107.7 MB) or your installed 2001 Shark! Hunting the Great White game folder.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "zipfs",
+            "scs"
+          ]
+        },
+        {
+          "type": "folder"
+        }
+      ],
+      "dumps": [
+        {
+          "name": "Shark! Hunting the Great White (2001 PC) - shark_base.zipfs",
+          "size": 112910610,
+          "crc32": "1df904cf"
+        }
+      ]
+    }
+  ],
+  "prepare": {
+    "program": [
+      "prepare_recomp.cmd"
+    ],
+    "args": [
+      "--game={input:game}",
+      "--data={data}",
+      "--out={data}/retail_cache"
+    ],
+    "label": "Extracting 2001 Shark! assets into local runtime cache",
+    "done": [
+      "{data}/retail_cache/cache_manifest.json"
+    ],
+    "keeps_copy": true
+  },
+  "start": {
+    "program": [
+      "SharkRemake.exe"
+    ],
+    "args": [
+      "-SharkRetailCache={data}/retail_cache",
+      "-UserDir={data}"
+    ],
+    "env": {
+      "SHARK_RETAIL_CACHE": "{data}/retail_cache"
+    }
+  },
+  "folders": {
+    "game": [
+      {
+        "path": "{data}/retail_cache"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{data}/Saved/Logs"
+      }
+    ],
+    "screenshots": [
+      {
+        "path": "{data}/Saved/Screenshots/Windows"
+      }
+    ],
+    "mods": [
+      {
+        "path": "{data}/Mods"
+      }
+    ]
+  },
+  "saves": [
+    "{data}/Saved/SaveGames"
+  ],
+  "actions": [
+    {
+      "id": "mods",
+      "label": "Open Mods Folder",
+      "open": "mods"
+    },
+    {
+      "id": "screenshots",
+      "label": "Open Screenshots Folder",
+      "help": "Opens the folder where F12 instant PNG screenshots are saved.",
+      "open": "screenshots"
+    },
+    {
+      "id": "logs",
+      "label": "Open Logs Folder",
+      "open": "logs"
+    }
+  ],
+  "settings": [
+    {
+      "id": "display_mode",
+      "label": "Launch Display Mode",
+      "help": "Overrides startup window mode (in-game Settings also remembers your preference).",
+      "in": "args",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Game Default",
+          "args": []
+        },
+        {
+          "label": "Borderless Fullscreen",
+          "args": [
+            "-borderless"
+          ]
+        },
+        {
+          "label": "Exclusive Fullscreen",
+          "args": [
+            "-fullscreen"
+          ]
+        },
+        {
+          "label": "Windowed",
+          "args": [
+            "-windowed"
+          ]
+        }
+      ]
+    }
+  ],
+  "looks": {
+    "allowed": true,
+    "graphics": "d3d12"
+  },
+  "system": {
+    "windows": {
+      "version": "10",
+      "graphics": {
+        "d3d12": "12"
+      }
+    }
+  },
+  "exit_codes": {
+    "0": "ok"
+  }
+}

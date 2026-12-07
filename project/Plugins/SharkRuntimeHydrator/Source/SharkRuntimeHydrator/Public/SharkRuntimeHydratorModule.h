@@ -1,0 +1,68 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Modules/ModuleInterface.h"
+#include "Modules/ModuleManager.h"
+#include "SharkHydratorTypes.h"
+
+class UWorld;
+class UObject;
+class FSharkHydratorManifest;
+class FSharkAudioDecoderOverride;
+class FSharkTextHydrator;
+
+class SHARKRUNTIMEHYDRATOR_API FSharkRuntimeHydratorModule : public IModuleInterface
+{
+public:
+	static FSharkRuntimeHydratorModule& Get();
+	static bool IsAvailable();
+
+	virtual void StartupModule() override;
+	virtual void ShutdownModule() override;
+
+	/** Re-scan currently loaded assets and hydrate any manifest entries not yet hydrated. */
+	void SweepLoadedAssets();
+
+	/** Rebuild HISM trees, static mesh bounds/physics, and hydrate Blueprint text in the given world. */
+	void OnWorldReady(UWorld* World);
+
+	/** Hydrate a single loaded asset if it belongs to the manifest. Safe to call repeatedly. */
+	bool HydrateObjectIfNeeded(UObject* Object);
+
+	bool IsCacheReady() const { return bCacheReady; }
+	const FString& GetRetailCacheDir() const { return RetailCacheDir; }
+	const FSharkHydratorStats& GetStats() const { return Stats; }
+	const FSharkTextHydrator* GetTextHydrator() const { return TextHydrator.Get(); }
+
+private:
+	void TryInitializeRuntime();
+	void HandleHotfixableAssetLoaded(UObject* LoadedObject);
+	void HandlePostLoadMapWithWorld(UWorld* LoadedWorld);
+	void HandlePostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS);
+	void HandleActorSpawned(AActor* SpawnedActor);
+	void RegisterHotfixClasses();
+	void UnregisterHotfixClasses();
+
+	bool bRuntimeInitialized = false;
+	bool bCacheReady = false;
+	bool bHotfixClassesRegistered = false;
+	bool bIsHydrating = false;
+
+	FString RetailCacheDir;
+	FString ManifestFilePath;
+
+	TUniquePtr<FSharkHydratorManifest> Manifest;
+	TUniquePtr<FSharkAudioDecoderOverride> AudioOverride;
+	TUniquePtr<FSharkTextHydrator> TextHydrator;
+
+	// Tracks UObject instances already hydrated (keyed by FObjectKey so GC/reload re-hydrates cleanly).
+	TSet<FObjectKey> HydratedObjects;
+	// Tracks UWorld instances that already had actor-spawn delegate bound.
+	TSet<FObjectKey> BoundWorlds;
+
+	FSharkHydratorStats Stats;
+
+	FDelegateHandle OnHotfixableAssetLoadedHandle;
+	FDelegateHandle PostLoadMapHandle;
+	FDelegateHandle PostWorldInitHandle;
+};

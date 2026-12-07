@@ -1,5 +1,7 @@
 # Shark! Remake — Clean-Room UE 5.8 Recompiler
 
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 A public, clean-room **Unreal Engine 5.8** remaster & automated recompiler for the classic 2001 underwater hunting game ***Shark! Hunting the Great White*** (SCS Software / ValuSoft).
 
 - **Display Title**: `Shark! Remake`
@@ -32,7 +34,25 @@ A public, clean-room **Unreal Engine 5.8** remaster & automated recompiler for t
 
 ---
 
-## Prerequisites
+## RecompLauncher One-Click Easy Setup (Zero UE5 / Zero Python)
+
+Want to play immediately **without installing Unreal Engine 5.8 or Python**? Grab the portable clean-room Windows release from [**GitHub Releases**](https://github.com/thespieler11/Shark-Remake/releases):
+
+1. Download **`Shark-Remake-v1.0.0-Windows-x64.zip`** (~379 MB — contains ZERO copyrighted 2001 retail assets).
+2. **With [RecompLauncher](https://recomplauncher.com)** *(recommended)*: Add the release ZIP and point **Easy Setup** at your legally owned 2001 `shark_base.zipfs` (107.7 MB, CRC32 `1df904cf`) or installed 2001 game folder. RecompLauncher automatically runs `prepare_recomp.cmd` + native `shark_extract.exe` (~10 seconds) to hydrate your private local `retail_cache/` and launches `SharkRemake.exe` via our native C++ `SharkRuntimeHydrator` plugin!
+3. **Standalone Portable (no launcher)**: Extract the ZIP anywhere and run:
+   ```powershell
+   .\prepare_recomp.cmd --game="C:\Path\To\shark_base.zipfs" --data=".\data" --out=".\data\retail_cache"
+   .\SharkRemake.exe -SharkRetailCache=".\data\retail_cache" -UserDir=".\data"
+   ```
+
+> All saves, logs, and `F12` instant screenshots stay cleanly inside `{data}\Saved\`. See [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for open-licensed coral/sky attributions.
+
+---
+
+## Building From Source (UE 5.8 + Python)
+
+### Prerequisites
 
 1. **Windows 10 or 11 (64-bit)** with a DirectX 12 GPU.
 2. **Unreal Engine 5.8** installed via Epic Games Launcher (default: `C:\Program Files\Epic Games\UE_5.8`).
@@ -40,7 +60,7 @@ A public, clean-room **Unreal Engine 5.8** remaster & automated recompiler for t
    ```powershell
    pip install numpy pillow
    ```
-4. **Legally owned retail installation** of *Shark! Hunting the Great White* (2001), containing `base.scs` (or unpacked `maps/`, `models/`, `textures/`, `sound/`, `scripts/` folders).
+4. **Legally owned retail installation** of *Shark! Hunting the Great White* (2001), containing `shark_base.zipfs` / `base.scs` (or unpacked `maps/`, `models/`, `textures/`, `sound/`, `scripts/` folders).
 
 ---
 

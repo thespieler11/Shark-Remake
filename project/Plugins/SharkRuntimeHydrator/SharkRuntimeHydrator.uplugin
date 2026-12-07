@@ -1,0 +1,20 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0.0",
+	"FriendlyName": "Shark Runtime Hydrator",
+	"Description": "Clean-room UE 5.8 Shipping-safe runtime hydrator for 2001 retail-derived textures, static meshes, skeletal meshes, audio, and text.",
+	"Category": "Runtime",
+	"CreatedBy": "SharkRemake Project",
+	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"IsExperimentalVersion": false,
+	"Installed": false,
+	"Modules": [
+		{
+			"Name": "SharkRuntimeHydrator",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}

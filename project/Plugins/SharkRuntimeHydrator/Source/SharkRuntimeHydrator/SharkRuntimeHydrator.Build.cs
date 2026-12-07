@@ -1,0 +1,30 @@
+using UnrealBuildTool;
+
+public class SharkRuntimeHydrator : ModuleRules
+{
+	public SharkRuntimeHydrator(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine"
+		});
+
+		PrivateDependencyModuleNames.AddRange(new string[]
+		{
+			"RenderCore",
+			"RHI",
+			"ImageCore",
+			"ImageWrapper",
+			"Json",
+			"JsonUtilities",
+			"AudioExtensions",
+			"AudioMixer",
+			"PhysicsCore",
+			"Chaos"
+		});
+	}
+}
