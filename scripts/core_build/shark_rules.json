@@ -1,0 +1,95 @@
+{
+  "species": [
+    "blue",
+    "bull",
+    "hammer",
+    "lemon",
+    "mako",
+    "megalodon",
+    "tiger",
+    "white",
+    "wtip"
+  ],
+  "species_assets": {
+    "blue": [
+      "DA_S_blue_shark",
+      "DA_S_blue_shark2",
+      "DA_S_blue_var"
+    ],
+    "bull": [
+      "DA_S_bull_shark",
+      "DA_S_bull_var"
+    ],
+    "hammer": [
+      "DA_S_hammer_shark",
+      "DA_S_hammer_var"
+    ],
+    "lemon": [
+      "DA_S_lemon_shark",
+      "DA_S_lemon_var"
+    ],
+    "mako": [
+      "DA_S_mako_shark",
+      "DA_S_mako_var"
+    ],
+    "megalodon": [
+      "DA_S_megalodon"
+    ],
+    "tiger": [
+      "DA_S_tiger_shark",
+      "DA_S_tiger_var"
+    ],
+    "white": [
+      "DA_S_white_shark",
+      "DA_S_white_shark2",
+      "DA_S_white_var"
+    ],
+    "wtip": [
+      "DA_S_wtip",
+      "DA_S_wtip_var"
+    ]
+  },
+  "defaults": {
+    "random_mode": 0,
+    "count_min": 1,
+    "count_max": 3,
+    "count_clamp": [
+      1,
+      8
+    ],
+    "allow": {
+      "blue": true,
+      "bull": true,
+      "hammer": true,
+      "lemon": true,
+      "mako": true,
+      "megalodon": false,
+      "tiger": true,
+      "white": true,
+      "wtip": true
+    },
+    "weighting": "per_species_equal",
+    "empty_allow_fallback": "map_original_SharkTypes"
+  },
+  "map_overrides": {
+    "_key_note": "map keys = levels_cfg snake keys (mystery, crack_canyon, hawaii_wreck)",
+    "mystery": {
+      "_note": "Megalodon allowed here (random mode); all 9 species allowed.",
+      "allow": [
+        "megalodon"
+      ]
+    },
+    "crack_canyon": {
+      "_note": "Megalodon allowed here (random mode); all 9 species allowed.",
+      "allow": [
+        "megalodon"
+      ]
+    },
+    "hawaii_wreck": {
+      "_note": "Megalodon allowed here (random mode); all 9 species allowed.",
+      "allow": [
+        "megalodon"
+      ]
+    }
+  }
+}

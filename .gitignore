@@ -1,0 +1,99 @@
+# ==============================================================================
+# Shark! Remake (Shark-Remake) — Clean-Room Recompiler Repository
+# STRICT LEGAL / CLEAN-ROOM .gitignore
+# NEVER commit copyrighted 2001 retail assets, UE5 binaries, or build artifacts!
+# ==============================================================================
+
+# --- Unreal Engine generated & binary content directories ---
+Content/
+project/Content/
+Saved/
+project/Saved/
+Intermediate/
+project/Intermediate/
+DerivedDataCache/
+project/DerivedDataCache/
+Binaries/
+project/Binaries/
+Build/
+Packaged/
+build/
+work/
+out/
+ue5_export/
+extracted_fs/
+staged/
+
+# --- Unreal Engine binary asset & package formats ---
+*.uasset
+*.umap
+*.uexp
+*.ubulk
+*.uptnl
+*.pak
+*.ucas
+*.utoc
+*.bin
+*.upk
+
+# --- Compiled executables, libraries, debug symbols ---
+*.exe
+*.dll
+*.pdb
+*.lib
+*.so
+*.dylib
+*.msi
+*.zip
+*.7z
+*.rar
+*.tar
+*.tgz
+*.gz
+
+# --- Original 2001 Prism3D retail game formats ---
+*.scs
+*.pmd
+*.pmg
+*.gdt
+*.shd
+*.def
+*.scr
+*.sav
+
+# --- Retail / generated media & 3D assets (recompiled locally from user's 2001 copy) ---
+*.glb
+*.gltf
+*.fbx
+*.obj
+*.mtl
+*.wav
+*.ogg
+*.mp3
+*.dds
+*.tga
+*.bmp
+*.hdr
+*.exr
+*.png
+*.jpg
+*.jpeg
+*.ico
+
+# --- Logs, temp, Python caches, IDE files ---
+*.log
+*.err
+*.out
+*.bak
+*.bak*
+*.tmp
+*.part
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+texvenv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

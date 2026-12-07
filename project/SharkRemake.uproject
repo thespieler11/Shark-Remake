@@ -1,0 +1,36 @@
+{
+    "FileVersion": 3,
+    "EngineAssociation": "5.8",
+    "Category": "",
+    "Description": "Shark! Hunting the Great White - Remastered (Clean-Room UE 5.8 Recompiler)",
+    "Plugins": [
+        {
+            "Name": "PythonScriptPlugin",
+            "Enabled": true
+        },
+        {
+            "Name": "EditorScriptingUtilities",
+            "Enabled": true
+        },
+        {
+            "Name": "Interchange",
+            "Enabled": true
+        },
+        {
+            "Name": "InterchangeEditor",
+            "Enabled": true
+        },
+        {
+            "Name": "InterchangeAssets",
+            "Enabled": true
+        },
+        {
+            "Name": "ModelingToolsEditorMode",
+            "Enabled": false
+        },
+        {
+            "Name": "Reflex",
+            "Enabled": false
+        }
+    ]
+}

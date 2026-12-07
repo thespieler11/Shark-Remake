@@ -1,0 +1,2595 @@
+{
+ "africa_reef": {
+  "Name": "AfricaReef",
+  "map": "/Game/Shark/Maps/L_AfricaReef",
+  "surf_z": 37.5,
+  "sky": "sky5",
+  "sharks_da": [
+   "bull_var",
+   "bull_var",
+   "blue_var"
+  ],
+  "shark_species": [
+   "blue",
+   "bull"
+  ],
+  "shark_count": 3,
+  "ai": {
+   "freeze_dist": 2000.0,
+   "flee_time": 15.0,
+   "attack_time": 15.0
+  },
+  "map_title": "AFRICA REEF",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": false,
+   "edit_shark_mats": false,
+   "shark_amb": 0,
+   "drone_vol": 0.25,
+   "ev": 1.78,
+   "sun_lux": 6.64,
+   "sun_vol": 30.0,
+   "rim_lux": 2.7,
+   "sky_int": 1.02,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 4.07,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.0068,
+    0.24,
+    0.271,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.0279,
+    0.0276,
+    1
+   ],
+   "murk": 0.079,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0034,
+    0.168,
+    0.2108,
+    1
+   ],
+   "murk_shallow": [
+    0.0136,
+    0.3841,
+    0.4141,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 0.61,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.119,
+   "shafts_per": 14,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.35,
+   "grain": 0.15,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 3.39,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "sun_pitch": -30,
+   "sun_color": [
+    1.0,
+    0.72,
+    0.45,
+    1
+   ],
+   "torch": 0,
+   "weather": {
+    "type": "clear_sunset",
+    "sky": "sky5",
+    "air_fog": 0.15,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25
+   },
+   "waves": {
+    "orig": {
+     "contrast": 0.2,
+     "x_amp": 4.0,
+     "y_amp": 2.0,
+     "x_freq": -1.2,
+     "x_period": 600.0
+    },
+    "amp": 6.0,
+    "wavelength": 1800.0,
+    "speed": 1.2,
+    "steep": 0.3,
+    "chop": 0.2
+   }
+  },
+  "world_scale": 1.5
+ },
+ "ajanta_temple": {
+  "Name": "AjantaTemple",
+  "map": "/Game/Shark/Maps/L_AjantaTemple",
+  "surf_z": 37.5,
+  "sky": "sky6",
+  "sharks_da": [
+   "wtip"
+  ],
+  "shark_species": [
+   "wtip"
+  ],
+  "shark_count": 2,
+  "ai": {
+   "freeze_dist": 2000.0,
+   "flee_time": 15.0,
+   "attack_time": 10.0
+  },
+  "map_title": "AJANTA TEMPLE",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": false,
+   "edit_shark_mats": false,
+   "shark_amb": 0,
+   "drone_vol": 0.25,
+   "ev": 1.11,
+   "sun_lux": 14.38,
+   "sun_vol": 30.0,
+   "rim_lux": 6.0,
+   "sky_int": 2.58,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 10.33,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.0172,
+    0.354,
+    0.3752,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.027,
+    0.0285,
+    1
+   ],
+   "murk": 0.072,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0086,
+    0.2478,
+    0.2918,
+    1
+   ],
+   "murk_shallow": [
+    0.0344,
+    0.5664,
+    0.5733,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 1.28,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.301,
+   "shafts_per": 14,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.35,
+   "grain": 0.15,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 8.61,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "torch": 0,
+   "weather": {
+    "type": "clear",
+    "sky": "sky6",
+    "air_fog": 0.1,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25
+   },
+   "waves": {
+    "orig": {
+     "contrast": 0.2,
+     "x_amp": 2.5,
+     "y_amp": 4.0,
+     "x_freq": -1.4,
+     "x_period": 400.0
+    },
+    "amp": 12.0,
+    "wavelength": 1200.0,
+    "speed": 1.4,
+    "steep": 0.3,
+    "chop": 0.2
+   }
+  },
+  "world_scale": 1.5
+ },
+ "australia_reef": {
+  "Name": "AustraliaReef",
+  "map": "/Game/Shark/Maps/L_AustraliaReef",
+  "surf_z": 37.5,
+  "sky": "sky3",
+  "sharks_da": [
+   "blue_shark",
+   "blue_shark"
+  ],
+  "shark_species": [
+   "blue"
+  ],
+  "shark_count": 2,
+  "ai": {
+   "freeze_dist": 2000.0,
+   "flee_time": 20.0,
+   "attack_time": 30.0
+  },
+  "map_title": "AUSTRALIA REEF",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": true,
+   "edit_shark_mats": false,
+   "shark_amb": 15,
+   "drone_vol": 0.6,
+   "ev": 3.0,
+   "sun_lux": 0.61,
+   "sun_vol": 30.0,
+   "rim_lux": 0.36,
+   "sky_int": 0.18,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 0.74,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.0012,
+    0.0185,
+    0.0298,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.0331,
+    0.0232,
+    1
+   ],
+   "murk": 0.093,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0006,
+    0.0129,
+    0.0232,
+    1
+   ],
+   "murk_shallow": [
+    0.0025,
+    0.0296,
+    0.0456,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 0.02,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.022,
+   "shafts_per": 0,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.7,
+   "grain": 0.35,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 0.61,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "sun_color": [
+    0.45,
+    0.6,
+    1.0,
+    1
+   ],
+   "sun_pitch": -60,
+   "torch": 220,
+   "weather": {
+    "type": "clear_night",
+    "sky": "sky3",
+    "air_fog": 0.2,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25
+   },
+   "waves": {
+    "orig": {
+     "contrast": 1.8,
+     "x_amp": 2.5,
+     "y_amp": 2.5,
+     "x_freq": -1.5,
+     "x_period": 600.0
+    },
+    "amp": 7.5,
+    "wavelength": 1800.0,
+    "speed": 1.5,
+    "steep": 0.3,
+    "chop": 1.8
+   }
+  },
+  "world_scale": 1.5
+ },
+ "california_beach": {
+  "Name": "CaliforniaBeach",
+  "map": "/Game/Shark/Maps/L_CaliforniaBeach",
+  "surf_z": 37.5,
+  "sky": "sky1",
+  "sharks_da": [
+   "lemon_shark",
+   "lemon_shark"
+  ],
+  "shark_species": [
+   "lemon"
+  ],
+  "shark_count": 2,
+  "ai": {
+   "freeze_dist": 2000.0,
+   "flee_time": 10.0,
+   "attack_time": 15.0
+  },
+  "map_title": "CALIFORNIA BEACH",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": false,
+   "edit_shark_mats": false,
+   "shark_amb": 0,
+   "drone_vol": 0.25,
+   "ev": 1.0,
+   "sun_lux": 14.68,
+   "sun_vol": 30.0,
+   "rim_lux": 6.0,
+   "sky_int": 3.36,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 13.45,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.8163,
+    1.1006,
+    1.4703,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.0302,
+    0.0255,
+    1
+   ],
+   "murk": 0.045,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.4082,
+    0.7704,
+    1.1436,
+    1
+   ],
+   "murk_shallow": [
+    1.6327,
+    1.7609,
+    2.2463,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 1.35,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.392,
+   "shafts_per": 14,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.35,
+   "grain": 0.15,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 11.21,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "torch": 0,
+   "weather": {
+    "type": "clear",
+    "sky": "sky1",
+    "air_fog": 0.07,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25
+   },
+   "waves": {
+    "orig": {
+     "contrast": 1.8,
+     "x_amp": 2.0,
+     "y_amp": 3.0,
+     "x_freq": -1.5,
+     "x_period": 500.0
+    },
+    "amp": 9.0,
+    "wavelength": 1500.0,
+    "speed": 1.5,
+    "steep": 0.3,
+    "chop": 1.8
+   }
+  },
+  "world_scale": 1.5,
+  "surf_z_bell_derived": 13.5
+ },
+ "caribic_reef": {
+  "Name": "CaribicReef",
+  "map": "/Game/Shark/Maps/L_CaribicReef",
+  "surf_z": 37.5,
+  "sky": "sky7",
+  "sharks_da": [
+   "mako_var",
+   "white_var",
+   "hammer_var"
+  ],
+  "shark_species": [
+   "hammer",
+   "mako",
+   "white"
+  ],
+  "shark_count": 3,
+  "ai": {
+   "freeze_dist": 2000.0,
+   "flee_time": 20.0,
+   "attack_time": 20.0
+  },
+  "map_title": "CARIBIC REEF",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": true,
+   "edit_shark_mats": false,
+   "shark_amb": 15,
+   "drone_vol": 0.6,
+   "ev": 1.35,
+   "sun_lux": 14.0,
+   "sun_vol": 30.0,
+   "rim_lux": 6.0,
+   "sky_int": 1.86,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 7.43,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.0124,
+    0.2798,
+    0.4805,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.0341,
+    0.0226,
+    1
+   ],
+   "murk": 0.09,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0062,
+    0.1959,
+    0.3737,
+    1
+   ],
+   "murk_shallow": [
+    0.0248,
+    0.4477,
+    0.734,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 1.2,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.217,
+   "shafts_per": 14,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.35,
+   "grain": 0.15,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 6.19,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "torch": 220,
+   "weather": {
+    "type": "clear",
+    "sky": "sky7",
+    "air_fog": 0.37,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25
+   },
+   "waves": {
+    "orig": {
+     "contrast": 1.8,
+     "x_amp": 2.2,
+     "y_amp": 4.0,
+     "x_freq": -1.7,
+     "x_period": 500.0
+    },
+    "amp": 12.0,
+    "wavelength": 1500.0,
+    "speed": 1.7,
+    "steep": 0.3,
+    "chop": 1.8
+   }
+  },
+  "world_scale": 1.5,
+  "surf_z_bell_derived": -10.5
+ },
+ "caribic_wreck": {
+  "Name": "CaribicWreck",
+  "map": "/Game/Shark/Maps/L_CaribicWreck",
+  "surf_z": 37.5,
+  "sky": "sky2",
+  "sharks_da": [
+   "hammer_shark",
+   "hammer_shark"
+  ],
+  "shark_species": [
+   "hammer"
+  ],
+  "shark_count": 2,
+  "ai": {},
+  "map_title": "CARIBIC WRECK",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": false,
+   "edit_shark_mats": false,
+   "shark_amb": 0,
+   "drone_vol": 0.25,
+   "ev": 1.07,
+   "sun_lux": 13.72,
+   "sun_vol": 30.0,
+   "rim_lux": 6.0,
+   "sky_int": 2.73,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 10.9,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.0182,
+    0.2942,
+    0.7054,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.0401,
+    0.0192,
+    1
+   ],
+   "murk": 0.074,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0091,
+    0.2059,
+    0.5486,
+    1
+   ],
+   "murk_shallow": [
+    0.0363,
+    0.4707,
+    1.0777,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 1.14,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.318,
+   "shafts_per": 14,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.35,
+   "grain": 0.15,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 9.08,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "torch": 0,
+   "weather": {
+    "type": "clear",
+    "sky": "sky2",
+    "air_fog": 0.2,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25
+   },
+   "waves": {
+    "orig": {
+     "contrast": 1.8,
+     "x_amp": 4.5,
+     "y_amp": 6.0,
+     "x_freq": 1.4,
+     "x_period": 400.0
+    },
+    "amp": 18.0,
+    "wavelength": 1200.0,
+    "speed": 1.4,
+    "steep": 0.3,
+    "chop": 1.8
+   }
+  },
+  "world_scale": 1.5
+ },
+ "crack_canyon": {
+  "Name": "CrackCanyon",
+  "map": "/Game/Shark/Maps/L_CrackCanyon",
+  "surf_z": 37.5,
+  "sky": "sky3",
+  "sharks_da": [
+   "white_var",
+   "mako_var",
+   "tiger_var"
+  ],
+  "shark_species": [
+   "mako",
+   "tiger",
+   "white"
+  ],
+  "shark_count": 3,
+  "ai": {
+   "freeze_dist": 1500.0,
+   "flee_time": 10.0,
+   "attack_time": 20.0
+  },
+  "map_title": "CRACK CANYON",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": true,
+   "edit_shark_mats": false,
+   "shark_amb": 15,
+   "drone_vol": 0.6,
+   "ev": 3.0,
+   "sun_lux": 0.61,
+   "sun_vol": 30.0,
+   "rim_lux": 0.36,
+   "sky_int": 0.12,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 0.5,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.0008,
+    0.0002,
+    0.0126,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.3629,
+    0.0021,
+    1
+   ],
+   "murk": 0.072,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0004,
+    0.0001,
+    0.0098,
+    1
+   ],
+   "murk_shallow": [
+    0.0017,
+    0.0002,
+    0.0193,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 0.02,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.014,
+   "shafts_per": 0,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.7,
+   "grain": 0.35,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 0.41,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "sun_color": [
+    0.45,
+    0.6,
+    1.0,
+    1
+   ],
+   "sun_pitch": -60,
+   "torch": 220,
+   "weather": {
+    "type": "storm",
+    "sky": "sky3",
+    "air_fog": 0.2,
+    "rain": 0.8,
+    "lightning_per_min": 6,
+    "thunder": true,
+    "wind_mps": 14,
+    "clouds": 0.95
+   },
+   "waves": {
+    "orig": {
+     "contrast": 1.8,
+     "x_amp": 3.0,
+     "y_amp": 5.0,
+     "x_freq": 2.3,
+     "x_period": 400.0
+    },
+    "amp": 75.0,
+    "wavelength": 2400.0,
+    "speed": 2.3,
+    "steep": 0.6,
+    "chop": 1.8
+   }
+  },
+  "world_scale": 1.5
+ },
+ "cuba_caves": {
+  "Name": "CubaCaves",
+  "map": "/Game/Shark/Maps/L_CubaCaves",
+  "surf_z": 37.5,
+  "sky": "sky6",
+  "sharks_da": [
+   "bull_shark"
+  ],
+  "shark_species": [
+   "bull"
+  ],
+  "shark_count": 2,
+  "ai": {
+   "freeze_dist": 2000.0,
+   "flee_time": 10.0,
+   "attack_time": 15.0
+  },
+  "map_title": "CUBA CAVES",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": false,
+   "edit_shark_mats": false,
+   "shark_amb": 0,
+   "drone_vol": 0.25,
+   "ev": 1.02,
+   "sun_lux": 14.38,
+   "sun_vol": 30.0,
+   "rim_lux": 6.0,
+   "sky_int": 2.91,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 11.65,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.0194,
+    0.4951,
+    1.0072,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.037,
+    0.0208,
+    1
+   ],
+   "murk": 0.065,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0097,
+    0.3466,
+    0.7834,
+    1
+   ],
+   "murk_shallow": [
+    0.0388,
+    0.7922,
+    1.5388,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 1.28,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.34,
+   "shafts_per": 14,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.35,
+   "grain": 0.15,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 9.7,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "torch": 0,
+   "weather": {
+    "type": "clear",
+    "sky": "sky6",
+    "air_fog": 0.1,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25
+   },
+   "waves": {
+    "orig": {
+     "contrast": 0.2,
+     "x_amp": 2.0,
+     "y_amp": 4.0,
+     "x_freq": 1.5,
+     "x_period": 300.0
+    },
+    "amp": 12.0,
+    "wavelength": 900.0,
+    "speed": 1.5,
+    "steep": 0.3,
+    "chop": 0.2
+   }
+  },
+  "world_scale": 1.5
+ },
+ "florida_platform": {
+  "Name": "FloridaPlatform",
+  "map": "/Game/Shark/Maps/L_FloridaPlatform",
+  "surf_z": 37.5,
+  "sky": "sky4",
+  "sharks_da": [
+   "white_shark2",
+   "blue_shark2"
+  ],
+  "shark_species": [
+   "blue",
+   "white"
+  ],
+  "shark_count": 2,
+  "ai": {
+   "freeze_dist": 800.0,
+   "flee_time": 20.0,
+   "attack_time": 40.0
+  },
+  "map_title": "FLORIDA PLATFORM",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": true,
+   "edit_shark_mats": false,
+   "shark_amb": 15,
+   "drone_vol": 0.6,
+   "ev": 3.0,
+   "sun_lux": 0.58,
+   "sun_vol": 30.0,
+   "rim_lux": 0.36,
+   "sky_int": 0.05,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 0.2,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.0008,
+    0.0002,
+    0.0009,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.0533,
+    0.0144,
+    1
+   ],
+   "murk": 0.25,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0004,
+    0.0002,
+    0.0007,
+    1
+   ],
+   "murk_shallow": [
+    0.0016,
+    0.0004,
+    0.0014,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 0.02,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.006,
+   "shafts_per": 0,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.7,
+   "grain": 0.35,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 0.17,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "sun_color": [
+    0.45,
+    0.6,
+    1.0,
+    1
+   ],
+   "sun_pitch": -60,
+   "torch": 220,
+   "weather": {
+    "type": "clear_night",
+    "sky": "sky4",
+    "air_fog": 3.0,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25
+   },
+   "waves": {
+    "orig": {
+     "contrast": 1.8,
+     "x_amp": 8.0,
+     "y_amp": 6.0,
+     "x_freq": 2.3,
+     "x_period": 400.0
+    },
+    "amp": 18.0,
+    "wavelength": 1200.0,
+    "speed": 2.3,
+    "steep": 0.3,
+    "chop": 1.8
+   }
+  },
+  "world_scale": 1.5,
+  "surf_z_bell_derived": 2173.5
+ },
+ "monterey_reef": {
+  "Name": "MontereyReef",
+  "map": "/Game/Shark/Maps/L_MontereyReef",
+  "surf_z": 37.5,
+  "sky": "sky2",
+  "sharks_da": [
+   "hammer_var",
+   "mako_var",
+   "blue_var"
+  ],
+  "shark_species": [
+   "blue",
+   "hammer",
+   "mako"
+  ],
+  "shark_count": 3,
+  "ai": {
+   "freeze_dist": 1000.0,
+   "flee_time": 10.0,
+   "attack_time": 20.0
+  },
+  "map_title": "MONTEREY REEF",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": false,
+   "edit_shark_mats": false,
+   "shark_amb": 0,
+   "drone_vol": 0.25,
+   "ev": 1.12,
+   "sun_lux": 13.72,
+   "sun_vol": 30.0,
+   "rim_lux": 6.0,
+   "sky_int": 2.55,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 10.21,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.017,
+    0.2957,
+    0.5204,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.0345,
+    0.0223,
+    1
+   ],
+   "murk": 0.063,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0085,
+    0.207,
+    0.4048,
+    1
+   ],
+   "murk_shallow": [
+    0.034,
+    0.4731,
+    0.7951,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 1.14,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.298,
+   "shafts_per": 14,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.35,
+   "grain": 0.15,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 8.5,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "torch": 0,
+   "weather": {
+    "type": "clear",
+    "sky": "sky2",
+    "air_fog": 0.2,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25
+   },
+   "waves": {
+    "orig": {
+     "contrast": 1.8,
+     "x_amp": 2.0,
+     "y_amp": 4.0,
+     "x_freq": 2.3,
+     "x_period": 250.0
+    },
+    "amp": 12.0,
+    "wavelength": 750.0,
+    "speed": 2.3,
+    "steep": 0.3,
+    "chop": 1.8
+   }
+  },
+  "world_scale": 1.5,
+  "surf_z_bell_derived": 301.5
+ },
+ "mystery": {
+  "Name": "Mystery",
+  "map": "/Game/Shark/Maps/L_Mystery",
+  "surf_z": 37.5,
+  "sky": "sky3",
+  "sharks_da": [
+   "megalodon"
+  ],
+  "shark_species": [
+   "mega"
+  ],
+  "shark_count": 2,
+  "ai": {
+   "freeze_dist": 2000.0,
+   "flee_time": 20.0,
+   "attack_time": 10.0
+  },
+  "map_title": "MYSTERY",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": true,
+   "edit_shark_mats": false,
+   "shark_amb": 15,
+   "drone_vol": 0.6,
+   "ev": 3.0,
+   "sun_lux": 0.61,
+   "sun_vol": 30.0,
+   "rim_lux": 0.36,
+   "sky_int": 0.1,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 0.41,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.0007,
+    0.0047,
+    0.0105,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.0392,
+    0.0196,
+    1
+   ],
+   "murk": 0.106,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0003,
+    0.0033,
+    0.0082,
+    1
+   ],
+   "murk_shallow": [
+    0.0014,
+    0.0075,
+    0.0161,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 0.02,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.012,
+   "shafts_per": 0,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.7,
+   "grain": 0.35,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 0.35,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "sun_color": [
+    0.45,
+    0.6,
+    1.0,
+    1
+   ],
+   "sun_pitch": -60,
+   "torch": 220,
+   "weather": {
+    "type": "clear_night",
+    "sky": "sky3",
+    "air_fog": 0.2,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25
+   },
+   "waves": {
+    "orig": {
+     "contrast": 1.2,
+     "x_amp": 3.0,
+     "y_amp": 5.0,
+     "x_freq": 0.5,
+     "x_period": 150.0
+    },
+    "amp": 15.0,
+    "wavelength": 450.0,
+    "speed": 0.5,
+    "steep": 0.3,
+    "chop": 1.2
+   }
+  },
+  "world_scale": 1.5
+ },
+ "palau_reef": {
+  "Name": "PalauReef",
+  "map": "/Game/Shark/Maps/L_PalauReef",
+  "surf_z": 37.5,
+  "sky": "sky3",
+  "sharks_da": [
+   "blue_var",
+   "bull_var",
+   "lemon_var"
+  ],
+  "shark_species": [
+   "blue",
+   "bull",
+   "lemon"
+  ],
+  "shark_count": 3,
+  "ai": {
+   "freeze_dist": 2000.0,
+   "flee_time": 100.0,
+   "attack_time": 150.0
+  },
+  "map_title": "PALAU REEF",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": true,
+   "edit_shark_mats": false,
+   "shark_amb": 15,
+   "drone_vol": 0.6,
+   "ev": 3.0,
+   "sun_lux": 0.61,
+   "sun_vol": 30.0,
+   "rim_lux": 0.36,
+   "sky_int": 0.21,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 0.85,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.0014,
+    0.023,
+    0.0408,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.0347,
+    0.0222,
+    1
+   ],
+   "murk": 0.067,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0007,
+    0.0161,
+    0.0317,
+    1
+   ],
+   "murk_shallow": [
+    0.0028,
+    0.0368,
+    0.0623,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 0.02,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.025,
+   "shafts_per": 0,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.7,
+   "grain": 0.35,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 0.71,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "sun_color": [
+    0.45,
+    0.6,
+    1.0,
+    1
+   ],
+   "sun_pitch": -60,
+   "torch": 220,
+   "weather": {
+    "type": "clear_night",
+    "sky": "sky3",
+    "air_fog": 0.1,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25
+   },
+   "waves": {
+    "orig": {
+     "contrast": 1.8,
+     "x_amp": 4.0,
+     "y_amp": 4.0,
+     "x_freq": 1.5,
+     "x_period": 400.0
+    },
+    "amp": 12.0,
+    "wavelength": 1200.0,
+    "speed": 1.5,
+    "steep": 0.3,
+    "chop": 1.8
+   }
+  },
+  "world_scale": 1.5,
+  "surf_z_bell_derived": -154.5
+ },
+ "rhodos_temple": {
+  "Name": "RhodosTemple",
+  "map": "/Game/Shark/Maps/L_RhodosTemple",
+  "surf_z": 37.5,
+  "sky": "sky9",
+  "sharks_da": [
+   "lemon_shark",
+   "lemon_shark"
+  ],
+  "shark_species": [
+   "lemon"
+  ],
+  "shark_count": 2,
+  "ai": {
+   "freeze_dist": 2000.0,
+   "flee_time": 10.0,
+   "attack_time": 15.0
+  },
+  "map_title": "RHODOS TEMPLE",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": false,
+   "edit_shark_mats": false,
+   "shark_amb": 0,
+   "drone_vol": 0.25,
+   "ev": 1.43,
+   "sun_lux": 9.0,
+   "sun_vol": 30.0,
+   "rim_lux": 3.3,
+   "sky_int": 1.84,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 7.35,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.0123,
+    0.1456,
+    0.2574,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.0347,
+    0.0222,
+    1
+   ],
+   "murk": 0.25,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0061,
+    0.1019,
+    0.2002,
+    1
+   ],
+   "murk_shallow": [
+    0.0245,
+    0.233,
+    0.3933,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 0.94,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.214,
+   "shafts_per": 14,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.35,
+   "grain": 0.15,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 6.13,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "sun_color": [
+    0.8,
+    0.85,
+    0.9,
+    1
+   ],
+   "sun_pitch": -80,
+   "torch": 0,
+   "weather": {
+    "type": "overcast_haze",
+    "sky": "sky9",
+    "air_fog": 10.0,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.6
+   },
+   "waves": {
+    "orig": {
+     "contrast": 1.8,
+     "x_amp": 2.0,
+     "y_amp": 4.0,
+     "x_freq": 2.3,
+     "x_period": 400.0
+    },
+    "amp": 12.0,
+    "wavelength": 1200.0,
+    "speed": 2.3,
+    "steep": 0.3,
+    "chop": 1.8
+   }
+  },
+  "world_scale": 1.5,
+  "surf_z_bell_derived": -120.0
+ },
+ "rock_gate": {
+  "Name": "RockGate",
+  "map": "/Game/Shark/Maps/L_RockGate",
+  "surf_z": 37.5,
+  "sky": "sky1",
+  "sharks_da": [
+   "blue_var",
+   "lemon_var",
+   "wtip_var"
+  ],
+  "shark_species": [
+   "blue",
+   "lemon",
+   "wtip"
+  ],
+  "shark_count": 3,
+  "ai": {
+   "freeze_dist": 2000.0,
+   "flee_time": 90.0,
+   "attack_time": 150.0
+  },
+  "map_title": "ROCK GATE",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": false,
+   "edit_shark_mats": false,
+   "shark_amb": 0,
+   "drone_vol": 0.25,
+   "ev": 1.0,
+   "sun_lux": 14.68,
+   "sun_vol": 30.0,
+   "rim_lux": 6.0,
+   "sky_int": 3.32,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 13.29,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.0221,
+    0.3458,
+    0.5954,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.0342,
+    0.0225,
+    1
+   ],
+   "murk": 0.065,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0111,
+    0.2421,
+    0.4631,
+    1
+   ],
+   "murk_shallow": [
+    0.0443,
+    0.5533,
+    0.9096,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 1.35,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.388,
+   "shafts_per": 14,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.35,
+   "grain": 0.15,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 11.07,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "torch": 0,
+   "weather": {
+    "type": "clear",
+    "sky": "sky1",
+    "air_fog": 0.4,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25
+   },
+   "waves": {
+    "orig": {
+     "contrast": 1.8,
+     "x_amp": 2.0,
+     "y_amp": 4.0,
+     "x_freq": 2.3,
+     "x_period": 250.0
+    },
+    "amp": 12.0,
+    "wavelength": 750.0,
+    "speed": 2.3,
+    "steep": 0.3,
+    "chop": 1.8
+   }
+  },
+  "world_scale": 1.5,
+  "surf_z_bell_derived": -58.5
+ },
+ "tahiti_island": {
+  "Name": "TahitiIsland",
+  "map": "/Game/Shark/Maps/L_TahitiIsland",
+  "surf_z": 37.5,
+  "sky": "sky1",
+  "sharks_da": [
+   "bull_var",
+   "blue_var",
+   "wtip_var"
+  ],
+  "shark_species": [
+   "blue",
+   "bull",
+   "wtip"
+  ],
+  "shark_count": 3,
+  "ai": {
+   "freeze_dist": 2000.0,
+   "flee_time": 50.0,
+   "attack_time": 80.0
+  },
+  "map_title": "TAHITI ISLAND",
+  "map_desc": "",
+  "random_menu": true,
+  "preset": {
+   "torch_on": false,
+   "edit_shark_mats": false,
+   "shark_amb": 0,
+   "drone_vol": 0.25,
+   "ev": 1.0,
+   "sun_lux": 14.68,
+   "sun_vol": 30.0,
+   "rim_lux": 6.0,
+   "sky_int": 3.17,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 12.67,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.0211,
+    0.4922,
+    0.606,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.0291,
+    0.0265,
+    1
+   ],
+   "murk": 0.08,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0106,
+    0.3446,
+    0.4713,
+    1
+   ],
+   "murk_shallow": [
+    0.0422,
+    0.7876,
+    0.9258,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 1.35,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.369,
+   "shafts_per": 14,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.35,
+   "grain": 0.15,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 10.55,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "torch": 0,
+   "weather": {
+    "type": "clear",
+    "sky": "sky1",
+    "air_fog": 0.2,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25
+   },
+   "waves": {
+    "orig": {
+     "contrast": 1.8,
+     "x_amp": 2.5,
+     "y_amp": 4.0,
+     "x_freq": -1.5,
+     "x_period": 500.0
+    },
+    "amp": 12.0,
+    "wavelength": 1500.0,
+    "speed": 1.5,
+    "steep": 0.3,
+    "chop": 1.8
+   }
+  },
+  "world_scale": 1.5
+ },
+ "hawaii_wreck": {
+  "Name": "HawaiiWreck",
+  "map": "/Game/Shark/Maps/L_HawaiiWreck",
+  "surf_z": 37.5,
+  "sky": "sky2",
+  "sharks_da": [
+   "wtip_var",
+   "blue_var",
+   "bull_var"
+  ],
+  "shark_species": [
+   "wtip",
+   "blue",
+   "bull"
+  ],
+  "shark_count": 3,
+  "ai": {
+   "freeze_dist": 800.0,
+   "flee_time": 20.0,
+   "attack_time": 40.0
+  },
+  "map_title": "HAWAII WRECK",
+  "map_desc": "",
+  "random_menu": true,
+  "world_scale": 1.5,
+  "preset": {
+   "torch_on": false,
+   "edit_shark_mats": false,
+   "shark_amb": 0,
+   "drone_vol": 0.25,
+   "ev": 1.0,
+   "sun_lux": 14.0,
+   "sun_vol": 30.0,
+   "rim_lux": 6.0,
+   "sky_int": 3.0,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 12.0,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.02,
+    0.2,
+    0.36,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.035,
+    0.022,
+    1
+   ],
+   "murk": 0.075,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.01,
+    0.14,
+    0.28,
+    1
+   ],
+   "murk_shallow": [
+    0.04,
+    0.32,
+    0.55,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 1.2,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.22,
+   "shafts_per": 14,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.35,
+   "grain": 0.15,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 10.0,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "_derived": "approved day preset (unchanged)",
+   "weather": {
+    "type": "clear",
+    "sky": "sky7",
+    "air_fog": 0.03,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25,
+    "sky_override": "sky2",
+    "note": "original data uses sky7 (cloudy blue); sky2 (original clear-blue sky) per Clint: clear sunny morning"
+   },
+   "waves": {
+    "orig": {
+     "contrast": 0.3,
+     "x_amp": 4.0,
+     "y_amp": 2.5,
+     "x_freq": 2.3,
+     "x_period": 400.0
+    },
+    "amp": 7.5,
+    "wavelength": 1200.0,
+    "speed": 2.3,
+    "steep": 0.3,
+    "chop": 0.3
+   },
+   "shaft_fade_m": 1.5,
+   "bubble_h": 420.0,
+   "depth_m": [
+    3.9,
+    6.6,
+    7.2
+   ],
+   "world_scale": 1.5,
+   "shaft_len_cm": 1050,
+   "torch": 0
+  }
+ },
+ "map_ui": {
+  "Name": "MapUI",
+  "map": "/Game/Shark/Maps/L_MainMenu",
+  "surf_z": 37.5,
+  "sky": "sky7",
+  "sharks_da": [
+   "white_var"
+  ],
+  "shark_species": [
+   "white"
+  ],
+  "shark_count": 1,
+  "ai": {
+   "freeze_dist": 2000.0,
+   "flee_time": 20.0,
+   "attack_time": 20.0
+  },
+  "map_title": "MENU",
+  "map_desc": "",
+  "random_menu": false,
+  "preset": {
+   "torch_on": true,
+   "edit_shark_mats": false,
+   "shark_amb": 15,
+   "drone_vol": 0.6,
+   "ev": 1.35,
+   "sun_lux": 14.0,
+   "sun_vol": 30.0,
+   "rim_lux": 6.0,
+   "sky_int": 1.86,
+   "sky_color": [
+    0.45,
+    0.8,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 7.43,
+   "shaft_w": 1.2,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.0124,
+    0.2798,
+    0.4805,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.14,
+    0.0341,
+    0.0226,
+    1
+   ],
+   "murk": 0.09,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.0062,
+    0.1959,
+    0.3737,
+    1
+   ],
+   "murk_shallow": [
+    0.0248,
+    0.4477,
+    0.734,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.95,
+    0.9,
+    0.8,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 1.2,
+   "sun_disc": 20.0,
+   "tir": [
+    0.03,
+    0.15,
+    0.22,
+    1
+   ],
+   "shaft_int": 0.217,
+   "shafts_per": 14,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.35,
+   "grain": 0.15,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 6.19,
+   "bubble_color": [
+    0.6,
+    0.8,
+    0.9,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "torch": 220,
+   "weather": {
+    "type": "clear",
+    "sky": "sky7",
+    "air_fog": 0.37,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.25
+   },
+   "waves": {
+    "orig": {
+     "contrast": 1.9,
+     "x_amp": 6.0,
+     "y_amp": 8.0,
+     "x_freq": -1.5,
+     "x_period": 500.0
+    },
+    "amp": 12.0,
+    "wavelength": 1500.0,
+    "speed": 1.7,
+    "steep": 0.3,
+    "chop": 1.8
+   }
+  },
+  "world_scale": 1.5,
+  "surf_z_bell_derived": -10.5
+ },
+ "sunken_city": {
+  "Name": "SunkenCity",
+  "map": "/Game/Shark/Maps/L_SunkenCity",
+  "surf_z": 37.5,
+  "sky": "sky1",
+  "sharks_da": [
+   "white_shark",
+   "white_shark2",
+   "white_var",
+   "mako_shark",
+   "mako_var"
+  ],
+  "shark_species": [
+   "white_shark",
+   "mako_shark"
+  ],
+  "shark_count": 5,
+  "ai": {
+   "freeze_dist": 2000.0,
+   "flee_time": 15.0,
+   "attack_time": 10.0
+  },
+  "map_title": "SUNKEN CITY",
+  "map_desc": "",
+  "random_menu": true,
+  "world_scale": 1.5,
+  "preset": {
+   "torch_on": false,
+   "edit_shark_mats": false,
+   "shark_amb": 0,
+   "drone_vol": 0.25,
+   "ev": 1.11,
+   "sun_lux": 17.5,
+   "sun_vol": 30.0,
+   "rim_lux": 6.0,
+   "sky_int": 2.9,
+   "sky_color": [
+    0.42,
+    0.72,
+    1.0,
+    1
+   ],
+   "kd": 0.025,
+   "caus_str": 12.0,
+   "shaft_w": 1.4,
+   "fog_density": 0.06,
+   "fog_color": [
+    0.006,
+    0.11,
+    0.34,
+    1
+   ],
+   "vf_albedo": [
+    200,
+    235,
+    255,
+    255
+   ],
+   "vf_ext": 1.0,
+   "absorb": [
+    0.16,
+    0.045,
+    0.02,
+    1
+   ],
+   "murk": 0.072,
+   "murk_replace": 0.8,
+   "murk_deep": [
+    0.004,
+    0.07,
+    0.26,
+    1
+   ],
+   "murk_shallow": [
+    0.02,
+    0.26,
+    0.62,
+    1
+   ],
+   "depth_darken": 0.012,
+   "sand_tint": [
+    0.85,
+    0.88,
+    0.9,
+    1
+   ],
+   "macro": 0.25,
+   "sky_window": 1.35,
+   "sun_disc": 20.0,
+   "tir": [
+    0.02,
+    0.12,
+    0.3,
+    1
+   ],
+   "shaft_int": 0.3,
+   "shafts_per": 22,
+   "gw_off": [
+    480,
+    90,
+    -130,
+    140
+   ],
+   "gw_pitch": -8,
+   "vignette": 0.35,
+   "grain": 0.15,
+   "fringe": 0.8,
+   "snow_emit": 40.0,
+   "bounce_lux": 9.5,
+   "bubble_color": [
+    0.6,
+    0.8,
+    1.0,
+    1
+   ],
+   "bubble_glow": 3.0,
+   "torch": 0,
+   "weather": {
+    "type": "clear",
+    "sky": "sky1",
+    "air_fog": 0.06,
+    "rain": 0.0,
+    "lightning_per_min": 0,
+    "thunder": false,
+    "wind_mps": 3,
+    "clouds": 0.1
+   },
+   "waves": {
+    "orig": {
+     "contrast": 0.2,
+     "x_amp": 2.5,
+     "y_amp": 4.0,
+     "x_freq": -1.4,
+     "x_period": 400.0
+    },
+    "amp": 12.0,
+    "wavelength": 1200.0,
+    "speed": 1.4,
+    "steep": 0.3,
+    "chop": 0.2
+   },
+   "sun_pitch": -68,
+   "sun_yaw": 35
+  }
+ }
+}
