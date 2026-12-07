@@ -16,13 +16,13 @@ OPTION A — STANDALONE PORTABLE (1-Step Paste & Play):
   3. Double-click Setup_and_Play.bat!
      (If you haven't pasted a file yet, it opens a Windows file picker.)
      First-time setup extracts your 2001 assets in ~10 seconds into
-     .\data\retail_cache\ and immediately launches the game.
+     .\retail_cache\ and immediately launches the game.
      Every launch after that starts instantly!
 
 OPTION B — RECOMPLAUNCHER (One-Click Easy Setup):
-  1. Add Shark-Remake-v1.0.1-Windows-x64.zip in RecompLauncher.
-  2. Point Easy Setup at your Shark!.iso, shark_base.zipfs, .zip, or
-     2001 install folder.
+  1. Add Shark-Remake-v1.0.2-Windows-x64.zip in RecompLauncher.
+  2. Point Easy Setup at your Shark!.ISO (CRC32 108c75eb), shark_base.zipfs
+     (CRC32 1df904cf), .zip, or 2001 install folder.
   3. Click Play! Saves, logs, and F12 screenshots stay inside {data}\Saved\.
 
 SYSTEM REQUIREMENTS
