@@ -1,4 +1,17 @@
 # fix34: HQ caustics light function (procedural, animated, projected along the sun direction onto underwater surfaces)
+# --- Clean-room dynamic path bindings (auto-injected, zero hardcoded user paths) ---
+import os as _cr_os
+from pathlib import Path as _CRPath
+_CR_REPO = _CRPath(_cr_os.environ.get("SHARK_REPO_ROOT", _CRPath(__file__).resolve().parents[2])).resolve()
+_CR_WORK = _CRPath(_cr_os.environ.get("SHARK_WORK_DIR", _CR_REPO / "build")).resolve()
+_CR_CB   = (_CR_REPO / "scripts" / "core_build").resolve()
+_CR_LV   = (_CR_REPO / "scripts" / "levels").resolve()
+_CR_SRC  = _CRPath(_cr_os.environ.get("SHARK_BUILD_SRC", _CR_WORK / "src")).resolve()
+_CR_PROC = _CRPath(_cr_os.environ.get("SHARK_PROCEDURAL_DIR", _CR_WORK / "procedural")).resolve()
+_CR_PROJ = _CRPath(_cr_os.environ.get("SHARK_PROJECT_DIR", _CR_WORK / "SharkRemake")).resolve()
+_CR_LOGS = (_CR_WORK / "logs").resolve()
+_CR_LOGS.mkdir(parents=True, exist_ok=True)
+# -----------------------------------------------------------------------------------
 import unreal, json
 CORE = '/Game/Shark/Core'; FX = CORE + '/FX'; MEL = unreal.MaterialEditingLibrary; eal = unreal.EditorAssetLibrary
 # weather -> caustic multiplier (night / storm: none; overcast haze weak; sunset softer); cave levels keep sun shadowing
@@ -57,7 +70,7 @@ def build(log):
     for n in names: MEL.connect_material_expressions(src[n], '', cu, n)
     MEL.connect_material_property(cu, '', unreal.MaterialProperty.MP_EMISSIVE_COLOR)
     MEL.recompile_material(m); eal.save_loaded_asset(m)
-    cfg = json.load(open(r'<LOCAL_BUILD_ROOT>/SharkRemake/levels/levels_cfg.json'))
+    cfg = json.load(open(str(_CR_SRC / "levels_cfg.json")))
     lv, mis, info = [], [], []
     for k, c in cfg.items():
         N = c['Name']; old = unreal.load_asset('/Game/Shark/Levels/%s/Water/MI_Caustics' % N)

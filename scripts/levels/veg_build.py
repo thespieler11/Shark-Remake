@@ -21,7 +21,7 @@ _CR_LOGS = (_CR_WORK / "logs").resolve()
 _CR_LOGS.mkdir(parents=True, exist_ok=True)
 # -----------------------------------------------------------------------------------
 import unreal, json, math, random, os, sys, time
-D = str(_CR_WORK / 'levels')
+D = str(_CR_LV)
 sys.path.insert(0, str(_CR_CB)); import mod_registry as MODREG36
 sys.path.insert(0, D)
 eal = unreal.EditorAssetLibrary; les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem); eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)

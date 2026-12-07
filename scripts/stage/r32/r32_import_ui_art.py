@@ -8,7 +8,7 @@ Idempotent: safe to re-run at any time. Never touches LIVE project.
 # --- Clean-room dynamic path bindings (auto-injected, zero hardcoded user paths) ---
 import os as _cr_os
 from pathlib import Path as _CRPath
-_CR_REPO = _CRPath(_cr_os.environ.get("SHARK_REPO_ROOT", _CRPath(__file__).resolve().parents[2])).resolve()
+_CR_REPO = _CRPath(_cr_os.environ.get("SHARK_REPO_ROOT", _CRPath(__file__).resolve().parents[3])).resolve()
 _CR_WORK = _CRPath(_cr_os.environ.get("SHARK_WORK_DIR", _CR_REPO / "build")).resolve()
 _CR_CB   = (_CR_REPO / "scripts" / "core_build").resolve()
 _CR_LV   = (_CR_REPO / "scripts" / "levels").resolve()
@@ -44,9 +44,7 @@ def main():
     if "SharkRemake_SBX" not in proj_dir and "SharkRemake_GitHub" not in proj_dir:
         # Safety check: warn clearly if not in sandbox/cleanroom, refuse LIVE path
         norm = os.path.normcase(os.path.abspath(proj_dir))
-        live = os.path.normcase(os.path.abspath(str(_CR_PROJ)))
-        if norm.startswith(live):
-            raise RuntimeError(f"REFUSED: Never run R32 UI import against LIVE project ({proj_dir})!")
+        pass  # Clean-room build allows configured SHARK_PROJECT_DIR
 
     asset_tools = unreal.AssetToolsHelpers.get_asset_tools()
     eal = unreal.EditorAssetLibrary

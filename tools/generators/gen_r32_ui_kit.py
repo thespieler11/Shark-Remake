@@ -25,7 +25,7 @@ OUT_DIR = _cr_os.environ.get("R32_UI_OUT_DIR", str(_CR_PROC / "ui_r32"))
 import sys as _r32_sys
 if "--out" in _r32_sys.argv:
     OUT_DIR = _r32_sys.argv[_r32_sys.argv.index("--out") + 1]
-BRAIN_DIR = str(_CR_LOGS / 'f5a9cfcf-ad24-46b6-8502-fd9e454e5c67')
+BRAIN_DIR = str(_CR_LOGS)
 LOAD_REF = str(_CR_SRC / 'loading/T_Load_CaribicWreck.png')
 os.makedirs(OUT_DIR, exist_ok=True)
 

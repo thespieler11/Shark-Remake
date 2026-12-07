@@ -23,7 +23,7 @@ L_RockGate 00312 & Panel 4 L_CaribicReef 00314):
 # --- Clean-room dynamic path bindings (auto-injected, zero hardcoded user paths) ---
 import os as _cr_os
 from pathlib import Path as _CRPath
-_CR_REPO = _CRPath(_cr_os.environ.get("SHARK_REPO_ROOT", _CRPath(__file__).resolve().parents[2])).resolve()
+_CR_REPO = _CRPath(_cr_os.environ.get("SHARK_REPO_ROOT", _CRPath(__file__).resolve().parents[3])).resolve()
 _CR_WORK = _CRPath(_cr_os.environ.get("SHARK_WORK_DIR", _CR_REPO / "build")).resolve()
 _CR_CB   = (_CR_REPO / "scripts" / "core_build").resolve()
 _CR_LV   = (_CR_REPO / "scripts" / "levels").resolve()

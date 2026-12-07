@@ -12,7 +12,7 @@ Stage 0 — Clean-Room Extraction & Conversion (Pure Python, offline)
    ├── tools/prism3d/scs_extract.py       -> build/extracted_fs/
    ├── tools/prism3d/export_ue5.py        -> build/ue5_export/ (*.glb + L_*_Layout.json)
    ├── tools/prism3d/game_data_extract.py -> build/src/ (DT_SharkSpecies, career, merged levels_cfg, ui.def)
-   └── tools/generators/gen_procedural_assets.py -> build/procedural/ (denticle normals, bubbles, R32 UI kit)
+   └── tools/generators/gen_procedural_assets.py -> build/procedural/ (denticle normals, bubbles, frosted glass UI)
    ▼
 Stage 1 — UE 5.8 Project Initialization & Base Import (Headless UE 5.8)
    ├── Copies project/SharkRemake.uproject + project/Config/*.ini -> build/SharkRemake/
@@ -23,9 +23,9 @@ Stage 1 — UE 5.8 Project Initialization & Base Import (Headless UE 5.8)
 Stage 2 — Gameplay Blueprints & Remaster Polish (Headless UE 5.8)
    ├── scripts/core_build/s2_test.py (+ dsl.py, divelight*, mod_registry*) -> Generates all Gameplay BPs
    ├── scripts/core_build/s5_gm.py, fix_mapui_gm.py, mods_post.py          -> Level GameModes & Mod propagation
-   ├── scripts/stage/apply_cand75_*.py & finish_bangsticks_and_pp.py       -> W75 water, boats, shark PBR, weapons
-   └── scripts/stage/r32/*                                                 -> Final R32 zero-flicker GFX, level seams,
-                                                                              frosted ocean-glass UI, 9x ABP_Spine54_*
+   ├── scripts/stage/apply_cand75_*.py & finish_bangsticks_and_pp.py       -> Ocean surface, boats, shark PBR, weapons
+   └── scripts/stage/r32/* & scripts/stage/r33/*                           -> Zero-flicker GFX, level/border seams,
+                                                                              wildlife/goggles, frosted UI & 9x ABPs
    ▼
 Stage 3 — Windows 64-bit Shipping Cook & Package (RunUAT.bat)
    ├── Disables editor-only PythonScriptPlugin in build/SharkRemake/SharkRemake.uproject

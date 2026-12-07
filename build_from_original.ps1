@@ -156,6 +156,10 @@ if (-not $DryRun) {
     New-Item -ItemType Directory -Force -Path (Join-Path $ProjectDir "Config"), (Join-Path $ProjectDir "Content"), (Join-Path $ProjectDir "Mods") | Out-Null
     Copy-Item -Force (Join-Path $RepoRoot "project\SharkRemake.uproject") $UProjectPath
     Copy-Item -Force (Join-Path $RepoRoot "project\Config\*.ini") (Join-Path $ProjectDir "Config")
+    $RepoMods = Join-Path $RepoRoot "project\Mods"
+    if (Test-Path $RepoMods) {
+        Copy-Item -Recurse -Force (Join-Path $RepoMods "*") (Join-Path $ProjectDir "Mods") -ErrorAction SilentlyContinue
+    }
     Set-UProjectPythonPlugin -Path $UProjectPath -Enabled $true
 }
 
@@ -177,24 +181,27 @@ foreach ($st in $Stage1Scripts) {
 }
 
 # ------------------------------------------------------------------------------
-# STAGE 2: Generate Gameplay Blueprints, Shaders, R32 Polish & Procedural ABPs
+# STAGE 2: Generate Gameplay Blueprints, Shaders, Visual Polish & Procedural ABPs
 # ------------------------------------------------------------------------------
 $Stage2Scripts = @(
-    @{ Name = "Stage 2.1 - Import R32 frosted ocean-glass UI art";     Path = "scripts\stage\r32\r32_import_ui_art.py" },
-    @{ Name = "Stage 2.2 - Generate & compile all Gameplay Blueprints"; Path = "scripts\stage\build_blueprints.py" },
-    @{ Name = "Stage 2.3 - Configure level GameModes & Mod propagation"; Path = "scripts\core_build\s5_gm.py" },
-    @{ Name = "Stage 2.4 - Configure Main Menu GameMode";              Path = "scripts\core_build\fix_mapui_gm.py" },
-    @{ Name = "Stage 2.5 - Propagate mod pools to level GameModes";    Path = "scripts\core_build\mods_post.py" },
-    @{ Name = "Stage 2.6 - Apply cand75 water, boats & shader pass";   Path = "scripts\stage\apply_cand75_assets.py" },
-    @{ Name = "Stage 2.7 - Apply cand75 shark skin & rig pass";        Path = "scripts\stage\apply_cand75_sharks.py" },
-    @{ Name = "Stage 2.8 - Apply cand75 weapons & post-process pass";  Path = "scripts\stage\apply_cand75_water_and_weapons.py" },
-    @{ Name = "Stage 2.9 - Apply R31/R32 zero-flicker graphics pass";  Path = "scripts\stage\r32\r31_fix_graphics.py" },
-    @{ Name = "Stage 2.10 - Apply R31/R32 HISM usage flags";           Path = "scripts\stage\r32\r31_fix_hism_usage_flags.py" },
-    @{ Name = "Stage 2.11 - Apply R32 final graphics zero-flicker";    Path = "scripts\stage\r32\r32_fix_graphics.py" },
-    @{ Name = "Stage 2.12 - Apply R31/R32 level seam & light fixes";   Path = "scripts\stage\r32\r31_fix_levels.py" },
-    @{ Name = "Stage 2.13 - Seat boats cleanly on water surface";      Path = "scripts\stage\r32\r31_seat_boats.py" },
-    @{ Name = "Stage 2.14 - Apply R32 final level zero-flicker pass";  Path = "scripts\stage\r32\r32_fix_levels_zero_flicker.py" },
-    @{ Name = "Stage 2.15 - Build 9/9 procedural 10-bone shark ABPs";  Path = "scripts\stage\r32\r31_procedural_abps.py" }
+    @{ Name = "Stage 2.1 - Import frosted ocean-glass UI art";           Path = "scripts\stage\r32\r32_import_ui_art.py" },
+    @{ Name = "Stage 2.2 - Generate & compile all Gameplay Blueprints";  Path = "scripts\stage\build_blueprints.py" },
+    @{ Name = "Stage 2.3 - Bind frosted ocean-glass UI CDO textures";    Path = "scripts\stage\r32\r32_bind_ui_cdo.py" },
+    @{ Name = "Stage 2.4 - Configure level GameModes & Mod propagation"; Path = "scripts\core_build\s5_gm.py" },
+    @{ Name = "Stage 2.5 - Configure Main Menu GameMode";                Path = "scripts\core_build\fix_mapui_gm.py" },
+    @{ Name = "Stage 2.6 - Propagate mod pools to level GameModes";      Path = "scripts\core_build\mods_post.py" },
+    @{ Name = "Stage 2.7 - Apply water, boats & shader pass";            Path = "scripts\stage\apply_cand75_assets.py" },
+    @{ Name = "Stage 2.8 - Apply shark skin & rig pass";                 Path = "scripts\stage\apply_cand75_sharks.py" },
+    @{ Name = "Stage 2.9 - Apply weapons & post-process pass";           Path = "scripts\stage\apply_cand75_water_and_weapons.py" },
+    @{ Name = "Stage 2.10 - Apply graphics zero-flicker pass (1/2)";     Path = "scripts\stage\r32\r31_fix_graphics.py" },
+    @{ Name = "Stage 2.11 - Enable HISM usage flags on all materials";   Path = "scripts\stage\r32\r31_fix_hism_usage_flags.py" },
+    @{ Name = "Stage 2.12 - Apply graphics zero-flicker pass (2/2)";     Path = "scripts\stage\r32\r32_fix_graphics.py" },
+    @{ Name = "Stage 2.13 - Apply wildlife lighting & goggle polish";    Path = "scripts\stage\r33\r33_fix_wildlife_and_mask.py" },
+    @{ Name = "Stage 2.14 - Apply level seam, HISM & light fixes";       Path = "scripts\stage\r32\r31_fix_levels.py" },
+    @{ Name = "Stage 2.15 - Seat boats cleanly on water surface";        Path = "scripts\stage\r32\r31_seat_boats.py" },
+    @{ Name = "Stage 2.16 - Apply level zero-flicker & border pass";     Path = "scripts\stage\r32\r32_fix_levels_zero_flicker.py" },
+    @{ Name = "Stage 2.17 - Polish border-mirror material seams";        Path = "scripts\stage\r33\r33_polish_edge_seams.py" },
+    @{ Name = "Stage 2.18 - Build 9/9 procedural 10-bone shark ABPs";    Path = "scripts\stage\r32\r31_procedural_abps.py" }
 )
 
 foreach ($st in $Stage2Scripts) {

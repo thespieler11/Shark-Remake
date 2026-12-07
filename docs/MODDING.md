@@ -1,37 +1,34 @@
-# Modding Shark! Hunting the Great White (UE 5.8 remake)
+# Modding Shark! Remake (UE 5.8 Clean-Room Remaster)
 
-> **Legal.** The original game assets (models, textures, sounds, maps, texts) are **not redistributable**.
-> They stay inside this project and are used here only for private play. A mod may *reference*
-> built-in assets by path, but it must never contain copies of original files. Do not upload or share
-> the project, the original install, or any mod that bundles original content. Only share your own
-> JSON files and your own new art.
+> **Clean-Room Rule.** Original 2001 game assets (models, textures, sounds, maps, texts) are **not redistributable**.
+> A mod may *reference* built-in UE asset paths created locally by `build_from_original.ps1`, but must never bundle original 2001 retail files. Only share your own JSON definitions and your own original art.
 
 ## How it works
 
-At build time, `core_build/s2_test.py` loads the registry in `core_build/mod_registry.py`.
+At build time, `scripts/core_build/s2_test.py` loads the registry in `scripts/core_build/mod_registry.py`.
 The registry:
 
-1. reads the built-in definitions (exported each build to `core_build/registry/builtin/*.json` in the same format mods use),
-2. scans `SharkRemake/Mods/<ModName>/mod.json`,
+1. reads the built-in definitions (exported each build in the same format mods use),
+2. scans `project/Mods/<ModName>/mod.json` (copied into `build/SharkRemake/Mods/` during build),
 3. validates every mod, and
 4. merges the valid ones into the game tables: the Random Mission list, the equipment screen, the Sharkopaedia, the weapon list and the shark pool.
 
 A mod with any error is **skipped as a whole**. The error is logged with its file and entry, for example
 `BadMod/weapons.json[0]: base weapon "weapon99_laser" unknown (built-in: ...)`. You can find it in:
 
-* `SharkRemake/Saved/Logs/ModRegistry.log`
-* the `MODS` lines in `core_build/s2.txt`
-* the output of `python core_build/mod_validate.py [ModsDir]`, which checks mods without the editor
+* `build/SharkRemake/Saved/Logs/ModRegistry.log`
+* the `MODS` lines in `build/logs/s2.txt`
+* the output of `python scripts/core_build/mod_validate.py [ModsDir]`, which checks mods without the editor
 
 Folders that start with `_` or `.`, and mods with `"enabled": false`, are ignored.
 
-The merge happens at **build time**. After you add, remove or change a mod, rebuild:
+The merge happens at **build time**. After you add, remove or change a mod, rebuild with:
 
-```
-core_build/build_fix36_37.ps1
+```powershell
+.\build_from_original.ps1 -OriginalGameDir "C:\Games\Shark2001" -SkipExtract
 ```
 
-This runs gm_snap save, s2_test, gm_snap restore, s5_gm, fix_mapui_gm, mods_post and veg_build. Run only one Unreal editor at a time.
+Run only one Unreal Editor instance at a time.
 
 Built-in indices never change. Mod weapons, gear, sharks and missions are always added **after** the originals, so the gameplay numbers and save records of the original content stay the same.
 
@@ -95,7 +92,7 @@ Allowed stats: Ammo, RangeCm, ReloadTimeSec, FireCooldownSec, Ranged, Projectile
    "desc": "…", "stats": { "ScaleMin": 1.1, "ScaleMax": 1.25, "HitPointsMin": 160, "HitPointsMax": 190 } }]
 ```
 
-Allowed stats: Species, Length/Weight/Score/Scale/Speed/HitPoints/BiteDamage Min/Max, PitchRateDegPerSec, YawRateDegPerSec, AttackDistanceCm, AvoidRadiusCm. The mesh, rig, animation and materials come from the base shark and are never copied or modified. The shark is added to the Sharkopaedia after the 8 originals, and to the shark pool that levels can use.
+Allowed stats: Species, Length/Weight/Score/Scale/Speed/HitPoints/BiteDamage Min/Max, PitchRateDegPerSec, YawRateDegPerSec, AttackDistanceCm, AvoidRadiusCm. The mesh, rig, animation and materials come from the base shark and are never copied or modified. The shark is added to the Sharkopaedia after the 9 built-in species, and to the shark pool that levels can use.
 
 **levels.json / missions.json**: a Random Mission entry on an existing map.
 

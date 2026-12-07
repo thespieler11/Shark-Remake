@@ -1,3 +1,16 @@
+# --- Clean-room dynamic path bindings (auto-injected, zero hardcoded user paths) ---
+import os as _cr_os
+from pathlib import Path as _CRPath
+_CR_REPO = _CRPath(_cr_os.environ.get("SHARK_REPO_ROOT", _CRPath(__file__).resolve().parents[2])).resolve()
+_CR_WORK = _CRPath(_cr_os.environ.get("SHARK_WORK_DIR", _CR_REPO / "build")).resolve()
+_CR_CB   = (_CR_REPO / "scripts" / "core_build").resolve()
+_CR_LV   = (_CR_REPO / "scripts" / "levels").resolve()
+_CR_SRC  = _CRPath(_cr_os.environ.get("SHARK_BUILD_SRC", _CR_WORK / "src")).resolve()
+_CR_PROC = _CRPath(_cr_os.environ.get("SHARK_PROCEDURAL_DIR", _CR_WORK / "procedural")).resolve()
+_CR_PROJ = _CRPath(_cr_os.environ.get("SHARK_PROJECT_DIR", _CR_WORK / "SharkRemake")).resolve()
+_CR_LOGS = (_CR_WORK / "logs").resolve()
+_CR_LOGS.mkdir(parents=True, exist_ok=True)
+# -----------------------------------------------------------------------------------
 import unreal, json, os, re
 
 eal = unreal.EditorAssetLibrary
@@ -256,7 +269,7 @@ for ap in eal.list_assets('/Game/Shark', recursive=True, include_folder=False):
 
 LOG['water_mis'] = {'sf_W25_2': sf_cnt, 'top_W25_2': tp_cnt, 'pp_water_tuned': pp_cnt}
 
-out_json = r'<LOCAL_BUILD_ROOT>\SharkRemake_SBX_cand75\notes\apply_cand75_water_and_weapons.json'
+out_json = str(_CR_LOGS / 'apply_cand75_water_and_weapons.json')
 with open(out_json, 'w') as f:
     json.dump(LOG, f, indent=2)
 print('CAND75_WATER_WEAPONS_DONE errors=', len(LOG['errors']), 'sf=', sf_cnt, 'top=', tp_cnt, 'pp=', pp_cnt)

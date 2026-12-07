@@ -17,7 +17,7 @@ _CR_LOGS = (_CR_WORK / "logs").resolve()
 _CR_LOGS.mkdir(parents=True, exist_ok=True)
 # -----------------------------------------------------------------------------------
 import unreal, os, json, math, random
-D = str(_CR_WORK / 'levels')
+D = str(_CR_LV)
 RUN = json.load(open(D + '/run.json')); CFG = json.load(open(D + '/levels_cfg.json'))
 SP = D + '/spooky_build.py'; FB = D + '/faithful_build.py'
 src = open(SP).read(); src = src[:src.index('\ndef main():')]

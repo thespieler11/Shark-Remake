@@ -23,6 +23,7 @@ A public, clean-room **Unreal Engine 5.8** remaster & automated recompiler for t
 - **Native Frosted Ocean-Glass UI & Instant Screenshots**:
   - Three tuned difficulty levels (**Easy**, **Medium**, **Hard**).
   - Native frosted ocean-glass **Customize Sharks** selector inside Random Mission (global Min/Max + per-species ON/OFF & exact quantity).
+  - Optional **Developer Settings (`F8`)** toggle in `Settings -> Performance` (disabled by default) allowing players to tune and save their own custom per-map presets while defaults preserve the author-tuned map presets.
   - Standalone **`F12`** instant screenshot hotkey (menus & gameplay) saving full-resolution PNGs directly to `%LOCALAPPDATA%\SharkRemake\Saved\Screenshots\Windows\`.
   - Full **Keyboard + Mouse** and **Xbox Controller** support across all menus, Equipment Select, and underwater gameplay.
 - **100% Python-Generated Blueprints (Zero C++ Game Module)**:
@@ -48,7 +49,7 @@ A public, clean-room **Unreal Engine 5.8** remaster & automated recompiler for t
 Clone **`Shark-Remake`** and run `build_from_original.ps1` pointing to your legally owned 2001 game folder and UE 5.8 installation:
 
 ```powershell
-git clone https://github.com/<your-username>/Shark-Remake.git
+git clone https://github.com/thespieler11/Shark-Remake.git
 cd Shark-Remake
 
 .\build_from_original.ps1 `
@@ -83,15 +84,16 @@ Packaged\Windows\SharkRemake.exe
 | Swim Forward / Back / Strafe | `W` `A` `S` `D` |
 | Ascend / Descend | `Space` / `C` (or `Ctrl`) |
 | Sprint Fins | `Shift` |
-| Fire Weapon / Counter-Escape Grab | `Left Mouse Button` |
-| Knife Slash / Counter-Escape Grab | `Right Mouse Button` |
-| Reload | `R` |
+| Fire Weapon / Counter-Escape Grab | `Left Mouse Button` (auto-reloads between shots) |
+| Aim Zoom / Knife Counter-Escape Grab | `Right Mouse Button` |
+| Use Equipped Tool / Bait | `B` |
 | Toggle Dive Flashlight | `F` (rebindable in Controls) |
+| Show Mission Objectives (Career) | `F1` |
 | Save Instant Screenshot | `F12` (PNG saved to `%LOCALAPPDATA%\SharkRemake\Saved\Screenshots\Windows\`) |
 | Resupply at Boat | Swim near the boat hull (Air, Ammo & Tools — never heals HP) |
 | Toggle Fullscreen | `F11` or `Alt+Enter` |
-| Pause / Menu | `Esc` |
-| Dev Studio Lighting/Water Tuning | `F8` (save preset: `F9`) |
+| Pause / Menu | `Esc` or `P` |
+| Developer Settings (Optional) | Enable under `Settings -> Performance`, then press `F8` in-game (`F9` save preset / `Backspace` reset) |
 
 ### Xbox Controller
 | Action | Button |
@@ -100,9 +102,11 @@ Packaged\Windows\SharkRemake.exe
 | Ascend / Descend | `A` / `B` (or `LB` / `RB`) |
 | Sprint Fins | `Left Stick Click (LS)` |
 | Fire Weapon / Counter-Escape | `RT` |
-| Knife Slash / Counter-Escape | `Y` |
-| Reload | `X` |
+| Aim Zoom | `LT` |
+| Switch Diving Knife / Counter-Escape | `Y` |
+| Use Equipped Tool / Bait | `X` |
 | Toggle Dive Flashlight | `Right Stick Click (RS)` |
+| Show Mission Objectives (Career) | `View` |
 | Menu Navigation / Confirm / Back | `D-Pad` or `Left Stick` / `A` / `B` |
 
 ---
@@ -121,12 +125,12 @@ Packaged\Windows\SharkRemake.exe
 │   ├── paths.py                # Dynamic environment-driven path resolver (zero hardcoded user paths)
 │   ├── run_ue_script.py        # Headless UE 5.8 Python script runner
 │   ├── prism3d/                # Clean-room .scs, .pmd, .gdt parsers & glTF 2.0 exporter
-│   └── generators/             # Clean-room procedural textures (denticles, bubbles, R32 ocean-glass UI)
+│   └── generators/             # Clean-room procedural textures (denticles, bubbles, frosted ocean-glass UI)
 ├── scripts/
 │   ├── ue5/                    # Base glTF & material importers
 │   ├── levels/                 # Batch level, water, storm & vegetation builders + numeric presets
 │   ├── core_build/             # Blueprint DSL, s2_test.py gameplay generator & mod system
-│   └── stage/                  # Remaster polish passes & R32 final graphics/level/ABP/UI scripts
+│   └── stage/                  # Remaster polish passes (water, shaders, level seams, wildlife, 9x ABPs & UI)
 └── docs/
     ├── ARCHITECTURE.md         # Technical breakdown of the Prism3D -> UE 5.8 pipeline
     └── MODDING.md              # JSON modding reference

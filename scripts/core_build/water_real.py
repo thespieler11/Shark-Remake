@@ -19,7 +19,7 @@ _CR_LOGS = (_CR_WORK / "logs").resolve()
 _CR_LOGS.mkdir(parents=True, exist_ok=True)
 # -----------------------------------------------------------------------------------
 import unreal, math
-D = str(_CR_WORK / 'levels')
+D = str(_CR_LV)
 WF = D + '/water_fix.py'
 src = open(WF).read(); src = src[:src.index("ct = tex('T_Caustics.png'")]
 def rep(s, a, b):

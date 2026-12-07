@@ -24,13 +24,14 @@ CONTROLS (KEYBOARD & MOUSE)
   Space                Swim Up (Ascend)
   C or Left Ctrl       Swim Down (Descend)
   Left Shift           Sprint Fins (uses extra oxygen)
-  Left Mouse Button    Fire Speargun / Counter-Escape Shark Grab
-  Right Mouse Button   Knife Slash / Counter-Escape Shark Grab
-  R                    Reload Weapon
+  Left Mouse Button    Fire Speargun (auto-reloads) / Counter-Escape Grab
+  Right Mouse Button   Aim Zoom / Knife Counter-Escape Grab
+  B                    Use Equipped Tool (Bait / Flare / Air Bladder)
   F                    Toggle Dive Flashlight (rebindable in Settings)
+  F1                   Show Mission Objectives (Career Mode)
   F12                  Save Instant Screenshot (PNG)
   F11 or Alt+Enter     Toggle Fullscreen / Borderless Window
-  Esc                  Pause Menu
+  Esc / P              Pause Menu
 
 CONTROLS (XBOX CONTROLLER)
 --------------------------
@@ -39,10 +40,12 @@ CONTROLS (XBOX CONTROLLER)
   A / B                Swim Up / Swim Down (Menu: Confirm / Back)
   Left Stick Click     Sprint Fins
   RT (Right Trigger)   Fire Speargun / Counter-Escape Shark Grab
-  Y                    Knife Slash / Counter-Escape Shark Grab
-  X                    Reload Weapon
+  LT (Left Trigger)    Aim Zoom
+  Y                    Switch Diving Knife / Counter-Escape Shark Grab
+  X                    Use Equipped Tool (Bait / Flare / Air Bladder)
   Right Stick Click    Toggle Dive Flashlight
-  D-Pad                Navigate Menus & Equipment Grid
+  View                 Show Mission Objectives (Career Mode)
+  D-Pad                Navigate Menus, Pause Sliders & Equipment Grid
   Start / Menu         Pause
 
 GAMEPLAY TIPS
@@ -63,8 +66,11 @@ GAMEPLAY TIPS
   select to scale shark lethality and bite damage.
 - GRAPHICS & VIEW: Switch between Original and Enhanced visuals, FOV, quality
   tiers, and mouse sensitivity / invert Y anytime in Settings.
-- DEV STUDIO (Optional): Press F8 underwater to open the real-time water &
-  lighting studio (F9 saves your custom preset for the current map).
+- DEVELOPER SETTINGS (Optional): Enable "DEVELOPER SETTINGS [F8]" under
+  Settings -> Performance (disabled by default) to unlock the in-game F8 visual
+  studio. You can tweak lighting, water, and underwater settings per map and
+  save your own custom presets (F9 / Y); pressing Reset (Backspace / X twice)
+  restores the author's custom default preset for that map.
 
 ========================================================================
 Enjoy the dive!

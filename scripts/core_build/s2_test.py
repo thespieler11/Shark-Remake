@@ -79,7 +79,7 @@ SVbp = new_bp(BPD, 'BP_SharkSave', unreal.SaveGame)
 vars_(SVbp, [('GfxRes', I, '2'), ('GfxWin', I, '0'), ('GfxQual', I, '2'), ('GfxVSync', I, '1'), ('GfxBright', R, '1'), ('GfxWaterBri', R, '1'), ('GfxFOV', R, '80'), ('GfxView', I, '0'), ('GfxVeg', I, '1'), ('GfxAsset', I, '0'), ('GfxFish', I, '1'), ('GfxRTX', I, '0'), ('GfxDLSS', I, '0'), ('GfxFG', I, '0'), ('GfxNR', I, '0'),
              ('Hunts', I, '0'), ('Wins', I, '0'), ('TotalKills', I, '0'), ('LevelBest', ARR(R), ''), ('LevelKills', ARR(I), '')])
 vars_(SVbp, [('GameMode', I, '0'), ('EnhTool', I, '0')])
-vars_(SVbp, [('SharkRandom', I, '0'), ('SharkMin', I, '1'), ('SharkMax', I, '3'), ('SharkDeny', I, '0'), ('SharkQty31', ARR(I), ''), ('DiffSav31', I, '0'), ('LookSens28', R, '1.0'), ('InvertY28', I, '0')])   # SP30 sharkpick + R28/R31 qty/diff/look sens & invert Y
+vars_(SVbp, [('SharkRandom', I, '0'), ('SharkMin', I, '1'), ('SharkMax', I, '3'), ('SharkDeny', I, '0'), ('SharkQty31', ARR(I), ''), ('DiffSav31', I, '0'), ('LookSens28', R, '1.0'), ('InvertY28', I, '0'), ('DevMenu34', I, '0')])   # SP30 sharkpick + R28/R31/R34 qty/diff/look/dev-menu toggle
 BEL.compile_blueprint(SVbp); SVc = SVbp.generated_class(); SVP = CP('BP_SharkSave')
 CSVbp = new_bp(BPD, 'BP_CareerSave', unreal.SaveGame)   # C1 career progress: own SaveGame class + slot (SharkCareer, QA: -SharkCareerSlot=); BP_SharkSave / SharkSave untouched
 vars_(CSVbp, [('CareerLvl', I, '0'), ('CareerBon', I, '0')])
@@ -164,7 +164,7 @@ vars_(Dbp, [('Grabbed', B, 'false'), ('GrabT0', R, '-100'), ('GrabHitT', R, '-10
             ('GrabShark', OBJ(unreal.Actor), ''), ('G30Cam', R, '0'), ('G30Hid', B, 'false'), ('G30Act', B, 'false'), ('G30HL', R, '160'), ('G30Head', V, ''), ('G30F', V, ''), ('G30R', V, ''), ('G30U', V, '')])   # GRAB30 grab camera   # GRAB29 diver: held, start, last hit, meg face, camera-shake offsets
 vars_(Dbp, [('G35Q', R, '0'), ('GrabStrug', R, '0'), ('SpcPrev', B, 'false'), ('Recoil75', R, '0'), ('EnhOn', B, 'false'), ('LowHPNext75', R, '0'), ('TorchFlickerUntil12', R, '-100'), ('SurfWindNext12', R, '0'),
             ('JawsFocus', B, 'false'), ('JawsFocusShark', OBJ(unreal.Actor), ''), ('JawsFocusT0', R, '-100'), ('JawsFocusCam', R, '0'), ('JawsFocusHead', V, ''), ('JawsFocusAct', B, 'false'),
-            ('KnifeOn27', B, 'false'), ('SavedWIdx27', I, '3'), ('SavedAmmo27', I, '6'), ('L3Boost27', B, 'false'), ('GPYPrev27', B, 'false'), ('GPXPrev27', B, 'false'), ('GPAPrev27', B, 'false'), ('DPUPrev27', B, 'false'), ('DPLPrev27', B, 'false'), ('DPRPrev27', B, 'false'), ('DPDPrev27', B, 'false'), ('GPRSPrev30', B, 'false'), ('RMBPrev31', B, 'false'), ('SpearHidePrev31', R, '-1.0'), ('LTZoom27', R, '0')])   # CAND75 + R19 + R27/R31 Xbox controller & grab counter
+            ('KnifeOn27', B, 'false'), ('SavedWIdx27', I, '3'), ('SavedAmmo27', I, '6'), ('SavedWState34', I, '0'), ('SavedWTimer34', R, '0'), ('BaseFov34', R, '80.0'), ('L3Boost27', B, 'false'), ('GPYPrev27', B, 'false'), ('GPXPrev27', B, 'false'), ('GPAPrev27', B, 'false'), ('DPUPrev27', B, 'false'), ('DPLPrev27', B, 'false'), ('DPRPrev27', B, 'false'), ('DPDPrev27', B, 'false'), ('GPRSPrev30', B, 'false'), ('RMBPrev31', B, 'false'), ('SpearHidePrev31', R, '-1.0'), ('LTZoom27', R, '0')])   # CAND75 + R19 + R27..R34 Xbox controller, grab counter, FOV zoom & weapon state
 vars_(Sbp, [('SubThumpCD75', R, '-100'), ('WoundBloodUntil75', R, '-100'), ('WoundBloodNext75', R, '-100'), ('WhooshCD12', R, '-100'), ('FloorAtk27', R, '0')])   # CAND75r8/r12 + R27 floor attack relaxation
 vars_(Sbp, [('AnimEnable', R, '0'), ('SpeedNorm', R, '0.5'), ('TurnRateNorm', R, '0'), ('TurnTightness', R, '0'), ('PitchCurv', R, '0'), ('ThrustEffort', R, '0.5'), ('FlinchAmt', R, '0'), ('AmbushState', I, '0'),
             ('HeadSteerYaw', R, '0'), ('HeadSteerPitch', R, '0'), ('SwimThrust', R, '0.5'),
@@ -1232,22 +1232,29 @@ try:
         g.IF(g.pure(KS + ':IsValid', Object=g.get('DevPPMid')), read_defs)
     g.IF(g.expr('q_i >= 0', q_i=didx_), do_dinit)
 
-    # R22: Live Settings Display Brightness + Underwater Visibility/Brightness (works cleanly at 109ft in Crack Canyon without fighting DevInit/DevApply!)
+    # R22+R34: Live Settings Display Brightness + Underwater Visibility/Brightness (scales RELATIVE to baked DevDef so 1.0/1.0 is 100% identity with Clint's 16/16 map presets!)
     g = gm_ubri
     g.set('UserBright', g.pure(KM + ':FClamp', Value=g.entry('Bri'), Min=0.50, Max=2.00))
     g.set('UserWaterBri', g.pure(KM + ':FClamp', Value=g.entry('WBri'), Min=0.50, Max=2.00))
-    g.call(KS + ':ExecuteConsoleCommand', Command=cat(g, 'gamma ', g.pure(KStr + ':Conv_DoubleToString', InDouble=g.expr('UserBright * 2.2'))), SpecificPlayer=g.pure(GS + ':GetPlayerController', PlayerIndex=0))
-    def ubri_mpc():
-        mp_u = g.get('DevMPC')
-        g.call('/Script/Engine.KismetMaterialLibrary:SetScalarParameterValue', Collection=mp_u, ParameterName='WorldBriK', ParameterValue=g.get('UserWaterBri'))
-        g.call('/Script/Engine.KismetMaterialLibrary:SetScalarParameterValue', Collection=mp_u, ParameterName='VegBriK', ParameterValue=g.get('UserWaterBri'))
-        g.call('/Script/Engine.KismetMaterialLibrary:SetScalarParameterValue', Collection=mp_u, ParameterName='SharkBriK', ParameterValue=g.expr('0.5 + 0.5 * UserWaterBri'))
-        g.call('/Script/Engine.KismetMaterialLibrary:SetScalarParameterValue', Collection=mp_u, ParameterName='FishBriK', ParameterValue=g.expr('0.5 + 0.5 * UserWaterBri'))
-    g.IF(g.pure(KS + ':IsValid', Object=g.get('DevMPC')), ubri_mpc)
-    def ubri_pp():
+    pc_ub = g.pure(GS + ':GetPlayerController', PlayerIndex=0)
+    def ubri_rel34():
         df_ = lambda i: g.pure(KA + ':Array_Get', TargetArray=g.get('DevDef'), Index=i)['Item']
         wb_ = g.get('UserWaterBri')
-        fk_ = g.pure(KM + ':FClamp', Value=g.expr('0.45 + 0.55 * q_w', q_w=wb_), Min=0.45, Max=1.85)
+        eff_gam = g.expr('a * b', a=df_(7), b=g.get('UserBright'))
+        g.call(KS + ':ExecuteConsoleCommand', Command=cat(g, 'gamma ', g.pure(KStr + ':Conv_DoubleToString', InDouble=g.expr('q_g * 2.2', q_g=eff_gam))), SpecificPlayer=pc_ub)
+        w_eff = g.expr('a * b', a=df_(16), b=wb_)
+        v_eff = g.expr('a * b', a=df_(20), b=wb_)
+        sh_eff = g.expr('a * (0.5 + 0.5 * b)', a=df_(21), b=wb_)
+        fi_eff = g.expr('a * (0.5 + 0.5 * b)', a=df_(43), b=wb_)
+        def set_mpc_r():
+            mp_u = g.get('DevMPC')
+            g.call('/Script/Engine.KismetMaterialLibrary:SetScalarParameterValue', Collection=mp_u, ParameterName='WorldBriK', ParameterValue=w_eff)
+            g.call('/Script/Engine.KismetMaterialLibrary:SetScalarParameterValue', Collection=mp_u, ParameterName='VegBriK', ParameterValue=v_eff)
+            g.call('/Script/Engine.KismetMaterialLibrary:SetScalarParameterValue', Collection=mp_u, ParameterName='SharkBriK', ParameterValue=sh_eff)
+            g.call('/Script/Engine.KismetMaterialLibrary:SetScalarParameterValue', Collection=mp_u, ParameterName='FishBriK', ParameterValue=fi_eff)
+        g.IF(g.pure(KS + ':IsValid', Object=g.get('DevMPC')), set_mpc_r)
+        fk_rel = g.pure(KM + ':FClamp', Value=g.expr('0.45 + 0.55 * q_w', q_w=wb_), Min=0.45, Max=1.85)
+        fk_ = g.expr('a * b', a=df_(8), b=fk_rel)
         dr_u = df_(12)
         sh_u = g.pure(KM + ':MakeColor', R=g.expr('a * b', a=df_(9), b=fk_), G=g.expr('a * b', a=df_(10), b=fk_), B=g.expr('a * b', a=df_(11), b=fk_), A=1.0)
         dp_u = g.pure(KM + ':MakeColor', R=g.expr('a * b * c', a=df_(9), b=fk_, c=dr_u), G=g.expr('a * b * c', a=df_(10), b=fk_, c=dr_u), B=g.expr('a * b * c', a=df_(11), b=fk_, c=dr_u), A=1.0)
@@ -1260,16 +1267,24 @@ try:
             g.call('/Script/Engine.MaterialInstanceDynamic:SetScalarParameterValue', self=g.get('DevPPMid'), ParameterName='CamDarkPerM', Value=g.expr('d * 0.45', d=dd_u))
             g.call('/Script/Engine.MaterialInstanceDynamic:SetScalarParameterValue', self=g.get('DevPPMid'), ParameterName='FogEndM', Value=fe_u)
         g.IF(g.pure(KS + ':IsValid', Object=g.get('DevPPMid')), set_pp_u)
-        # Keep F8 DevVals synced so opening F8 never snaps player brightness back to 1.0!
-        g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=7,  Item=g.get('UserBright'), bSizeToFit=False)
+        g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=7,  Item=eff_gam, bSizeToFit=False)
         g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=8,  Item=fk_, bSizeToFit=False)
         g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=13, Item=fe_u, bSizeToFit=False)
         g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=14, Item=dd_u, bSizeToFit=False)
-        g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=16, Item=wb_, bSizeToFit=False)
-        g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=20, Item=wb_, bSizeToFit=False)
-        g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=21, Item=g.expr('0.5 + 0.5 * q_w', q_w=wb_), bSizeToFit=False)
-        g.IF(g.expr('q_n >= 44', q_n=g.pure(KA + ':Array_Length', TargetArray=g.get('DevVals'))), lambda: g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=43, Item=g.expr('0.5 + 0.5 * q_w', q_w=wb_), bSizeToFit=False))
-    g.IF(g.expr('DevReady && (q_nd >= 32) && (q_nv >= 32)', q_nd=g.pure(KA + ':Array_Length', TargetArray=g.get('DevDef')), q_nv=g.pure(KA + ':Array_Length', TargetArray=g.get('DevVals'))), ubri_pp)
+        g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=16, Item=w_eff, bSizeToFit=False)
+        g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=20, Item=v_eff, bSizeToFit=False)
+        g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=21, Item=sh_eff, bSizeToFit=False)
+        g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=43, Item=fi_eff, bSizeToFit=False)
+    def ubri_fb34():
+        g.call(KS + ':ExecuteConsoleCommand', Command=cat(g, 'gamma ', g.pure(KStr + ':Conv_DoubleToString', InDouble=g.expr('UserBright * 2.2'))), SpecificPlayer=pc_ub)
+        def ubri_mpc():
+            mp_u = g.get('DevMPC')
+            g.call('/Script/Engine.KismetMaterialLibrary:SetScalarParameterValue', Collection=mp_u, ParameterName='WorldBriK', ParameterValue=g.get('UserWaterBri'))
+            g.call('/Script/Engine.KismetMaterialLibrary:SetScalarParameterValue', Collection=mp_u, ParameterName='VegBriK', ParameterValue=g.get('UserWaterBri'))
+            g.call('/Script/Engine.KismetMaterialLibrary:SetScalarParameterValue', Collection=mp_u, ParameterName='SharkBriK', ParameterValue=g.expr('0.5 + 0.5 * UserWaterBri'))
+            g.call('/Script/Engine.KismetMaterialLibrary:SetScalarParameterValue', Collection=mp_u, ParameterName='FishBriK', ParameterValue=g.expr('0.5 + 0.5 * UserWaterBri'))
+        g.IF(g.pure(KS + ':IsValid', Object=g.get('DevMPC')), ubri_mpc)
+    g.IF(g.expr('DevReady && (q_nd >= 44) && (q_nv >= 44)', q_nd=g.pure(KA + ':Array_Length', TargetArray=g.get('DevDef')), q_nv=g.pure(KA + ':Array_Length', TargetArray=g.get('DevVals'))), ubri_rel34, ubri_fb34)
 
     g = gm_dsav
     def do_dsav():
@@ -1280,7 +1295,7 @@ try:
         g.oset(g.get('DevSav'), 'LevelName', g.get('DevLvl'), DTP)
         g.oset(g.get('DevSav'), 'Vals', g.get('DevVals'), DTP)
         g.call(GS + ':SaveGameToSlot', SaveGameObject=g.get('DevSav'), SlotName=slot_, UserIndex=0)
-        g.set('DevToast', cat(g, 'SAVED PRESET: ', slot_))
+        g.set('DevToast', cat(g, 'SAVED CUSTOM PRESET: ', g.get('DevLvl')))
         g.set('DevToastUntil', g.expr('q_rt + 5.0', q_rt=g.pure(GS + ':GetRealTimeSeconds')))
         dv_ = lambda i: g.pure(KStr + ':Conv_DoubleToString', InDouble=g.pure(KA + ':Array_Get', TargetArray=g.get('DevVals'), Index=i)['Item'])
         log_parts = ['[DEVTUNE_SAVE] ', g.get('DevLvl'), ' = ']
@@ -1301,7 +1316,7 @@ try:
             g.call(KA + ':Array_Clear', TargetArray=g.get('DevVals'))
             g.FOREACH(g.get('DevDef'), lambda el, i: g.call(KA + ':Array_Add', TargetArray=g.get('DevVals'), NewItem=el))
             g.call(CP('BP_SharkGameMode') + ':DevApply')
-            g.set('DevToast', 'RESET TO LEVEL DEFAULTS')
+            g.set('DevToast', 'RESET TO DEFAULT MAP PRESET')
             g.set('DevToastUntil', g.expr('q_rt + 4.0', q_rt=rt_rst_))
             g.call(KS + ':PrintString', InString=cat(g, '[devtune] reset confirmed ', slot_), bPrintToScreen=False, bPrintToLog=True)
         def arm_drst():
@@ -1454,7 +1469,7 @@ try:
         g.set('SavedWIdx27', wi_27); g.set('KnifeOn27', False)
         it = g.pure(KA + ':Array_Get', TargetArray=arr, Index=wi_27)
         g.set('W', it['Item'])
-        g.set('Ammo', g.oget(g.get('W'), 'Ammo', WDP)); g.set('SavedAmmo27', g.get('Ammo')); g.set('WState', 0); g.set('WTimer', 0.0)
+        g.set('Ammo', g.oget(g.get('W'), 'Ammo', WDP)); g.set('SavedAmmo27', g.get('Ammo')); g.set('WState', 0); g.set('WTimer', 0.0); g.set('SavedWState34', 0); g.set('SavedWTimer34', 0.0)
         def ammo35_eq():   # AMMO35: AustraliaReef career (CareerIdx 5) speargun start ammo = 2
             g.set('Ammo', g.pure(KM + ':Min', A=g.get('Ammo'), B=2))
             g.call(KS + ':PrintString', InString='[ammo35] AustraliaReef career ammo capped to 2 on Equip', bPrintToScreen=False, bPrintToLog=True)
@@ -1508,7 +1523,16 @@ try:
                 g.set('Ammo', g.pure(KM + ':Min', A=g.get('Ammo'), B=2))
                 g.call(KS + ':PrintString', InString='[ammo35] AustraliaReef career ammo re-capped to 2 after Resupply', bPrintToScreen=False, bPrintToLog=True)
             g.IF(g.expr('c == 5', c=g.oget(g.get('GM'), 'CareerIdx', GCP)), ammo35_rs)
-        g.IF(g.expr('Ammo >= 0'), am)
+        def am_kn():   # R34: Boat resupply while holding Diving Knife (Y) still refills the stowed primary weapon!
+            wa_r = g.oget(g.get('GM'), 'Weapons', GCP)
+            def do_ak():
+                sw_ = g.pure(KA + ':Array_Get', TargetArray=wa_r, Index=g.get('SavedWIdx27'))['Item']
+                g.set('SavedAmmo27', g.pure(KM + ':Min', A=g.oget(sw_, 'Ammo', WDP), B=g.expr('SavedAmmo27 + a', a=g.entry('AddAmmo'))))
+                g.IF(g.expr('c == 5', c=g.oget(g.get('GM'), 'CareerIdx', GCP)),
+                     lambda: g.set('SavedAmmo27', g.pure(KM + ':Min', A=g.get('SavedAmmo27'), B=2)))
+                g.IF(g.expr('SavedWState34 < 0'), lambda: (g.set('SavedWState34', 2), g.set('SavedWTimer34', g.oget(sw_, 'ReloadTimeSec', WDP))))
+            g.IF(g.expr('(SavedWIdx27 >= 0) && (SavedWIdx27 < n)', n=g.pure(KA + ':Array_Length', TargetArray=wa_r)), do_ak)
+        g.IF(g.expr('Ammo >= 0'), am, lambda: g.IF(g.get('KnifeOn27'), am_kn))
         # R32 (Bug 00308): Resupplies NEVER heal player HP — strictly Air, Ammo & (Random mode) Tools only!
         def rl(): g.set('WState', 2); g.set('WTimer', g.oget(g.get('W'), 'ReloadTimeSec', WDP))
         g.IF(g.expr('WState < 0'), rl)
@@ -1850,12 +1874,12 @@ try:
         g.set('RMBPrev31', rmb_dn31)
         aim_on27 = g.expr('!Grabbed && (rmb || (lt > 0.35) || ltb)', rmb=rmb_dn31, lt=lt_ax27, ltb=key(g, 'Gamepad_LeftTrigger'))
         g.set('LTZoom27', g.pure(KM + ':FInterpTo', Current=g.get('LTZoom27'), Target=b2f(g, aim_on27), DeltaTime=g.get('Dt'), InterpSpeed=8.0))
-        g.call('/Script/Engine.CameraComponent:SetFieldOfView', self=g.get('Cam'), InFieldOfView=g.expr('80.0 - 10.0 * LTZoom27'))
-        # R27 Xbox Y = Switch to Diving Knife (or Knife Counterattack Escape while Grabbed!)
+        g.call('/Script/Engine.CameraComponent:SetFieldOfView', self=g.get('Cam'), InFieldOfView=g.expr('BaseFov34 - 10.0 * LTZoom27'))
+        # R27+R34 Xbox Y = Switch to Diving Knife (preserves reload state & empty status so Y cannot instant-reload or show green when out of ammo!)
         def tog_knife27():
             w_arr27 = g.oget(g.get('GM'), 'Weapons', GCP)
             def to_knife():
-                g.set('SavedAmmo27', g.get('Ammo')); g.set('KnifeOn27', True)
+                g.set('SavedAmmo27', g.get('Ammo')); g.set('SavedWState34', g.get('WState')); g.set('SavedWTimer34', g.get('WTimer')); g.set('KnifeOn27', True)
                 kn_w = g.pure(KA + ':Array_Get', TargetArray=w_arr27, Index=0)['Item']
                 g.set('W', kn_w); g.set('Ammo', -1); g.set('WState', 0); g.set('WTimer', 0.0); g.set('SpearHidePrev31', -1.0)
                 g.call('/Script/Engine.StaticMeshComponent:SetStaticMesh', self=g.get('GunMesh'), NewMesh=g.oget(kn_w, 'GunMesh', WDP))
@@ -1864,7 +1888,12 @@ try:
             def to_gun():
                 g.set('KnifeOn27', False)
                 gn_w = g.pure(KA + ':Array_Get', TargetArray=w_arr27, Index=g.get('SavedWIdx27'))['Item']
-                g.set('W', gn_w); g.set('Ammo', g.get('SavedAmmo27')); g.set('WState', 0); g.set('WTimer', 0.0); g.set('SpearHidePrev31', -1.0)
+                g.set('W', gn_w); g.set('Ammo', g.get('SavedAmmo27')); g.set('SpearHidePrev31', -1.0)
+                g.IF(g.expr('SavedAmmo27 == 0'),
+                     lambda: (g.set('WState', -1), g.set('WTimer', 0.0)),
+                     lambda: g.IF(g.expr('SavedWState34 > 0'),
+                                  lambda: (g.set('WState', 2), g.set('WTimer', g.pure(KM + ':FMax', A=g.get('SavedWTimer34'), B=g.expr('r * 0.5', r=g.oget(gn_w, 'ReloadTimeSec', WDP))))),
+                                  lambda: (g.set('WState', 0), g.set('WTimer', 0.0))))
                 g.call('/Script/Engine.StaticMeshComponent:SetStaticMesh', self=g.get('GunMesh'), NewMesh=g.oget(gn_w, 'GunMesh', WDP))
                 g.call(DCP + ':ShowMsg', Text=g.oget(gn_w, 'ShortName', WDP), Secs=1.4)
                 g.play(SND('int_click'), 0.35)
@@ -2272,9 +2301,9 @@ try:
     g = s_die
     def die():
         g.set('Dead', True); g.set('Behaviour', 5); g.set('DeadTime', g.now()); g.set('DS41Settled', False)
-        g.set('AnimEnable', 0.0); g.set('Sp54On', 0.0); g.set('AmbushState', 5); g.set('JawsAmbush', False); g.set('JawsCamFired', False)
+        g.set('AnimEnable', 0.0); g.set('Sp54On', 0.0); g.set('AmbushState', 5); g.set('JawsAmbush', False); g.set('JawsCamFired', False); g.set('GrabOn', False)
         g.set('HeadSteerYaw', 0.0); g.set('HeadSteerPitch', 0.0); g.set('SwimThrust', 0.0); g.set('HitSeverity', 0.0); g.set('PanicAmt', 0.0)
-        g.IF(g.pure(KS + ':IsValid', Object=g.get('DiverRef')), lambda: g.oset(g.get('DiverRef'), 'JawsFocus', False, DCP))
+        g.IF(g.pure(KS + ':IsValid', Object=g.get('DiverRef')), lambda: (g.oset(g.get('DiverRef'), 'JawsFocus', False, DCP), g.oset(g.get('DiverRef'), 'Grabbed', False, DCP)))
         g.set('DS41StartZ', g.brk(g.loc())['Z'])
         ds41_r0 = g.pure(KM + ':BreakRotator', InRot=g.pure('/Script/Engine.Actor:K2_GetActorRotation'))
         g.set('DS41Roll0', ds41_r0['Roll']); g.set('DS41Pitch0', ds41_r0['Pitch']); g.set('DS41Yaw0', ds41_r0['Yaw'])
@@ -4157,7 +4186,8 @@ vars_(Hbp, [('BugMode', B, 'false'), ('BugFromDev', B, 'false'), ('BugNote', S, 
             ('LookSens28', R, '1.0'), ('InvertY28', I, '0'), ('LookSync28', B, 'false'), ('SetRow28', I, '0'), ('GPAdj28', I, '0'), ('GPAFire28', B, 'false'),
             ('GPXPrev28', B, 'false'), ('GPYPrev28', B, 'false'), ('GPAdjNext28', R, '0'),
             ('XboxGlyphTex', TX, ''), ('XboxDiagTex', TX, ''), ('GPPrevScr30', I, '-99'),
-            ('LoadTips30', ARR(S), ''), ('LoadTipIdx30', I, '0'), ('LoadAnyPrev30', B, 'true')])   # CAND75r5 + R27/R28/R30 native Xbox glyphs, diagram & loading tips
+            ('LoadTips30', ARR(S), ''), ('LoadTipIdx30', I, '0'), ('LoadAnyPrev30', B, 'true'), ('DevMenu34', I, '0'),
+            ('PauseRow34', I, '0'), ('PauseCol34', I, '1'), ('FovSync34', B, 'false')])   # CAND75r5 + R27..R34 native Xbox glyphs, diagram, loading tips, pause nav & dev-menu toggle
 h_img = fn(Hbp, 'Img', [('Tx', TX), ('X1', R), ('Y1', R), ('X2', R), ('Y2', R), ('U', R), ('V', R), ('UW', R), ('VH', R), ('Cr', R), ('Cg', R), ('Cb', R), ('Ca', R)])
 h_txt = fn(Hbp, 'Txt', [('Str', S), ('X', R), ('Y', R), ('W', R), ('Sc', R), ('F', I), ('Cr', R), ('Cg', R), ('Cb', R), ('Ca', R), ('Sp', R)])
 h_btn = fn(Hbp, 'HandleBtn', [('Id', I)])
@@ -4224,7 +4254,7 @@ try:
     g.set('bShowMouseCursor', False, '/Script/Engine.PlayerController', target=g.pure(GS + ':GetPlayerController', PlayerIndex=0))
     g.call('/Script/UMG.WidgetBlueprintLibrary:SetInputMode_GameOnly', PlayerController=g.pure(GS + ':GetPlayerController', PlayerIndex=0))
     g = h_pause
-    g.set('Screen', g.entry('Scr')); g.call(GS + ':SetGamePaused', bPaused=True)
+    g.set('Screen', g.entry('Scr')); g.set('PauseRow34', 0); g.set('PauseCol34', 1); g.call(GS + ':SetGamePaused', bPaused=True)
     g.set('bShowMouseCursor', True, '/Script/Engine.PlayerController', target=g.pure(GS + ':GetPlayerController', PlayerIndex=0))
     g.call('/Script/UMG.WidgetBlueprintLibrary:SetInputMode_GameAndUIEx', PlayerController=g.pure(GS + ':GetPlayerController', PlayerIndex=0), InMouseLockMode='DoNotLock', bHideCursorDuringCapture=False)   # menus: release the hunt's GameOnly mouse capture (it persists across OpenLevel)
     # ---- HandleBtn (original button ids from the ui/*.scr files)
@@ -4301,7 +4331,7 @@ try:
         g_.IF(g_.pure(KS + ':IsValid', Object=g_.get('GM')),
               lambda: g_.call(GCP + ':ApplyUserBri', self=g_.get('GM'), Bri=g_.get('GfxBright'), WBri=g_.get('GfxWaterBri')),
               lambda: g_.call(KS + ':ExecuteConsoleCommand', Command=cat(g_, 'gamma ', f2s(g_, g_.expr('GfxBright * 2.2'))), SpecificPlayer=pc_b))
-    on(4, [3], lambda: (g.set('GfxRes', 2), g.set('GfxWin', 0), g.set('GfxQual', 2), g.set('GfxVSync', 1), g.set('GfxBright', 1.0), g.set('GfxWaterBri', 1.0), g.set('GfxFOV', 80.0), g.set('GfxView', 0), g.set('GfxRTX', 0), g.set('GfxDLSS', 0), g.set('GfxFG', 0), g.set('GfxNR', 0), g.set('GfxVeg', 0), g.set('GfxAsset', 0), g.set('GfxFish', 0), g.set('LookSens28', 1.0), g.set('InvertY28', 0), g.set('LookSync28', False), apply_bri_live(g), g.call(HCP + ':ApplyVeg'), g.call(HCP + ':ApplyAssets'), g.call(HCP + ':ApplyFish'), g.call(HCP + ':WriteSave'), msg('DEFAULTS RESTORED')()))
+    on(4, [3], lambda: (g.set('GfxRes', 2), g.set('GfxWin', 0), g.set('GfxQual', 2), g.set('GfxVSync', 1), g.set('GfxBright', 1.0), g.set('GfxWaterBri', 1.0), g.set('GfxFOV', 80.0), g.set('GfxView', 0), g.set('GfxRTX', 0), g.set('GfxDLSS', 0), g.set('GfxFG', 0), g.set('GfxNR', 0), g.set('GfxVeg', 1), g.set('GfxAsset', 0), g.set('GfxFish', 1), g.set('LookSens28', 1.0), g.set('InvertY28', 0), g.set('LookSync28', False), g.set('DevMenu34', 0), g.call(HCP + ':ApplyGfx'), g.call(HCP + ':ApplyVeg'), g.call(HCP + ':ApplyAssets'), g.call(HCP + ':ApplyFish'), g.call(HCP + ':WriteSave'), msg('DEFAULTS RESTORED')()))
     on(4, [4], msg('PROFILE SYSTEM: USE WINDOWS ACCOUNT SAVE'))
     def apply_gfx():
         # real apply: GameUserSettings + r.SetRes / scalability / gamma / fov (verified to stick)
@@ -4335,12 +4365,11 @@ try:
             has_bk32 = g.oget(g.get('GM'), 'DevBaked31', GCP)
             is_def_b = g.expr('(abs(GfxBright - 1.0) < 0.005) && (abs(GfxWaterBri - 1.0) < 0.005)')
             g.IF(g.expr('q_d && (q_s || q_b)', q_d=is_def_b, q_s=has_dsav, q_b=has_bk32),
-                 lambda: cmd(cat(g, 'gamma ', f2s(g, g.expr('GfxBright * 2.2')))),
+                 lambda: g.call(KS + ':PrintString', InString='[gfx34] preserved baked/custom map preset gamma', bPrintToScreen=False, bPrintToLog=True),
                  lambda: g.call(GCP + ':ApplyUserBri', self=g.get('GM'), Bri=g.get('GfxBright'), WBri=g.get('GfxWaterBri')))
         g.IF(g.pure(KS + ':IsValid', Object=g.get('GM')), app_bri_gfx,
              lambda: cmd(cat(g, 'gamma ', f2s(g, g.expr('GfxBright * 2.2')))))
-        cmd(cat(g, 'fov ', f2s(g, hp60(g))))   # UW60: Hor+ (16:9 = GfxFOV exactly)
-        g.set('FovAsp60', 0.0)   # UW60: re-apply for the new window size next frame
+        g.set('FovAsp60', 0.0); g.set('FovSync34', False)   # UW60+R34: re-apply Hor+ FOV cleanly on next frame without locking Cam FOV during aim zoom
         # fix35: NVIDIA DLSS 4.5 plugin (project Plugins/NVIDIA_DLSS45). After sg.ResolutionQuality so r.ScreenPercentage wins.
         # GfxDLSS 0 off / 1 DLAA (100%) / 2 Quality 66.7 / 3 Balanced 58 / 4 Performance 50. Missing cvars (no RTX/plugin) are harmless no-ops.
         cmd(g.pure(KM + ':SelectString', A='r.NGX.DLSS.Enable 0', B='r.NGX.DLSS.Enable 1', bPickA=g.expr('GfxDLSS == 0')))
@@ -4367,7 +4396,7 @@ try:
         g.call(KS + ':PrintString', InString='[rtx] ' + ('on' if on else 'off'), bPrintToScreen=False, bPrintToLog=True)
     g.IF(g.expr('GfxRTX == 1'), lambda: rtx_(True), lambda: rtx_(False))
     GFXV = ('GfxRes', 'GfxWin', 'GfxQual', 'GfxVSync', 'GfxBright', 'GfxWaterBri', 'GfxFOV', 'GfxView', 'GfxDLSS', 'GfxFG', 'GfxNR', 'GfxRTX', 'GfxVeg', 'GfxAsset', 'GfxFish', 'LookSens28', 'InvertY28')   # fix37..R30
-    ENH19V = ('GameMode', 'EnhTool', 'SharkRandom', 'SharkMin', 'SharkMax', 'SharkDeny', 'SharkQty31', 'DiffSav31')   # ENH19 + SP30 + R31 shark customizer & persisted difficulty
+    ENH19V = ('GameMode', 'EnhTool', 'SharkRandom', 'SharkMin', 'SharkMax', 'SharkDeny', 'SharkQty31', 'DiffSav31', 'DevMenu34')   # ENH19 + SP30 + R31/R34 shark customizer, difficulty & F8 developer settings toggle
     g = h_veg   # fix37 veg: show the scatter tiers of this level (actors tagged Veg1 / Veg2 by levels/veg_build.py)
     for tag_, lv_ in (('Veg1', 1), ('Veg2', 2)):
         g.call(GS + ':GetAllActorsWithTag', Tag=tag_); vn_ = N(g, g.cur.get_owning_node())
@@ -4405,7 +4434,11 @@ try:
         g.set('GameMode', g.pure(KM + ':Clamp', Value=g.get('GameMode'), Min=0, Max=1)); g.set('EnhTool', g.pure(KM + ':Clamp', Value=g.get('EnhTool'), Min=0, Max=2))
         g.set('SharkRandom', g.pure(KM + ':Clamp', Value=g.get('SharkRandom'), Min=0, Max=1)); g.set('SharkMin', g.pure(KM + ':Clamp', Value=g.get('SharkMin'), Min=1, Max=8)); g.set('SharkMax', g.pure(KM + ':Clamp', Value=g.get('SharkMax'), Min=1, Max=8))   # SP30
         g.set('DiffSav31', g.pure(KM + ':Clamp', Value=g.get('DiffSav31'), Min=0, Max=3))
-        g.IF(g.expr('(DiffSav31 >= 1) && v', v=g.pure(KS + ':IsValid', Object=g.get('GM'))), lambda: g.oset(g.get('GM'), 'Difficulty', g.expr('DiffSav31 - 1.0'), GCP))
+        g.set('DevMenu34', g.pure(KM + ':Clamp', Value=g.get('DevMenu34'), Min=0, Max=1))
+        def restore_diff34():
+            has_do34 = g.pure(GS + ':HasOption', Options=g.oget(g.get('GM'), 'OptionsString', '/Script/Engine.GameModeBase'), InKey='diff')
+            g.IF(g.expr('!h', h=has_do34), lambda: g.oset(g.get('GM'), 'Difficulty', g.expr('DiffSav31 - 1.0'), GCP))
+        g.IF(g.expr('(DiffSav31 >= 1) && v', v=g.pure(KS + ':IsValid', Object=g.get('GM'))), restore_diff34)
         g.set('SavFound', True)
     def mk_():
         c = g.cast(g.call(GS + ':CreateSaveGameObject', SaveGameClass=SVP)['ReturnValue'], SVc, 'SaveGame', unreal.SaveGame)
@@ -4596,13 +4629,13 @@ try:
             g.call(HUDP + ':DrawRect', RectColor=g.pure(KM + ':MakeColor', R=0.32, G=0.84, B=0.96, A=0.90), ScreenX=g.expr('OX + (q_x - 8.0)*SX', q_x=lx), ScreenY=g.expr('OY + (q_y - 2.0)*SY', q_y=y), ScreenW=g.expr('2.5*SX'), ScreenH=g.expr('24.0*SY'))
         g.IF(foc_, hl_sl)
         tx(g, label, lx, y, lw, 0.45, 0, (0.76, 0.90, 1.0, 1.0), 1.5)
-        g.call(HUDP + ':DrawRect', RectColor=g.pure(KM + ':MakeColor', R=0.10, G=0.22, B=0.34, A=g.pure(KM + ':SelectFloat', A=1.0, B=0.84, bPickA=in_m)), ScreenX=g.expr('OX + q_x*SX', q_x=mx_m), ScreenY=g.expr('OY + (q_y + 1.0)*SY', q_y=y), ScreenW=g.expr('24.0*SX'), ScreenH=g.expr('19.0*SY'))
+        im(g, g.get('R32PillTex'), mx_m, g.expr('q_y + 1.0', q_y=y), g.expr('q_x + 24.0', q_x=mx_m), g.expr('q_y + 20.0', q_y=y), c=(1.0, g.pure(KM + ':SelectFloat', A=0.90, B=1.0, bPickA=in_m), g.pure(KM + ':SelectFloat', A=0.46, B=1.0, bPickA=in_m), 0.96))
         tx(g, '-', mx_m, g.expr('q_y + 1.0', q_y=y), 24.0, 0.48, 1, (1.0, 1.0, 1.0, 1.0), 1.0)
         pct_ = g.pure(KM + ':FClamp', Value=g.expr('(q_v - %.4f) / %.4f' % (min_v, rng_v), q_v=g.get(var_name)), Min=0.0, Max=1.0)
         g.call(HUDP + ':DrawRect', RectColor=g.pure(KM + ':MakeColor', R=0.04, G=0.09, B=0.15, A=0.95), ScreenX=g.expr('OX + q_x*SX', q_x=bx), ScreenY=g.expr('OY + (q_y + 4.0)*SY', q_y=y), ScreenW=g.expr('q_w*SX', q_w=bw), ScreenH=g.expr('13.0*SY'))
         g.call(HUDP + ':DrawRect', RectColor=g.pure(KM + ':MakeColor', R=0.20, G=0.78, B=0.96, A=0.96), ScreenX=g.expr('OX + (q_x + 1.0)*SX', q_x=bx), ScreenY=g.expr('OY + (q_y + 5.0)*SY', q_y=y), ScreenW=g.expr('(q_w - 2.0)*SX*q_p', q_w=bw, q_p=pct_), ScreenH=g.expr('11.0*SY'))
         g.call(HUDP + ':DrawRect', RectColor=g.pure(KM + ':MakeColor', R=1.0, G=0.92, B=0.30, A=1.0), ScreenX=g.expr('OX + (q_x - 1.0 + (q_w - 3.0) * q_p)*SX', q_x=bx, q_w=bw, q_p=pct_), ScreenY=g.expr('OY + (q_y + 1.0)*SY', q_y=y), ScreenW=g.expr('5.0*SX'), ScreenH=g.expr('19.0*SY'))
-        g.call(HUDP + ':DrawRect', RectColor=g.pure(KM + ':MakeColor', R=0.10, G=0.22, B=0.34, A=g.pure(KM + ':SelectFloat', A=1.0, B=0.84, bPickA=in_p)), ScreenX=g.expr('OX + q_x*SX', q_x=px_p), ScreenY=g.expr('OY + (q_y + 1.0)*SY', q_y=y), ScreenW=g.expr('24.0*SX'), ScreenH=g.expr('19.0*SY'))
+        im(g, g.get('R32PillTex'), px_p, g.expr('q_y + 1.0', q_y=y), g.expr('q_x + 24.0', q_x=px_p), g.expr('q_y + 20.0', q_y=y), c=(1.0, g.pure(KM + ':SelectFloat', A=0.90, B=1.0, bPickA=in_p), g.pure(KM + ':SelectFloat', A=0.46, B=1.0, bPickA=in_p), 0.96))
         tx(g, '+', px_p, g.expr('q_y + 1.0', q_y=y), 24.0, 0.48, 1, (1.0, 1.0, 1.0, 1.0), 1.0)
         tx(g, cat(g, i2s(g, g.pure(KM + ':Round', A=g.expr('q_v * 100.0', q_v=g.get(var_name)))), '%'), vx, g.expr('q_y + 1.0', q_y=y), 62.0, 0.44, 1, (1.0, 1.0, 1.0, 1.0), 1.2)
     def xb_g(g_, idx, x, y, sz=20.0):
@@ -4653,11 +4686,11 @@ try:
             row(3, 299.0, 'QUALITY', qlab,
                 lambda: g.set('GfxQual', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxQual + 1'), B=4)),
                 lambda: g.set('GfxQual', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxQual + 3'), B=4)))
-            row(4, 325.5, 'VSYNC', cat(g, 'VSYNC ', i2s(g, g.get('GfxVSync'))),
+            row(4, 325.5, 'VSYNC', g.pure(KM + ':SelectString', A='ON', B='OFF', bPickA=g.expr('GfxVSync == 1')),
                 lambda: g.set('GfxVSync', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxVSync + 1'), B=2)))
             draw_bri_slider(352.0, 'BRIGHTNESS', 'GfxBright', 0, 430.0, 180.0, 616.0, 646.0, 160.0, 812.0, 840.0, gp_foc=g.expr('GPMode27 && (SetRow28 == 5)'))
             draw_bri_slider(378.5, 'UW BRIGHTNESS', 'GfxWaterBri', 1, 430.0, 180.0, 616.0, 646.0, 160.0, 812.0, 840.0, gp_foc=g.expr('GPMode27 && (SetRow28 == 6)'))
-            row(7, 405.0, 'FOV', cat(g, 'FOV ', f2s(g, g.get('GfxFOV'))),
+            row(7, 405.0, 'FOV', cat(g, i2s(g, g.pure(KM + ':Round', A=g.get('GfxFOV'))), ' DEG'),
                 lambda: g.set('GfxFOV', g.pure(KM + ':SelectFloat', A=70.0, B=g.expr('GfxFOV + 5.0'), bPickA=g.expr('GfxFOV + 5.0 > 100.0'))),
                 lambda: g.set('GfxFOV', g.pure(KM + ':SelectFloat', A=100.0, B=g.expr('GfxFOV - 5.0'), bPickA=g.expr('GfxFOV - 5.0 < 70.0'))))
             # fix33: VIEW overlay (0 Original / 1 Goggles / 2 Vignette) - live (DrawGame reads GfxView each frame) and saved at once
@@ -4689,17 +4722,13 @@ try:
             row(13, 564.0, 'FISH DENSITY', flab45,
                 lambda: (g.set('GfxFish', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxFish + 1'), B=3)), g.call(HCP + ':WriteSave'), g.call(HCP + ':ApplyFish')),
                 lambda: (g.set('GfxFish', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxFish + 2'), B=3)), g.call(HCP + ':WriteSave'), g.call(HCP + ':ApplyFish')))
-            def gfx_gp_bar30():
-                xb_g(g, 2, 430.0, 608.0, 22.0); tx(g, 'APPLY', 456.0, 612.0, 90.0, 0.40, 0, (1.0, 0.90, 0.25, 1.0), 1.6)
-                xb_g(g, 3, 558.0, 608.0, 22.0); tx(g, 'DEFAULTS', 584.0, 612.0, 120.0, 0.40, 0, (1.0, 0.90, 0.25, 1.0), 1.6)
-                xb_g(g, 1, 718.0, 608.0, 22.0); tx(g, 'BACK', 744.0, 612.0, 90.0, 0.40, 0, (0.85, 0.94, 1.0, 1.0), 1.6)
-            g.IF(g.get('GPMode27'), gfx_gp_bar30, lambda: tx(g, 'DRAG SLIDERS FOR LIVE PREVIEW - OK APPLIES ALL', 430.0, 612.0, 470.0, 0.40, 0, (1.0, 0.85, 0.2, 1.0), 1.8))
+            g.IF(g.expr('!GPMode27'), lambda: tx(g, 'DRAG SLIDERS FOR LIVE PREVIEW - OK APPLIES ALL', 430.0, 612.0, 470.0, 0.40, 0, (1.0, 0.85, 0.2, 1.0), 1.8))
         def sound():
             tx(g, 'SOUND: USE SYSTEM VOLUME', 430.0, 250.0, 400.0, 0.5, 0, (1.0, 1.0, 1.0, 1.0), 2.0)
             tx(g, 'MENU / HUNT THEMES PLAY IN-GAME', 430.0, 280.0, 400.0, 0.42, 0, (0.7, 0.85, 1.0, 1.0), 2.0)
         def controls():
             tx(g, 'WASD MOVE   MOUSE LOOK   ESC/P PAUSE   F12 SHOT', 430.0, 206.0, 470.0, 0.42, 0, (1.0, 1.0, 1.0, 1.0), 1.5)
-            tx(g, g.pure(KM + ':SelectString', A='LMB FIRE   R RELOAD   B TOOL   F1 OBJ   F9 BUG', B='LMB FIRE   R RELOAD   B BAIT   F1 OBJ   F9 BUG', bPickA=g.expr('GameMode == 1')), 430.0, 232.0, 470.0, 0.42, 0, (1.0, 1.0, 1.0, 1.0), 1.5)
+            tx(g, g.pure(KM + ':SelectString', A='LMB FIRE   RMB ZOOM/KNIFE   B TOOL   F1 OBJ', B='LMB FIRE   RMB ZOOM/KNIFE   B BAIT   F1 OBJ', bPickA=g.expr('GameMode == 1')), 430.0, 232.0, 470.0, 0.42, 0, (1.0, 1.0, 1.0, 1.0), 1.5)
             # R28 Native Look Sensitivity & Invert Y (applies to Mouse + Xbox Right Stick!)
             draw_bri_slider(266.0, 'LOOK SENSITIVITY', 'LookSens28', 4, 430.0, 180.0, 616.0, 646.0, 160.0, 812.0, 840.0, min_v=0.30, max_v=2.50, gp_foc=g.expr('GPMode27 && (SetRow28 == 0)'), on_chg=lambda: apply_look_live28(g))
             def krow(y, label, valexpr, col, foc=None):
@@ -4728,18 +4757,41 @@ try:
                 def jp_(k): return g.pure('/Script/Engine.PlayerController:WasInputKeyJustPressed', self=pcm_, Key=k)
                 for i_, (k_, l_) in enumerate(DL25.KEYS):
                     g.IF(jp_(k_), lambda i_=i_, l_=l_: (g.set('FlashIdx', i_), g.set('BindWait', False), g.call(HCP + ':WriteControls'), msg('FLASHLIGHT KEY: ' + l_)()))
-                g.IF(jp_(DL25.RESERVED_G), msg('G IS RESERVED FOR THROWABLES - PICK ANOTHER KEY'))
+                g.IF(jp_(DL25.RESERVED_G), msg('KEY RESERVED - PICK ANOTHER KEY'))
                 for k_ in DL25.IN_USE: g.IF(jp_(k_), msg('KEY ALREADY IN USE - PICK ANOTHER KEY'))
                 g.IF(g.expr('e || b', e=jp_('Escape'), b=jp_('Gamepad_FaceButton_Right')), lambda: (g.set('BindWait', False), msg('FLASHLIGHT KEY UNCHANGED')()))
             g.IF(g.get('BindWait'), cap_)
         def perf():
-            tx(g, 'EFFECTS / VIEW DISTANCE', 430.0, 250.0, 440.0, 0.5, 0, (1.0, 1.0, 1.0, 1.0), 2.0)
-            tx(g, cat(g, 'FOLLOW QUALITY PRESET ', i2s(g, g.get('GfxQual'))), 430.0, 282.0, 440.0, 0.46, 0, (0.7, 0.85, 1.0, 1.0), 2.0)
+            pqlab_ = g.pure(KM + ':SelectString', A='LOW', B=g.pure(KM + ':SelectString', A='MEDIUM', B=g.pure(KM + ':SelectString', A='HIGH', B='EPIC', bPickA=g.expr('GfxQual <= 2')), bPickA=g.expr('GfxQual <= 1')), bPickA=g.expr('GfxQual == 0'))
+            tx(g, 'EFFECTS / VIEW DISTANCE', 430.0, 248.0, 440.0, 0.5, 0, (1.0, 1.0, 1.0, 1.0), 2.0)
+            tx(g, cat(g, 'FOLLOW QUALITY PRESET: ', pqlab_), 430.0, 278.0, 440.0, 0.44, 0, (0.7, 0.85, 1.0, 1.0), 2.0)
+            # R34: Frosted ocean-glass Developer Settings [F8] toggle card (default OFF; players can enable to customize & save per-map presets!)
+            im(g, g.get('R32TipTex'), 420.0, 316.0, 898.0, 468.0, c=(1.0, 1.0, 1.0, 0.96))
+            dm_in = g.expr('(MX >= 424.0) && (MX <= 894.0) && (MY >= 324.0) && (MY <= 366.0)')
+            dm_gp = g.expr('GPMode27 && (SetRow28 == 0)')
+            dm_foc = g.expr('a || b', a=dm_in, b=dm_gp)
+            row_hl28(328.0, 36.0, dm_foc)
+            def tog_dm34():
+                g.set('DevMenu34', g.expr('1 - DevMenu34'))
+                g.call(HCP + ':WriteSave')
+                g.play(SND('int_click'), 0.30)
+                g.IF(g.expr('DevMenu34 == 1'), msg('DEVELOPER SETTINGS [F8]: ENABLED'), msg('DEVELOPER SETTINGS [F8]: DISABLED'))
+            g.IF(g.expr('(a && Click) || (b && (GPAFire28 || (GPAdj28 != 0)))', a=dm_in, b=dm_gp), tog_dm34)
+            tx(g, 'DEVELOPER SETTINGS [F8]', 438.0, 336.0, 290.0, 0.40, 1, (1.0, 0.88, 0.24, 1.0), 1.3)
+            dm_on = g.expr('DevMenu34 == 1')
+            im(g, g.get('R32PillTex'), 742.0, 330.0, 876.0, 360.0,
+               c=(g.pure(KM + ':SelectFloat', A=0.52, B=1.0, bPickA=dm_on),
+                  g.pure(KM + ':SelectFloat', A=1.0, B=0.54, bPickA=dm_on),
+                  g.pure(KM + ':SelectFloat', A=0.78, B=0.52, bPickA=dm_on), 0.96))
+            tx(g, g.pure(KM + ':SelectString', A='ENABLED', B='DISABLED', bPickA=dm_on), 746.0, 338.0, 126.0, 0.34, 1, (1.0, 1.0, 1.0, 1.0), 1.1)
+            tx(g, 'PRESS F8 IN-GAME TO TUNE VISUALS & SAVE YOUR OWN', 438.0, 378.0, 444.0, 0.31, 1, (0.90, 0.96, 1.0, 1.0), 1.1)
+            tx(g, 'CUSTOM PER-MAP PRESETS (F9 SAVE / BKSP RESET).', 438.0, 400.0, 444.0, 0.31, 1, (0.90, 0.96, 1.0, 1.0), 1.1)
+            tx(g, 'DEFAULT PRESETS USE THE AUTHOR TUNED MAP SETTINGS.', 438.0, 424.0, 444.0, 0.30, 0, (0.74, 0.88, 0.98, 1.0), 1.0)
             # R32: Native frosted ocean-glass pointer card (shark customization lives in Random Mission!)
-            im(g, g.get('R32TipTex'), 420.0, 334.0, 898.0, 438.0, c=(1.0, 1.0, 1.0, 0.96))
-            tx(g, 'CUSTOMIZE SHARKS', 438.0, 352.0, 444.0, 0.44, 1, (1.0, 0.88, 0.24, 1.0), 1.4)
-            tx(g, 'CONFIGURED ON THE RANDOM MISSION SCREEN', 438.0, 382.0, 444.0, 0.35, 1, (0.90, 0.96, 1.0, 1.0), 1.2)
-            tx(g, 'SET MIN/MAX SHARKS, SPECIES ON/OFF & QUANTITIES', 438.0, 405.0, 444.0, 0.31, 0, (0.74, 0.88, 0.98, 1.0), 1.1)
+            im(g, g.get('R32TipTex'), 420.0, 488.0, 898.0, 588.0, c=(1.0, 1.0, 1.0, 0.96))
+            tx(g, 'CUSTOMIZE SHARKS', 438.0, 504.0, 444.0, 0.42, 1, (1.0, 0.88, 0.24, 1.0), 1.3)
+            tx(g, 'CONFIGURED ON THE RANDOM MISSION SCREEN', 438.0, 534.0, 444.0, 0.34, 1, (0.90, 0.96, 1.0, 1.0), 1.1)
+            tx(g, 'SET MIN/MAX SHARKS, SPECIES ON/OFF & QUANTITIES', 438.0, 556.0, 444.0, 0.30, 0, (0.74, 0.88, 0.98, 1.0), 1.0)
         g.IF(g.expr('SetTab == 0'), gfx)
         g.IF(g.expr('SetTab == 1'), sound)
         g.IF(g.expr('SetTab == 2'), controls)
@@ -4747,6 +4799,11 @@ try:
         def set_tab_glyphs30():
             xb_g(g, 4, 108.0, 158.0, 24.0)
             xb_g(g, 5, 344.0, 158.0, 24.0)
+            def set_gp_bar34():
+                xb_g(g, 2, 430.0, 608.0, 22.0); tx(g, 'APPLY', 456.0, 612.0, 90.0, 0.40, 0, (1.0, 0.90, 0.25, 1.0), 1.6)
+                g.IF(g.expr('SetTab == 0'), lambda: (xb_g(g, 3, 558.0, 608.0, 22.0), tx(g, 'DEFAULTS', 584.0, 612.0, 120.0, 0.40, 0, (1.0, 0.90, 0.25, 1.0), 1.6)))
+                xb_g(g, 1, 718.0, 608.0, 22.0); tx(g, 'BACK', 744.0, 612.0, 90.0, 0.40, 0, (0.85, 0.94, 1.0, 1.0), 1.6)
+            g.IF(g.expr('SetTab != 2'), set_gp_bar34)
         g.IF(g.get('GPMode27'), set_tab_glyphs30)
     g.IF(g.expr('(Screen != 4) || (SetTab != 2)'), lambda: g.set('BindWait', False))   # S25 F: leaving the controls tab cancels a pending key capture
     g.IF(g.expr('Screen == 4'), settings)
@@ -4941,7 +4998,7 @@ try:
             tx(g, aget(g, 'EnhName', ti), 664.0, 404.0, 204.0, 0.3, 1, (1.0, 0.85, 0.2, 1.0), 1.0)   # UILAYOUT C2
             tl_ = g.pure(KStr + ':ParseIntoArray', SourceString=aget(g, 'EnhDesc', ti), Delimiter='|', CullEmptyStrings=False)
             g.FOREACH(tl_, lambda el, i: tx(g, el, 658.0, g.expr('432.0 + i*17.0', i=i), 216.0, 0.5, 0, (1.0, 1.0, 1.0, 1.0), 2.0))
-            tx(g, 'TOOL - PRESS B', 664.0, 638.0, 204.0, 0.3, 1, (1.0, 0.88, 0.12, 1.0), 1.0); tx(g, 'ON THE DIVE', 664.0, 654.0, 204.0, 0.3, 1, (1.0, 0.88, 0.12, 1.0), 1.0)   # UILAYOUT C2: 2 lines .30
+            tx(g, g.pure(KM + ':SelectString', A='TOOL - PRESS X', B='TOOL - PRESS B', bPickA=g.get('GPMode27')), 664.0, 638.0, 204.0, 0.3, 1, (1.0, 0.88, 0.12, 1.0), 1.0); tx(g, 'ON THE DIVE', 664.0, 654.0, 204.0, 0.3, 1, (1.0, 0.88, 0.12, 1.0), 1.0)   # UILAYOUT C2 + R34 controller hint
         def wpanel():
             d = g.pure(KM + ':SelectInt', A=g.get('EqHover'), B=aget(g, 'EqSel', g.get('EqTab')), bPickA=g.expr('EqHover >= 0'))
             tx(g, aget(g, 'EqName', d), 664.0, 404.0, 204.0, 0.3, 1, (1.0, 0.85, 0.2, 1.0), 1.0)   # UILAYOUT C2: name role bold .30 sp1 W204
@@ -4978,15 +5035,16 @@ try:
         im(g, T_(g, 38), 0.0, 0.0, 1024.0, 768.0)
         im(g, g.get('R32TipTex'), 236.0, 568.0, 788.0, 704.0, c=(1.0, 1.0, 1.0, 0.96))
         tx(g, 'DISPLAY & UNDERWATER VISIBILITY  (LIVE)', 252.0, 579.0, 520.0, 0.34, 1, (1.0, 0.88, 0.25, 1.0), 1.4)
-        draw_bri_slider(608.0, 'BRIGHTNESS', 'GfxBright', 2, 256.0, 182.0, 444.0, 474.0, 182.0, 662.0, 692.0)
-        draw_bri_slider(638.0, 'UW BRIGHTNESS', 'GfxWaterBri', 3, 256.0, 182.0, 444.0, 474.0, 182.0, 662.0, 692.0)
+        draw_bri_slider(608.0, 'BRIGHTNESS', 'GfxBright', 2, 256.0, 182.0, 444.0, 474.0, 182.0, 662.0, 692.0, gp_foc=g.expr('GPMode27 && (PauseRow34 == 1)'))
+        draw_bri_slider(638.0, 'UW BRIGHTNESS', 'GfxWaterBri', 3, 256.0, 182.0, 444.0, 474.0, 182.0, 662.0, 692.0, gp_foc=g.expr('GPMode27 && (PauseRow34 == 2)'))
         in_rst = g.expr('(MX >= 254.0) && (MX <= 376.0) && (MY >= 666.0) && (MY <= 694.0)')
-        g.IF(in_rst,
+        rst_gp = g.expr('GPMode27 && (PauseRow34 == 3)')
+        g.IF(g.expr('a || b', a=in_rst, b=rst_gp),
              lambda: im(g, g.get('R32BtnGoldTex'), 254.0, 666.0, 376.0, 694.0, c=(1.0, 1.0, 1.0, 1.0)),
              lambda: im(g, g.get('R32BtnTex'), 254.0, 666.0, 376.0, 694.0, c=(1.0, 1.0, 1.0, 0.94)))
         tx(g, 'RESET 100%', 258.0, 673.0, 114.0, 0.31, 1, (1.0, 1.0, 1.0, 1.0), 1.0)
-        g.IF(g.expr('Click && q_ir', q_ir=in_rst), lambda: (g.set('GfxBright', 1.0), g.set('GfxWaterBri', 1.0), apply_bri_live(g), g.call(HCP + ':WriteSave'), g.play(SND('int_click'), 0.28)))
-        tx(g, 'CHANGES PREVIEW LIVE & SAVE AUTOMATICALLY', 386.0, 673.0, 384.0, 0.30, 0, (0.76, 0.90, 1.0, 1.0), 1.2)
+        g.IF(g.expr('(Click && a) || (b && GPAFire28)', a=in_rst, b=rst_gp), lambda: (g.set('GfxBright', 1.0), g.set('GfxWaterBri', 1.0), apply_bri_live(g), g.call(HCP + ':WriteSave'), g.play(SND('int_click'), 0.28)))
+        tx(g, g.pure(KM + ':SelectString', A='UP/DN: ROW  LT/RT: SLIDER  A: OK  B: RESUME', B='CHANGES PREVIEW LIVE & SAVE AUTOMATICALLY', bPickA=g.get('GPMode27')), 386.0, 673.0, 384.0, 0.30, 0, (0.76, 0.90, 1.0, 1.0), 1.2)
     g.IF(g.expr('Screen == 10'), pause_disp_panel)
     def debrief():
         def ln(el, i):
@@ -5022,8 +5080,10 @@ try:
         def visible():
             inside = g.expr('(MX >= ax) && (MX <= bx) && (MY >= ay) && (MY <= by)', ax=a1['X'], ay=a1['Y'], bx=a2['X'], by=a2['Y'])
             diff = g.pure(KM + ':Round', A=g.oget(g.get('GM'), 'Difficulty', GCP))
-            sel = g.expr('ins || ((Screen == 1) && (d + 5 == id)) || ((Screen == 8) && (EqTab + 12 == id)) || ((Screen == 2) && (id == 7))', ins=inside, d=diff, id=bid)   # C1: profile slot 1
-            # R30 Native Xbox UI: ZERO crosshair, ZERO bottom bar — direct native button glow highlight + crisp (A) Xbox glyph!
+            sel_a = g.expr('ins || ((Screen == 1) && (d + 5 == id)) || ((Screen == 8) && (EqTab + 12 == id))', ins=inside, d=diff, id=bid)
+            sel_b = g.expr('((Screen == 2) && (id == 7)) || ((Screen == 4) && (SetTab + 10 == id)) || ((Screen == 5) && (HelpTopic + 30 == id))', id=bid)
+            sel = g.expr('a || b', a=sel_a, b=sel_b)   # C1 + R34: highlight active Settings tab & Help topic!
+            # R30 Native Xbox UI: ZERO crosshair, ZERO bottom bar — direct native button glow highlight!
             g.IF(sel, lambda: im(g, aget(g, 'BtnTexS', i), b1['X'], b1['Y'], b2['X'], b2['Y']),
                       lambda: im(g, aget(g, 'BtnTexN', i), b1['X'], b1['Y'], b2['X'], b2['Y']))
             def gp_btn_hl30():
@@ -5034,10 +5094,14 @@ try:
                 g.call(HUDP + ':DrawRect', RectColor=gl_, ScreenX=g.expr('OX + (x - 2.0)*SX', x=bx1_), ScreenY=g.expr('OY + (y + h - 0.5)*SY', y=by1_, h=bh_), ScreenW=g.expr('(w + 4.0)*SX', w=bw_), ScreenH=g.expr('2.5*SY'))
                 g.call(HUDP + ':DrawRect', RectColor=gl_, ScreenX=g.expr('OX + (x - 2.0)*SX', x=bx1_), ScreenY=g.expr('OY + (y - 2.0)*SY', y=by1_), ScreenW=g.expr('2.5*SX'), ScreenH=g.expr('(h + 4.0)*SY', h=bh_))
                 g.call(HUDP + ':DrawRect', RectColor=gl_, ScreenX=g.expr('OX + (x + w - 0.5)*SX', x=bx1_, w=bw_), ScreenY=g.expr('OY + (y - 2.0)*SY', y=by1_), ScreenW=g.expr('2.5*SX'), ScreenH=g.expr('(h + 4.0)*SY', h=bh_))
-            g.IF(g.expr('ins && GPMode27 && (Screen != 4)', ins=inside), gp_btn_hl30)
+            g.IF(g.expr('ins && GPMode27 && (Screen != 4) && (Screen != 6)', ins=inside), gp_btn_hl30)
             g.IF(g.expr('ins && Click && (PendingBtn < 0) && !mo', ins=inside, mo=g.expr('(Screen == 1) && ShkCfgOpen31')), lambda: g.set('PendingBtn', bid))
         okv = g.oget(g.get('GM'), 'Success', GCP)
-        hide = g.expr('((Screen == 12) && ((id == 2) || ((id == 3) && ok) || ((id == 10) && !DebriefCS) || ((id == 9) && ok && !DebriefCS) || ((id == 11) && !(ok && !DebriefCS)))) || ((Screen == 2) && (id == 3))', id=bid, ok=okv)   # SUCC19: CLOSE replaced by NEXT / MAIN MENU   # C1: mcareer ids 2/3 share one rect
+        hd_12a = g.expr('(id == 2) || ((id == 3) && ok) || ((id == 10) && !DebriefCS)', id=bid, ok=okv)
+        hd_12b = g.expr('((id == 9) && ok && !DebriefCS) || ((id == 11) && !(ok && !DebriefCS))', id=bid, ok=okv)
+        hd_12 = g.expr('(Screen == 12) && (a || b)', a=hd_12a, b=hd_12b)
+        hd_oth = g.expr('((Screen == 2) && (id == 3)) || ((Screen == 7) && (id == 8))', id=bid)
+        hide = g.expr('a || b', a=hd_12, b=hd_oth)   # SUCC19 + C1 + R34: hide dead Sharkopedia DIVER stub (Screen 7 id 8) & inactive Debrief buttons
         g.IF(g.expr('(s == Screen) && !hd', s=aget(g, 'BtnScreen', i), hd=hide), visible)
     g.FOR(0, g.expr('n - 1', n=nb), btn)
     # R32: Native Frosted Ocean-Glass CUSTOMIZE SHARKS Modal (T_R32_GlassPanel + GlassPillSmall + GlassBtn/Gold), 1:1 with ui-artist spec (#394)!
@@ -5047,10 +5111,14 @@ try:
         def sum_q31(qi):
             g.set('ShkCfgSum31', g.expr('ShkCfgSum31 + q', q=aget(g, 'SharkQty31', qi)))
         g.FOR(0, 8, sum_q31)
-        def clamp_pins31():
+        def clamp_pins31():   # R34: Enforce total sum(SharkQty31) <= SharkMax in one O(9) pass!
+            g.set('ShkCfgSum31', 0)
             def cp_i31(qi):
                 qv_ = aget(g, 'SharkQty31', qi)
-                g.IF(g.expr('q > SharkMax', q=qv_), lambda: g.call(KA + ':Array_Set', TargetArray=g.get('SharkQty31'), Index=qi, Item=g.get('SharkMax'), bSizeToFit=False))
+                rem_ = g.pure(KM + ':Max', A=0, B=g.expr('SharkMax - ShkCfgSum31'))
+                nv_ = g.pure(KM + ':Min', A=qv_, B=rem_)
+                g.call(KA + ':Array_Set', TargetArray=g.get('SharkQty31'), Index=qi, Item=nv_, bSizeToFit=False)
+                g.set('ShkCfgSum31', g.expr('ShkCfgSum31 + q', q=nv_))
             g.FOR(0, 8, cp_i31)
         # Soft translucent ocean veil so the live ocean breathes cleanly behind the frosted glass panel (82..942 x 110..650 = 860x540)
         g.call(HUDP + ':DrawRect', RectColor=g.pure(KM + ':MakeColor', R=0.006, G=0.022, B=0.045, A=0.52), ScreenX=0.0, ScreenY=0.0, ScreenW=g.get('VW'), ScreenH=g.get('VH'))
@@ -5121,7 +5189,7 @@ try:
                 g.set('SharkDeny', g.pure(KM + ':And_IntInt', A=g.get('SharkDeny'), B=~(1 << si_)))
                 cap_ = 1 if meg_ else g.get('SharkMax')
                 can_inc_ = g.expr('(q < c) && (ShkCfgSum31 < SharkMax)', q=qv_, c=cap_)
-                g.call(KA + ':Array_Set', TargetArray=g.get('SharkQty31'), Index=si_, Item=g.pure(KM + ':SelectInt', A=g.expr('q + 1', q=qv_), B=0, bPickA=can_inc_), bSizeToFit=False)
+                g.call(KA + ':Array_Set', TargetArray=g.get('SharkQty31'), Index=si_, Item=g.pure(KM + ':SelectInt', A=g.expr('q + 1', q=qv_), B=qv_, bPickA=can_inc_), bSizeToFit=False)
             step_btn(660.0, ry31_ + 3.5, 38.0, 25.0, '-', g.expr('a && (GPAdj28 < 0)', a=rgp_), lambda si_=si31_, qv_=qv31_: dec_q31(si_, qv_))
             q_pin_ = g.expr('q > 0', q=qv31_)
             q_lbl_ = g.pure(KM + ':SelectString', A=i2s(g, qv31_), B='AUTO', bPickA=q_pin_)
@@ -5364,7 +5432,7 @@ try:
         g.IF(g.expr('Now < u', u=D('MsgUntil')), stc_msg_)
         def objp_():   # C1 career (ui/gobjectives.scr): "Mission objectives" panel for the first 12 s of a career mission and while F1 is held
             cx_ = g.oget(g.get('GM'), 'CareerIdx', GCP)
-            g.call(HUDP + ':DrawRect', RectColor=g.pure(KM + ':MakeColor', R=0.0, G=0.03, B=0.08, A=0.62), ScreenX=g.expr('OX + 137.0*SX'), ScreenY=g.expr('OY + 280.0*SY'), ScreenW=g.expr('750.0*SX'), ScreenH=g.expr('208.0*SY'))
+            im(g, g.get('R32TipTex'), 128.0, 274.0, 896.0, 494.0, c=(1.0, 1.0, 1.0, 0.96))
             tx(g, 'Mission objectives', 137.0, 290.0, 750.0, 0.6, 1, (1.0, 0.85, 0.2, 1.0), 2.0)
             ol_ = g.pure(KStr + ':ParseIntoArray', SourceString=aget(g, 'CarObj', cx_), Delimiter='|', CullEmptyStrings=False)
             g.FOREACH(ol_, lambda el, i: tx(g, el, 157.0, g.expr('332.0 + i*18.0', i=i), 710.0, 0.5, 0, (1.0, 1.0, 1.0, 1.0), 2.0))
@@ -5440,8 +5508,9 @@ try:
             # IMPORTANT: read stored DevOn AFTER oset (pure expr !DevOn would re-evaluate inverted!)
             g.IF(g.oget(gm_, 'DevOn', GCP), lambda: set_dev_ui(True, g.oget(gm_, 'DevPaused', GCP)), lambda: set_dev_ui(False, False))
             g.play(SND('int_click'), 0.35)
-        g.IF(g.expr('q_f8 && !BugMode', q_f8=jp_d('F8')), tog_dev)
-        # ---- F9 launch Interactive Bug Reporter from anywhere during dive (F12 is dedicated standalone instant screenshot!)
+        # ---- F8 toggle Developer Settings (R34: gated on Settings -> Performance -> Developer Settings [F8] == ENABLED!)
+        g.IF(g.expr('q_f8 && !BugMode && ((DevMenu34 == 1) || q_on)', q_f8=jp_d('F8'), q_on=g.oget(gm_, 'DevOn', GCP)), tog_dev)
+        # ---- F9 launch Interactive Bug Reporter (gated on Developer Settings enabled; F12 is always standalone instant screenshot!)
         def start_bug():
             g.set('BugFromDev', g.oget(gm_, 'DevOn', GCP))
             g.oset(gm_, 'DevOn', False, GCP)
@@ -5451,7 +5520,7 @@ try:
             g.call(KA + ':Array_Clear', TargetArray=g.get('BugCR'))
             set_dev_ui(True, True)
             g.play(SND('int_click'), 0.40)
-        g.IF(g.expr('q_f9 && !BugMode', q_f9=jp_d('F9')), start_bug)
+        g.IF(g.expr('q_f9 && !BugMode && !q_on && (DevMenu34 == 1)', q_f9=jp_d('F9'), q_on=g.oget(gm_, 'DevOn', GCP)), start_bug)
         # ---- Persistent green toast notification (works while paused via DevRNow!)
         tu_ = g.oget(gm_, 'DevToastUntil', GCP)
         def show_toast():
@@ -5604,7 +5673,7 @@ try:
             # Main left Dev Studio Panel (x=14..462, y=14..550)
             g.call(HUDP + ':DrawRect', RectColor=g.pure(KM + ':MakeColor', R=0.01, G=0.025, B=0.05, A=0.84), ScreenX=g.expr('OX + 14.0*SX'), ScreenY=g.expr('OY + 14.0*SY'), ScreenW=g.expr('448.0*SX'), ScreenH=g.expr('536.0*SY'))
             g.call(HUDP + ':DrawRect', RectColor=g.pure(KM + ':MakeColor', R=0.05, G=0.14, B=0.22, A=0.94), ScreenX=g.expr('OX + 14.0*SX'), ScreenY=g.expr('OY + 14.0*SY'), ScreenW=g.expr('448.0*SX'), ScreenH=g.expr('30.0*SY'))
-            tx(g, cat(g, 'DEV STUDIO [F8]  ', g.oget(gm_, 'DevLvl', GCP)), 22.0, 21.0, 320.0, 0.30, 1, (1.0, 0.88, 0.25, 1.0), 1.0)
+            tx(g, cat(g, 'DEVELOPER SETTINGS [F8]  ', g.oget(gm_, 'DevLvl', GCP)), 22.0, 21.0, 320.0, 0.28, 1, (1.0, 0.88, 0.25, 1.0), 1.0)
             # Top-right [PAUSED/LIVE] toggle button inside header (x=344..424, y=17..41)
             pv_ = g.oget(gm_, 'DevPaused', GCP)
             hp_ = g.expr('(MX >= 344.0) && (MX <= 424.0) && (MY >= 17.0) && (MY <= 41.0)')
@@ -5755,7 +5824,7 @@ try:
             g.IF(rst_arm31_,
                  lambda: bot_btn(162.0, 108.0, 'CONFIRM RESET?', (0.74, 0.14, 0.14), lambda: (g.call(GCP + ':DevReset', self=gm_), g.play(SND('int_click'), 0.45))),
                  lambda: bot_btn(162.0, 108.0, 'RESET [BKSP]', (0.42, 0.26, 0.10), lambda: (g.call(GCP + ':DevReset', self=gm_), g.play(SND('int_click'), 0.40))))
-            bot_btn(278.0, 178.0, 'REPORT BUG + CIRCLE [F9]', (0.64, 0.14, 0.14), start_bug)
+            bot_btn(278.0, 178.0, 'REPORT BUG + CIRCLE', (0.64, 0.14, 0.14), start_bug)
             tx(g, 'DRAG/ARROWS/D-PAD  -  TAB/1-6/LB-RB:TABS  -  SPACE/A:PAUSE  -  Y:SAVE  -  X:RST', 20.0, 526.0, 436.0, 0.21, 0, (0.72, 0.86, 0.96, 1.0), 0.9)
         g.IF(g.expr('q_on && !BugMode', q_on=g.oget(gm_, 'DevOn', GCP)), panel_open)
     g.IF(g.pure(KS + ':IsValid', Object=g.get('GM')), dev_body)
@@ -5764,11 +5833,21 @@ try:
     g.set('VW', g.expr('x + 0.0', x=ev['SizeX'])); g.set('VH', g.expr('y + 0.0', y=ev['SizeY']))
     g.set('SX', g.expr('min(VW / 1024.0, VH / 768.0)')); g.set('SY', g.get('SX')); g.set('Now', g.now())
     g.set('OX', g.expr('(VW - 1024.0*SX) / 2.0')); g.set('OY', g.expr('(VH - 768.0*SY) / 2.0'))
-    def uw60_():   # UW60: Hor+ FOV for the current window aspect (only when the aspect changed or ApplyGfx asked)
+    def uw60_():   # UW60+R34: Hor+ FOV — during live dive unlock PlayerCameraManager (`fov 0`) and drive DiverRef.BaseFov34 so RMB/LT aim zoom works seamlessly!
         g.set('FovAsp60', g.expr('VW / max(1.0, VH)'))
-        g.call(KS + ':ExecuteConsoleCommand', Command=cat(g, 'fov ', f2s(g, hp60(g))), SpecificPlayer=g.pure(GS + ':GetPlayerController', PlayerIndex=0))
-        g.call(KS + ':PrintString', InString=cat(g, '[gfx60] hor+ aspect=', f2s(g, g.get('FovAsp60')), ' base=', f2s(g, g.get('GfxFOV')), ' fov=', f2s(g, hp60(g))), bPrintToScreen=False, bPrintToLog=True)
-    g.IF(g.expr('abs(VW / max(1.0, VH) - FovAsp60) > 0.005'), uw60_)
+        hfov_ = hp60(g)
+        pc0_ = g.pure(GS + ':GetPlayerController', PlayerIndex=0)
+        def fov_dive34():
+            g.oset(g.get('DiverRef'), 'BaseFov34', hfov_, DCP)
+            g.set('FovSync34', True)
+            g.call(KS + ':ExecuteConsoleCommand', Command='fov 0', SpecificPlayer=pc0_)
+        def fov_menu34():
+            g.call(KS + ':ExecuteConsoleCommand', Command=cat(g, 'fov ', f2s(g, hfov_)), SpecificPlayer=pc0_)
+        dv_ok_ = g.expr('a && b', a=g.pure(KS + ':IsValid', Object=g.get('DiverRef')), b=g.pure(KS + ':IsValid', Object=g.get('GM')))
+        g.IF(dv_ok_, lambda: g.IF(g.expr('m >= 1', m=g.oget(g.get('GM'), 'MatchState', GCP)), fov_dive34, fov_menu34), fov_menu34)
+        g.call(KS + ':PrintString', InString=cat(g, '[gfx60] hor+ aspect=', f2s(g, g.get('FovAsp60')), ' base=', f2s(g, g.get('GfxFOV')), ' fov=', f2s(g, hfov_)), bPrintToScreen=False, bPrintToLog=True)
+    need_fov34 = g.expr('(abs(VW / max(1.0, VH) - FovAsp60) > 0.005) || (!FovSync34 && v)', v=g.pure(KS + ':IsValid', Object=g.get('DiverRef')))
+    g.IF(need_fov34, uw60_)
     pc = lambda: g.pure(GS + ':GetPlayerController', PlayerIndex=0)
     mp = g.call('/Script/Engine.PlayerController:GetMousePosition', self=pc())
     g.set('MX', g.expr('(x - OX) / SX', x=mp['LocationX'])); g.set('MY', g.expr('(y - OY) / SY', y=mp['LocationY']))
@@ -5813,6 +5892,7 @@ try:
             g.IF(g.expr('a && !GPAPrev27', a=ga_h), lambda: (g.set('GPMode27', True), g.set('GPAFire28', True)))
             g.IF(g.expr('x && !GPXPrev28 && !BindWait', x=gx_h), lambda: (g.set('GPMode27', True), g.call(HCP + ':ApplyGfx'), g.call(HCP + ':WriteSave'), g.play(SND('int_click'), 0.25), g.set('Screen', 0)))
             g.IF(g.expr('y && !GPYPrev28 && (SetTab == 0)', y=gy_h), lambda: (g.set('GPMode27', True), g.call(HCP + ':HandleBtn', Id=3)))
+            g.IF(g.get('GPMode27'), lambda: (g.set('MX', -100.0), g.set('MY', -100.0)))
         def gp_shkcfg_nav31():
             # R31 Native Xbox Controller navigation inside CUSTOMIZE SHARKS modal (rows 0..11)
             up_s = g.expr('u || (ly > 0.48)', u=dpu_h, ly=ly_h)
@@ -5918,17 +5998,26 @@ try:
                      lambda: (g.set('MX', -100.0), g.set('MY', -100.0)))
             g.IF(g.get('GPMode27'), sync_eq_cur)
         def gp_cur_nav28():
-            # R30+R31 Pure Native Button-Snapping Navigation (NO virtual cursor/crosshair! D-Pad + Left Stick snap cleanly between buttons!)
+            # R30..R34 Pure Native Button-Snapping Navigation (skips hidden Debrief/Career/Sharkopedia buttons & defaults Career to MISSIONS!)
             nb_h = g.pure(KA + ':Array_Length', TargetArray=g.get('BtnScreen'))
+            ok_g34 = g.oget(g.get('GM'), 'Success', GCP)
+            def nav_btn_hid34(bi_i):
+                bid_g = aget(g, 'BtnId', bi_i)
+                h_12a = g.expr('(id == 2) || ((id == 3) && ok) || ((id == 10) && !DebriefCS)', id=bid_g, ok=ok_g34)
+                h_12b = g.expr('((id == 9) && ok && !DebriefCS) || ((id == 11) && !(ok && !DebriefCS))', id=bid_g, ok=ok_g34)
+                h_12 = g.expr('(Screen == 12) && (a || b)', a=h_12a, b=h_12b)
+                h_ot = g.expr('((Screen == 2) && (id == 3)) || ((Screen == 7) && (id == 8))', id=bid_g)
+                return g.expr('a || b', a=h_12, b=h_ot)
             def snap_first30():
                 g.set('BestBtnOk27', False); g.set('BestBtnD27', 999999.0)
                 def scan_first30(bi_i):
                     def chk_f():
                         a1_ = g.brk(aget(g, 'BtnArea', bi_i)); a2_ = g.brk(aget(g, 'BtnArea2', bi_i))
                         cx_ = g.expr('(a + b) * 0.5', a=a1_['X'], b=a2_['X']); cy_ = g.expr('(a + b) * 0.5', a=a1_['Y'], b=a2_['Y'])
-                        sc_ = g.expr('y * 100.0 + x', y=cy_, x=cx_)
+                        is_cm_ = g.expr('(Screen == 2) && (id == 2)', id=aget(g, 'BtnId', bi_i))
+                        sc_ = g.pure(KM + ':SelectFloat', A=-1000.0, B=g.expr('y * 100.0 + x', y=cy_, x=cx_), bPickA=is_cm_)
                         g.IF(g.expr('s < BestBtnD27', s=sc_), lambda: (g.set('BestBtnD27', sc_), g.set('BestBtnX27', cx_), g.set('BestBtnY27', cy_), g.set('BestBtnOk27', True)))
-                    g.IF(g.expr('s == Screen', s=aget(g, 'BtnScreen', bi_i)), chk_f)
+                    g.IF(g.expr('(s == Screen) && !hd', s=aget(g, 'BtnScreen', bi_i), hd=nav_btn_hid34(bi_i)), chk_f)
                 g.FOR(0, g.expr('n - 1', n=nb_h), scan_first30)
                 g.IF(g.get('BestBtnOk27'), lambda: (g.set('GPMX27', g.get('BestBtnX27')), g.set('GPMY27', g.get('BestBtnY27'))))
                 g.set('GPPrevScr30', g.get('Screen'))
@@ -5954,7 +6043,7 @@ try:
                     def chk_b():
                         a1_ = g.brk(aget(g, 'BtnArea', bi_i)); a2_ = g.brk(aget(g, 'BtnArea2', bi_i))
                         try_cand27(g.expr('(a + b) * 0.5', a=a1_['X'], b=a2_['X']), g.expr('(a + b) * 0.5', a=a1_['Y'], b=a2_['Y']))
-                    g.IF(g.expr('s == Screen', s=aget(g, 'BtnScreen', bi_i)), chk_b)
+                    g.IF(g.expr('(s == Screen) && !hd', s=aget(g, 'BtnScreen', bi_i), hd=nav_btn_hid34(bi_i)), chk_b)
                 g.FOR(0, g.expr('n - 1', n=nb_h), scan_btn27)
                 # R31+R33: Include CUSTOMIZE SHARKS button (512, 676) in D-Pad/Stick snap on Random Mission (Screen == 1)!
                 g.IF(g.expr('Screen == 1'), lambda: try_cand27(512.0, 676.0))
@@ -5969,9 +6058,33 @@ try:
                 g.oset(g.get('GM'), 'Difficulty', g.expr('a + 0.0', a=nd31_), GCP); g.set('DiffSav31', g.expr('a + 1', a=nd31_)); g.call(HCP + ':WriteSave'); g.play(SND('int_click'), 0.22)
             g.IF(g.expr('x && !GPXPrev28 && (Screen == 3)', x=gx_h), lambda: (g.set('GPMode27', True), cyc_car_diff31()))
             g.IF(g.get('GPMode27'), lambda: (g.set('MX', g.get('GPMX27')), g.set('MY', g.get('GPMY27'))))
+        def gp_pause_nav34():
+            # R34 Native Xbox Pause Menu Navigation: Row 0 = YES/NO, Row 1 = Brightness, Row 2 = UW Brightness, Row 3 = Reset 100%!
+            up_p = g.expr('u || (ly > 0.48)', u=dpu_h, ly=ly_h)
+            dn_p = g.expr('d || (ly < (0.0 - 0.48))', d=dpd_h, ly=ly_h)
+            lf_p = g.expr('l || (lx < (0.0 - 0.48))', l=dpl_h, lx=lx_h)
+            rt_p = g.expr('r || (lx > 0.48)', r=dpr_h, lx=lx_h)
+            g.IF(g.expr('a && (t >= DPNext27)', a=up_p, t=rt_h), lambda: (g.set('GPMode27', True), g.set('DPNext27', g.expr('t + 0.17', t=rt_h)), g.set('PauseRow34', g.pure(KM + ':SelectInt', A=3, B=g.expr('PauseRow34 - 1'), bPickA=g.expr('PauseRow34 <= 0'))), g.play(SND('int_click'), 0.16)))
+            g.IF(g.expr('a && (t >= DPNext27)', a=dn_p, t=rt_h), lambda: (g.set('GPMode27', True), g.set('DPNext27', g.expr('t + 0.17', t=rt_h)), g.set('PauseRow34', g.pure(KM + ':SelectInt', A=0, B=g.expr('PauseRow34 + 1'), bPickA=g.expr('PauseRow34 >= 3'))), g.play(SND('int_click'), 0.16)))
+            g.IF(g.expr('a && (t >= GPAdjNext28)', a=lf_p, t=rt_h), lambda: (g.set('GPMode27', True), g.set('GPAdjNext28', g.expr('t + 0.15', t=rt_h)), g.IF(g.expr('PauseRow34 == 0'), lambda: (g.set('PauseCol34', g.expr('1 - PauseCol34')), g.play(SND('int_click'), 0.16)), lambda: g.set('GPAdj28', -1))))
+            g.IF(g.expr('a && (t >= GPAdjNext28)', a=rt_p, t=rt_h), lambda: (g.set('GPMode27', True), g.set('GPAdjNext28', g.expr('t + 0.15', t=rt_h)), g.IF(g.expr('PauseRow34 == 0'), lambda: (g.set('PauseCol34', g.expr('1 - PauseCol34')), g.play(SND('int_click'), 0.16)), lambda: g.set('GPAdj28', 1))))
+            g.IF(g.expr('a && !GPAPrev27', a=ga_h), lambda: (g.set('GPMode27', True), g.IF(g.expr('PauseRow34 == 0'), lambda: g.call(HCP + ':HandleBtn', Id=g.pure(KM + ':SelectInt', A=2, B=3, bPickA=g.expr('PauseCol34 == 0'))), lambda: g.set('GPAFire28', True))))
+            def sync_p_cur34():
+                def foc_yn34():
+                    nb_p = g.pure(KA + ':Array_Length', TargetArray=g.get('BtnScreen'))
+                    want_id = g.pure(KM + ':SelectInt', A=2, B=3, bPickA=g.expr('PauseCol34 == 0'))
+                    def scan_p(bi_i):
+                        def set_p():
+                            a1_ = g.brk(aget(g, 'BtnArea', bi_i)); a2_ = g.brk(aget(g, 'BtnArea2', bi_i))
+                            g.set('MX', g.expr('(a + b) * 0.5', a=a1_['X'], b=a2_['X'])); g.set('MY', g.expr('(a + b) * 0.5', a=a1_['Y'], b=a2_['Y']))
+                        g.IF(g.expr('(s == 10) && (id == w)', s=aget(g, 'BtnScreen', bi_i), id=aget(g, 'BtnId', bi_i), w=want_id), set_p)
+                    g.FOR(0, g.expr('n - 1', n=nb_p), scan_p)
+                g.IF(g.expr('PauseRow34 == 0'), foc_yn34, lambda: (g.set('MX', -100.0), g.set('MY', -100.0)))
+            g.IF(g.get('GPMode27'), sync_p_cur34)
         g.IF(g.expr('Screen == 4'), gp_set_nav28,
              lambda: g.IF(g.expr('Screen == 8'), gp_eq_nav31,
-                          lambda: g.IF(g.expr('(Screen == 1) && ShkCfgOpen31'), gp_shkcfg_nav31, gp_cur_nav28)))
+                          lambda: g.IF(g.expr('(Screen == 1) && ShkCfgOpen31'), gp_shkcfg_nav31,
+                                       lambda: g.IF(g.expr('Screen == 10'), gp_pause_nav34, gp_cur_nav28))))
         def gp_back27():
             g.set('GPMode27', True); g.play(SND('int_click'), 0.25)
             g.IF(g.expr('(Screen == 1) && ShkCfgOpen31'), lambda: (g.set('ShkCfgOpen31', False), g.call(HCP + ':WriteSave')),
@@ -6051,7 +6164,7 @@ try:
     def escp():
         g.IF(g.expr('(m == 2) && (Screen < 0) && !dy', m=ms(), dy=g.oget(g.get('GM'), 'Dying', GCP)), lambda: g.call(HCP + ':PauseTo', Scr=10),
              lambda: g.IF(g.expr('(Screen == 10) || (Screen == 11)'), lambda: g.call(HCP + ':Resume'),
-                          lambda: g.IF(g.expr('Screen == 12'), lambda: g.call(GS + ':OpenLevel', LevelName='/Game/Shark/Maps/L_MainMenu', bAbsolute=True, Options=''))))
+                          lambda: g.IF(g.expr('Screen == 12'), lambda: (g.call(GS + ':SetGamePaused', bPaused=False), g.call(GS + ':OpenLevel', LevelName='/Game/Shark/Maps/L_MainMenu', bAbsolute=True, Options='')))))
     g.IF(g.expr('e && !EscPrev && !BugMode && !q_dv', e=esc, q_dv=g.oget(g.get('GM'), 'DevOn', GCP)), escp); g.set('EscPrev', esc)
     def pp():
         g.IF(g.expr('(m == 2) && (Screen < 0) && !dy', m=ms(), dy=g.oget(g.get('GM'), 'Dying', GCP)), lambda: g.call(HCP + ':PauseTo', Scr=11),
@@ -6085,7 +6198,7 @@ try:
     g.IF(g.expr('m == 0', m=ms()), lambda: g.call(HCP + ':MenuCam'))
     g.IF(g.expr('Screen >= 0'), lambda: g.call(HCP + ':DrawMenu'))
     # fix38: loading screen (procedural per-level art, cover-fit 16:9 without stretching, live progress bar)
-    def ldraw(alpha, prog):
+    def ldraw(alpha, prog, show_tip=True):
         # LETTERBOX72 merged into CAND75: fit 16:9 loading art INSIDE the screen (min, not max) and fill side/top bars seamlessly with edge columns/rows
         sc_ = g.expr('min(VW / 1920.0, VH / 1080.0)')
         tx_ = aget(g, 'LoadTex', g.get('LoadTI'))
@@ -6104,23 +6217,29 @@ try:
         g.call(HUDP + ':DrawTexture', Texture=tx_, ScreenX=x0_, ScreenY=y0_,
                ScreenW=g.expr('1920.0*s', s=sc_), ScreenH=g.expr('1080.0*s', s=sc_), TextureU=0.0, TextureV=0.0, TextureUWidth=1.0, TextureVHeight=1.0,
                TintColor=tint_(), BlendMode='BLEND_Translucent', Scale=1.0)
-        # R32+R33: Native Deep-Ocean Frosted Glass DIVER TIP Card (tight jewel proportions 18..458 x 18..126, melts seamlessly into dark loading art!)
-        def draw_tip30():
-            im(g, g.get('R32TipTex'), 18.0, 18.0, 458.0, 126.0, c=(1.0, 1.0, 1.0, alpha))
-            tx(g, 'DIVER TIP', 38.0, 30.0, 400.0, 0.33, 1, (1.0, 0.88, 0.32, alpha), 1.4)
-            tip_raw_ = aget(g, 'LoadTips30', g.get('LoadTipIdx30'))
-            tip_lns_ = g.pure(KStr + ':ParseIntoArray', SourceString=tip_raw_, Delimiter='|', CullEmptyStrings=False)
-            g.FOREACH(tip_lns_, lambda el, i: tx(g, el, 38.0, g.expr('63.0 + q_i * 22.0', q_i=i), 400.0, 0.34, 1, (0.93, 0.97, 1.0, alpha), 1.1))
-        g.IF(g.expr('(n > 0) && (LoadTipIdx30 >= 0) && (LoadTipIdx30 < n)', n=g.pure(KA + ':Array_Length', TargetArray=g.get('LoadTips30'))), draw_tip30)
+        # R32+R33+R34: Native Deep-Ocean Frosted Glass DIVER TIP Card (only during active loading screen, never flashing Tip #0 during post-load fade-out!)
+        if show_tip:
+            def draw_tip30():
+                im(g, g.get('R32TipTex'), 18.0, 18.0, 458.0, 126.0, c=(1.0, 1.0, 1.0, alpha))
+                tx(g, 'DIVER TIP', 38.0, 30.0, 400.0, 0.33, 1, (1.0, 0.88, 0.32, alpha), 1.4)
+                tip_raw_ = aget(g, 'LoadTips30', g.get('LoadTipIdx30'))
+                tip_lns_ = g.pure(KStr + ':ParseIntoArray', SourceString=tip_raw_, Delimiter='|', CullEmptyStrings=False)
+                g.FOREACH(tip_lns_, lambda el, i: tx(g, el, 38.0, g.expr('63.0 + q_i * 22.0', q_i=i), 400.0, 0.34, 1, (0.93, 0.97, 1.0, alpha), 1.1))
+            g.IF(g.expr('(n > 0) && (LoadTipIdx30 >= 0) && (LoadTipIdx30 < n)', n=g.pure(KA + ':Array_Length', TargetArray=g.get('LoadTips30'))), draw_tip30)
     def pre_():
-        ldraw(1.0, g.pure(KM + ':FClamp', Value=g.expr('0.15 + LoadFrames * 0.04'), Min=0.15, Max=1.0))
+        ldraw(1.0, g.pure(KM + ':FClamp', Value=g.expr('0.15 + LoadFrames * 0.04'), Min=0.15, Max=1.0), show_tip=True)
         g.set('LoadFrames', g.expr('LoadFrames + 1'))
-        # R30..R33: Hold on loading screen so player has time to read tips; press ANY button/key/click to dive!
+        # R30..R34: Hold on loading screen so player has time to read tips; press ANY button/key/click to dive!
         ak1_ = g.expr('k1 || k2 || k3 || k4', k1=kd('SpaceBar'), k2=kd('Enter'), k3=kd('LeftMouseButton'), k4=kd('RightMouseButton'))
-        ak2_ = g.expr('k5 || k6 || k7', k5=kd('Escape'), k6=kd('W'), k7=kd('E'))
+        ak2_ = g.expr('k5 || k6 || k7 || k8', k5=kd('Escape'), k6=kd('W'), k7=kd('E'), k8=kd('F'))
+        ak2b_ = g.expr('k1 || k2 || k3 || k4', k1=kd('A'), k2=kd('S'), k3=kd('D'), k4=kd('Up'))
+        ak2c_ = g.expr('k1 || k2 || k3 || k4', k1=kd('Down'), k2=kd('Left'), k3=kd('Right'), k4=kd('Gamepad_LeftShoulder'))
         ak3_ = g.expr('g1 || g2 || g3 || g4', g1=kd('Gamepad_FaceButton_Bottom'), g2=kd('Gamepad_FaceButton_Right'), g3=kd('Gamepad_FaceButton_Left'), g4=kd('Gamepad_FaceButton_Top'))
         ak4_ = g.expr('g5 || g6 || g7 || g8', g5=kd('Gamepad_RightTrigger'), g6=kd('Gamepad_LeftTrigger'), g7=kd('Gamepad_Special_Right'), g8=kd('Gamepad_RightShoulder'))
-        any_k30 = g.expr('a || b || c || d', a=ak1_, b=ak2_, c=ak3_, d=ak4_)
+        ak5_ = g.expr('d1 || d2 || d3 || d4', d1=kd('Gamepad_DPad_Up'), d2=kd('Gamepad_DPad_Down'), d3=kd('Gamepad_DPad_Left'), d4=kd('Gamepad_DPad_Right'))
+        ak_kb_ = g.expr('a || b || c || d', a=ak1_, b=ak2_, c=ak2b_, d=ak2c_)
+        ak_gp_ = g.expr('a || b || c', a=ak3_, b=ak4_, c=ak5_)
+        any_k30 = g.expr('a || b', a=ak_kb_, b=ak_gp_)
         def prompt_ready30():
             pa30_ = g.expr('0.72 + 0.28 * sin(Now * 3.2)')
             # R33 (#419): Seamlessly mask baked LOADING label (692..778 x 703..724) with exact deep-ocean fill rgb(0,2,5) and center feathered CTA at y=706..746 (22px safe bottom margin!)
@@ -6135,7 +6254,7 @@ try:
         g.set('LoadAnyPrev30', any_k30)
     g.IF(g.expr('(Screen == 14) && (LoadIdx >= 0) && (LoadTI >= 0) && (LoadTI < 16)'), pre_, lambda: g.IF(g.expr('(Screen == 14) && (LoadIdx >= 0)'), lambda: g.call(GS + ':OpenLevel', LevelName=aget(g, 'MapLevels', g.get('LoadIdx')), bAbsolute=True, Options=g.get('LoadOpts'))))
     g.IF(g.expr('(Screen != 14) && (LoadTI >= 0) && (LoadTI < 16) && (Now - LoadT0 < 2.0)'),
-         lambda: ldraw(g.expr('1.0 - max(0.0, min(1.0, (Now - LoadT0 - 1.2) / 0.8))'), g.expr('0.35 + 0.65 * max(0.0, min(1.0, (Now - LoadT0) / 1.2))')))
+         lambda: ldraw(g.expr('1.0 - max(0.0, min(1.0, (Now - LoadT0 - 1.2) / 0.8))'), g.expr('0.35 + 0.65 * max(0.0, min(1.0, (Now - LoadT0) / 1.2))'), show_tip=False))
     # R33 Standalone Instant Screenshot Hotkey (F12 — works ANYTIME in Menus, Loading, Pause & Live Dive, Shipping-verified via Shot; toast starts NEXT frame so it NEVER photobombs the PNG!)
     rt_s33_ = g.pure(GS + ':GetRealTimeSeconds')
     g.IF(g.get('ShotToastPend33'), lambda: (g.set('ShotToastPend33', False), g.set('ShotToastUntil33', g.expr('t + 2.2', t=rt_s33_))))
