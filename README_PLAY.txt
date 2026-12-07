@@ -28,6 +28,7 @@ CONTROLS (KEYBOARD & MOUSE)
   Right Mouse Button   Knife Slash / Counter-Escape Shark Grab
   R                    Reload Weapon
   F                    Toggle Dive Flashlight (rebindable in Settings)
+  F12                  Save Instant Screenshot (PNG)
   F11 or Alt+Enter     Toggle Fullscreen / Borderless Window
   Esc                  Pause Menu
 
@@ -46,6 +47,9 @@ CONTROLS (XBOX CONTROLLER)
 
 GAMEPLAY TIPS
 -------------
+- SCREENSHOTS (F12): Press F12 anytime (in menus or underwater) to snap a
+  clean full-resolution PNG screenshot. Screenshots are saved directly to:
+  %LOCALAPPDATA%\SharkRemake\Saved\Screenshots\Windows\
 - RESUPPLY BOAT: Swim up to your surface boat to refill Air, Ammo, and Tools.
   (The boat does NOT heal health — watch your HP!)
 - AMBUSH GRABS: Large sharks (Great White, Megalodon, Tiger, Hammerhead) can

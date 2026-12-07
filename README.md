@@ -20,9 +20,10 @@ A public, clean-room **Unreal Engine 5.8** remaster & automated recompiler for t
 - **9 Shark Species with Procedural 10-Bone Spine Swimming (`ABP_Spine54_*`)**:
   - Lemon, Blue, Oceanic Whitetip, Mako, Bull, Great Hammerhead, Tiger, Great White, and Megalodon.
   - Travelling sinusoidal tail waves, head-led steering, banking turns, ambush-only jaws grab attacks with interactive knife/spear counter-escape, and whale avoidance.
-- **Full Career & Random Mission Modes + Custom Shark Spawner**:
+- **Native Frosted Ocean-Glass UI & Instant Screenshots**:
   - Three tuned difficulty levels (**Easy**, **Medium**, **Hard**).
   - Native frosted ocean-glass **Customize Sharks** selector inside Random Mission (global Min/Max + per-species ON/OFF & exact quantity).
+  - Standalone **`F12`** instant screenshot hotkey (menus & gameplay) saving full-resolution PNGs directly to `%LOCALAPPDATA%\SharkRemake\Saved\Screenshots\Windows\`.
   - Full **Keyboard + Mouse** and **Xbox Controller** support across all menus, Equipment Select, and underwater gameplay.
 - **100% Python-Generated Blueprints (Zero C++ Game Module)**:
   - All gameplay systems (`BP_SharkGameMode`, `BP_Diver`, `BP_Shark`, `BP_Spear`, `BP_ResupplyBoat`, `BP_Fish`, `BP_Critter`, `BP_SharkHUD`) are generated cleanly from readable Python DSL scripts (`scripts/core_build/s2_test.py`).
@@ -86,6 +87,7 @@ Packaged\Windows\SharkRemake.exe
 | Knife Slash / Counter-Escape Grab | `Right Mouse Button` |
 | Reload | `R` |
 | Toggle Dive Flashlight | `F` (rebindable in Controls) |
+| Save Instant Screenshot | `F12` (PNG saved to `%LOCALAPPDATA%\SharkRemake\Saved\Screenshots\Windows\`) |
 | Resupply at Boat | Swim near the boat hull (Air, Ammo & Tools — never heals HP) |
 | Toggle Fullscreen | `F11` or `Alt+Enter` |
 | Pause / Menu | `Esc` |

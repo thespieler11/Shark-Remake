@@ -4140,7 +4140,8 @@ vars_(Hbp, [('SharkRandom', I, '0'), ('SharkMin', I, '1'), ('SharkMax', I, '3'),
             ('ShkCfgOpen31', B, 'false'), ('ShkCfgRow31', I, '0'), ('ShkCfgFoot31', I, '1'), ('ShkCfgSum31', I, '0'),
             ('EqZone31', I, '1'), ('EqCell31', I, '0'), ('EqToolFoc31', I, '0'), ('EqBot31', I, '1'),
             ('R32PanelTex', TX, ''), ('R32BtnTex', TX, ''), ('R32BtnGoldTex', TX, ''), ('R32PillTex', TX, ''),
-            ('R32PlateTex', TX, ''), ('R32TipTex', TX, ''), ('R32GlowTex', TX, '')])   # SP30..R32 ocean-glass UI kit + customizer + Xbox nav
+            ('R32PlateTex', TX, ''), ('R32TipTex', TX, ''), ('R32GlowTex', TX, ''),
+            ('F12Prev33', B, 'false'), ('ShotToastPend33', B, 'false'), ('ShotToastUntil33', R, '-100')])   # SP30..R33 ocean-glass UI + F12 screenshot
 vars_(Hbp, [('SimHover', B, 'false')])   # ENH19b QA hover hook
 vars_(Hbp, [('EqNameW', ARR(S), ''), ('CarTitleW', ARR(S), '')])   # UILAYOUT: build-time wrapped equip names / mission titles ('|' = line break)
 vars_(Hbp, [('G29Face', TX, ''), ('G29FaceMeg', TX, ''), ('G29Vig', TX, ''), ('G29Flash', TX, ''), ('G29Churn', TX, ''), ('G29Foam', TX, ''), ('G29Gulp', TX, '')])   # GRAB29 overlay art
@@ -4547,10 +4548,10 @@ try:
         im(g, tex_, 0.0, 0.0, 1024.0, 768.0)
     g.IF(g.expr('(Screen == 8) && (GameMode == 1) && v', v=g.pure(KS + ':IsValid', Object=g.get('EnhBgTex'))),   # ENH19b: all category pages
          lambda: draw_sbg75(g.get('EnhBgTex')), lambda: draw_sbg75(aget(g, 'ScreenBG', g.get('Screen'))))   # ENH19 + CAND75
-    # R32 Native Ocean-Glass Main Menu Mode Badge (original mmenu_bg already frames the 7 classic buttons cleanly!)
+    # R32+R33 Native Ocean-Glass Main Menu Mode Badge (centered cleanly inside T_R32_GlassBtn!)
     def mmenu_polish31():
         im(g, g.get('R32BtnTex'), 768.0, 682.0, 994.0, 718.0, c=(1.0, 1.0, 1.0, 0.94))
-        tx(g, g.pure(KM + ':SelectString', A='MODE: ENHANCED', B='MODE: ORIGINAL', bPickA=g.expr('GameMode == 1')), 776.0, 693.0, 210.0, 0.31, 1, (0.94, 0.98, 1.0, 0.96), 1.2)
+        tx(g, g.pure(KM + ':SelectString', A='MODE: ENHANCED', B='MODE: ORIGINAL', bPickA=g.expr('GameMode == 1')), 776.0, 694.0, 210.0, 0.31, 1, (0.94, 0.98, 1.0, 0.96), 1.2)
     g.IF(g.expr('Screen == 0'), mmenu_polish31)
     # credits (ui/mcredits.scr): the whole credits column scrolls up from below the screen, then repeats
     def credits():
@@ -4697,8 +4698,8 @@ try:
             tx(g, 'SOUND: USE SYSTEM VOLUME', 430.0, 250.0, 400.0, 0.5, 0, (1.0, 1.0, 1.0, 1.0), 2.0)
             tx(g, 'MENU / HUNT THEMES PLAY IN-GAME', 430.0, 280.0, 400.0, 0.42, 0, (0.7, 0.85, 1.0, 1.0), 2.0)
         def controls():
-            tx(g, 'WASD MOVE   MOUSE LOOK   ESC/P PAUSE', 430.0, 206.0, 460.0, 0.43, 0, (1.0, 1.0, 1.0, 1.0), 1.6)
-            tx(g, g.pure(KM + ':SelectString', A='LMB FIRE   R RELOAD   B TOOL   F1 OBJ', B='LMB FIRE   R RELOAD   B BAIT   F1 OBJ', bPickA=g.expr('GameMode == 1')), 430.0, 232.0, 460.0, 0.43, 0, (1.0, 1.0, 1.0, 1.0), 1.6)
+            tx(g, 'WASD MOVE   MOUSE LOOK   ESC/P PAUSE   F12 SHOT', 430.0, 206.0, 470.0, 0.42, 0, (1.0, 1.0, 1.0, 1.0), 1.5)
+            tx(g, g.pure(KM + ':SelectString', A='LMB FIRE   R RELOAD   B TOOL   F1 OBJ   F9 BUG', B='LMB FIRE   R RELOAD   B BAIT   F1 OBJ   F9 BUG', bPickA=g.expr('GameMode == 1')), 430.0, 232.0, 470.0, 0.42, 0, (1.0, 1.0, 1.0, 1.0), 1.5)
             # R28 Native Look Sensitivity & Invert Y (applies to Mouse + Xbox Right Stick!)
             draw_bri_slider(266.0, 'LOOK SENSITIVITY', 'LookSens28', 4, 430.0, 180.0, 616.0, 646.0, 160.0, 812.0, 840.0, min_v=0.30, max_v=2.50, gp_foc=g.expr('GPMode27 && (SetRow28 == 0)'), on_chg=lambda: apply_look_live28(g))
             def krow(y, label, valexpr, col, foc=None):
@@ -4714,7 +4715,7 @@ try:
             fl_in = ins_(326.0); fl_gp = g.expr('GPMode27 && (SetRow28 == 2)')
             g.IF(g.expr('((a && Click) || (b && GPAFire28)) && !BindWait', a=fl_in, b=fl_gp), lambda: (g.set('BindWait', True), msg('PRESS A KEY FOR THE FLASHLIGHT - ESC CANCELS')()))
             krow(326.0, 'FLASHLIGHT', g.pure(KM + ':SelectString', A='PRESS A KEY...', B=aget(g, 'KeyLbl', g.get('FlashIdx')), bPickA=g.get('BindWait')), (1.0, 1.0, 1.0, 1.0), g.expr('a || b', a=fl_in, b=fl_gp))
-            krow(354.0, 'THROWABLES', 'G  (RESERVED)', (0.55, 0.6, 0.65, 1.0))
+            krow(354.0, 'SCREENSHOT', 'F12  (ANYTIME)', (0.72, 0.94, 1.0, 1.0))
             rs_in = ins_(384.0); rs_gp = g.expr('GPMode27 && (SetRow28 == 3)')
             g.IF(g.expr('((a && Click) || (b && GPAFire28)) && !BindWait', a=rs_in, b=rs_gp),
                  lambda: (g.set('FlashIdx', int(DL_DEF)), g.set('LookSens28', 1.0), g.set('InvertY28', 0), apply_look_live28(g), g.call(HCP + ':WriteControls'), g.call(HCP + ':WriteSave'), g.play(SND('int_click'), 0.25), msg('CONTROLS RESET TO DEFAULTS')()))
@@ -4785,10 +4786,10 @@ try:
     def carmis():   # C1 + R31 career (ui/mcarmission.scr): static non-bouncing single-line title + Career Difficulty selector!
         im(g, aget(g, 'CarIcon', g.get('CarPick')), 220.0, 413.0, 428.0, 578.0)
         g.IF(g.expr('CarPick < CarLvl'), lambda: im(g, g.get('StampTex'), 220.0, 413.0, 428.0, 578.0))
-        # R32: Frosted ocean-glass nameplate centered cleanly between < (162..226) and > (422..486) arrows!
-        im(g, g.get('R32PlateTex'), 224.0, 591.0, 424.0, 646.0, c=(1.0, 1.0, 1.0, 0.95))
-        tx(g, aget(g, 'CarTitle', g.get('CarPick')), 230.0, 600.0, 188.0, 0.31, 1, GOLD, 1.0)
-        tx(g, cat(g, 'MISSION ', i2s(g, g.expr('CarPick + 1')), ' / 8'), 230.0, 623.0, 188.0, 0.30, 0, PALE, 1.4)
+        # R32+R33: Frosted ocean-glass nameplate centered cleanly between < (162..226) and > (422..486) arrows!
+        im(g, g.get('R32PlateTex'), 224.0, 592.0, 424.0, 646.0, c=(1.0, 1.0, 1.0, 0.95))
+        tx(g, aget(g, 'CarTitle', g.get('CarPick')), 230.0, 599.0, 188.0, 0.31, 1, GOLD, 1.0)
+        tx(g, cat(g, 'MISSION ', i2s(g, g.expr('CarPick + 1')), ' / 8'), 230.0, 620.0, 188.0, 0.30, 0, PALE, 1.4)
         def sec31_():   # AJ31M: secret status of a completed mission that has a secret (CarBon bit, credited on success)
             g.IF(g.expr('x != 0', x=g.pure(KM + ':And_IntInt', A=g.get('CarBon'), B=aget(g, 'CarBonM', g.get('CarPick')))),
                  lambda: tx(g, 'SECRET FOUND', 230.0, 649.0, 188.0, 0.30, 1, GOLD, 1.2), lambda: tx(g, 'SECRET NOT FOUND', 230.0, 649.0, 188.0, 0.30, 0, PALE, 1.2))
@@ -4959,14 +4960,14 @@ try:
         im(g, g.get('R32PlateTex'), 224.0, 592.0, 424.0, 646.0, c=(1.0, 1.0, 1.0, 0.96))
         tx(g, aget(g, 'MapTitle', g.get('MapIdx')), 231.0, 602.0, 186.0, 0.31, 1, GOLD, 1.0)
         tx(g, cat(g, 'LEVEL ', i2s(g, g.expr('MapIdx + 1')), ' / ', i2s(g, g.pure(KA + ':Array_Length', TargetArray=g.get('MapLevels')))), 231.0, 624.0, 186.0, 0.29, 0, PALE, 1.4)
-        # R32: Native frosted ocean-glass CUSTOMIZE SHARKS button directly on Random Mission level select (Mouse + Xbox D-Pad/Stick/A + Y shortcut!)
+        # R32+R33: Native frosted ocean-glass CUSTOMIZE SHARKS button directly on Random Mission level select (shifted 4px up for clean gap above bottom bar!)
         def draw_shk_btn31():
-            in_cs_ = g.expr('(MX >= 358.0) && (MX <= 666.0) && (MY >= 660.0) && (MY <= 702.0)')
+            in_cs_ = g.expr('(MX >= 358.0) && (MX <= 666.0) && (MY >= 656.0) && (MY <= 696.0)')
             is_cust_ = g.expr('(SharkRandom == 1) || (SharkDeny != 0) || (SharkMin != 1) || (SharkMax != 3)')
             g.IF(g.expr('a || b', a=in_cs_, b=is_cust_),
-                 lambda: im(g, g.get('R32BtnGoldTex'), 358.0, 660.0, 666.0, 702.0, c=(1.0, 1.0, 1.0, 1.0)),
-                 lambda: im(g, g.get('R32BtnTex'), 358.0, 660.0, 666.0, 702.0, c=(1.0, 1.0, 1.0, 0.96)))
-            tx(g, g.pure(KM + ':SelectString', A='CUSTOMIZE SHARKS  (CUSTOM)', B='CUSTOMIZE SHARKS', bPickA=is_cust_), 368.0, 673.0, 288.0, 0.34, 1, (1.0, g.pure(KM + ':SelectFloat', A=0.90, B=1.0, bPickA=g.expr('a || b', a=in_cs_, b=is_cust_)), g.pure(KM + ':SelectFloat', A=0.28, B=1.0, bPickA=g.expr('a || b', a=in_cs_, b=is_cust_)), 1.0), 1.2)
+                 lambda: im(g, g.get('R32BtnGoldTex'), 358.0, 656.0, 666.0, 696.0, c=(1.0, 1.0, 1.0, 1.0)),
+                 lambda: im(g, g.get('R32BtnTex'), 358.0, 656.0, 666.0, 696.0, c=(1.0, 1.0, 1.0, 0.96)))
+            tx(g, g.pure(KM + ':SelectString', A='CUSTOMIZE SHARKS  (CUSTOM)', B='CUSTOMIZE SHARKS', bPickA=is_cust_), 368.0, 669.0, 288.0, 0.34, 1, (1.0, g.pure(KM + ':SelectFloat', A=0.90, B=1.0, bPickA=g.expr('a || b', a=in_cs_, b=is_cust_)), g.pure(KM + ':SelectFloat', A=0.28, B=1.0, bPickA=g.expr('a || b', a=in_cs_, b=is_cust_)), 1.0), 1.2)
             g.IF(g.expr('Click && a', a=in_cs_), lambda: (g.set('ShkCfgOpen31', True), g.set('ShkCfgRow31', 0), g.set('Click', False), g.play(SND('int_click'), 0.25)))
         g.IF(g.expr('!ShkCfgOpen31'), draw_shk_btn31)
     g.IF(g.expr('Screen == 1'), draw_mrandom31)
@@ -5054,7 +5055,7 @@ try:
         # Soft translucent ocean veil so the live ocean breathes cleanly behind the frosted glass panel (82..942 x 110..650 = 860x540)
         g.call(HUDP + ':DrawRect', RectColor=g.pure(KM + ':MakeColor', R=0.006, G=0.022, B=0.045, A=0.52), ScreenX=0.0, ScreenY=0.0, ScreenW=g.get('VW'), ScreenH=g.get('VH'))
         im(g, g.get('R32PanelTex'), 82.0, 110.0, 942.0, 650.0, c=(1.0, 1.0, 1.0, 0.98))
-        tx(g, 'CUSTOMIZE SHARKS', 82.0, 136.0, 860.0, 0.48, 1, GOLD, 1.6)
+        tx(g, 'CUSTOMIZE SHARKS', 82.0, 136.0, 860.0, 0.52, 1, GOLD, 1.6)
         def sc_hl(rx, rw, ry, rh, foc):
             def do_h():
                 g.call(HUDP + ':DrawRect', RectColor=g.pure(KM + ':MakeColor', R=0.22, G=0.68, B=0.88, A=0.20), ScreenX=g.expr('OX + %.1f*SX' % rx), ScreenY=g.expr('OY + %.1f*SY' % ry), ScreenW=g.expr('%.1f*SX' % rw), ScreenH=g.expr('%.1f*SY' % rh))
@@ -5063,7 +5064,7 @@ try:
         def step_btn(bx, by, bw, bh, lbl, act_cond, on_act):
             in_b_ = g.expr('(MX >= %.1f) && (MX <= %.1f) && (MY >= %.1f) && (MY <= %.1f)' % (bx, bx + bw, by, by + bh))
             im(g, g.get('R32PillTex'), bx, by, bx + bw, by + bh, c=(1.0, g.pure(KM + ':SelectFloat', A=0.90, B=1.0, bPickA=in_b_), g.pure(KM + ':SelectFloat', A=0.46, B=1.0, bPickA=in_b_), 1.0))
-            tx(g, lbl, bx, by + 4.0, bw, 0.36, 1, WHITE, 1.0)
+            tx(g, lbl, bx, by + 5.0, bw, 0.36, 1, WHITE, 1.0)
             g.IF(g.expr('(a && Click) || b', a=in_b_, b=act_cond), lambda: (on_act(), g.call(HCP + ':WriteSave'), g.play(SND('int_click'), 0.22)))
         # Side-by-side MIN SHARKS (Row 0) & MAX SHARKS (Row 1) neatly nested in the upper frosted glass well (y=188..231)!
         r0_in_ = g.expr('(MX >= 122.0) && (MX <= 488.0) && (MY >= 188.0) && (MY <= 231.0)')
@@ -5105,7 +5106,7 @@ try:
                 g.pure(KM + ':SelectFloat', A=0.54, B=1.0, bPickA=dn31_),
                 g.pure(KM + ':SelectFloat', A=0.52, B=0.78, bPickA=dn31_),
                 g.pure(KM + ':SelectFloat', A=1.0, B=0.94, bPickA=in_st_)))
-            tx(g, g.pure(KM + ':SelectString', A='OFF', B='ON', bPickA=dn31_), 486.0, ry31_ + 7.5, 88.0, 0.34, 1, WHITE, 1.0)
+            tx(g, g.pure(KM + ':SelectString', A='OFF', B='ON', bPickA=dn31_), 486.0, ry31_ + 8.5, 88.0, 0.34, 1, WHITE, 1.0)
             def tog_sp31(si_=si31_, dn_=dn31_):
                 g.set('SharkRandom', 1)
                 g.set('SharkDeny', g.pure(KM + ':Xor_IntInt', A=g.get('SharkDeny'), B=1 << si_))
@@ -5130,15 +5131,15 @@ try:
                 g.pure(KM + ':SelectFloat', A=0.26, B=1.0, bPickA=q_pin_), 1.0), 1.0)
             step_btn(806.0, ry31_ + 3.5, 38.0, 25.0, '+', g.expr('a && (GPAdj28 > 0)', a=rgp_), lambda si_=si31_, qv_=qv31_, meg_=is_meg31_: inc_q31(si_, qv_, meg_))
         # Live summary + Native Frosted Glass Footer Buttons (RESET DEFAULT | DONE)
-        tx(g, cat(g, 'PINNED: ', i2s(g, g.get('ShkCfgSum31')), ' / MAX ', i2s(g, g.get('SharkMax')), '   -   AUTO FILLS REMAINING FROM ENABLED SHARKS'), 120.0, 560.0, 784.0, 0.31, 1, PALE, 1.1)
+        tx(g, cat(g, 'PINNED: ', i2s(g, g.get('ShkCfgSum31')), ' / MAX ', i2s(g, g.get('SharkMax')), '   -   AUTO FILLS REMAINING FROM ENABLED SHARKS'), 120.0, 562.0, 784.0, 0.29, 1, PALE, 1.1)
         g.IF(g.get('GPMode27'), lambda: tx(g, 'UP/DOWN: ROW   LEFT/RIGHT: QTY   A: ON/OFF   B: DONE', 120.0, 635.0, 784.0, 0.27, 1, GOLD, 1.0))
         def foot_btn(bx, bw, lbl, is_gp_foc, on_go):
-            in_f_ = g.expr('(MX >= %.1f) && (MX <= %.1f) && (MY >= 586.0) && (MY <= 630.0)' % (bx, bx + bw))
+            in_f_ = g.expr('(MX >= %.1f) && (MX <= %.1f) && (MY >= 588.0) && (MY <= 630.0)' % (bx, bx + bw))
             hl_f_ = g.expr('a || b', a=in_f_, b=is_gp_foc)
             g.IF(hl_f_,
-                 lambda: im(g, g.get('R32BtnGoldTex'), bx, 586.0, bx + bw, 630.0, c=(1.0, 1.0, 1.0, 1.0)),
-                 lambda: im(g, g.get('R32BtnTex'), bx, 586.0, bx + bw, 630.0, c=(1.0, 1.0, 1.0, 0.96)))
-            tx(g, lbl, bx + 8.0, 600.0, bw - 16.0, 0.38, 1, (1.0, g.pure(KM + ':SelectFloat', A=0.90, B=1.0, bPickA=hl_f_), g.pure(KM + ':SelectFloat', A=0.28, B=1.0, bPickA=hl_f_), 1.0), 1.2)
+                 lambda: im(g, g.get('R32BtnGoldTex'), bx, 588.0, bx + bw, 630.0, c=(1.0, 1.0, 1.0, 1.0)),
+                 lambda: im(g, g.get('R32BtnTex'), bx, 588.0, bx + bw, 630.0, c=(1.0, 1.0, 1.0, 0.96)))
+            tx(g, lbl, bx + 8.0, 601.0, bw - 16.0, 0.38, 1, (1.0, g.pure(KM + ':SelectFloat', A=0.90, B=1.0, bPickA=hl_f_), g.pure(KM + ':SelectFloat', A=0.28, B=1.0, bPickA=hl_f_), 1.0), 1.2)
             g.IF(g.expr('(a && Click) || (b && GPAFire28)', a=in_f_, b=is_gp_foc), on_go)
         def do_shk_rst31():
             g.set('SharkRandom', 0); g.set('SharkMin', 1); g.set('SharkMax', 3); g.set('SharkDeny', 0)
@@ -5440,7 +5441,7 @@ try:
             g.IF(g.oget(gm_, 'DevOn', GCP), lambda: set_dev_ui(True, g.oget(gm_, 'DevPaused', GCP)), lambda: set_dev_ui(False, False))
             g.play(SND('int_click'), 0.35)
         g.IF(g.expr('q_f8 && !BugMode', q_f8=jp_d('F8')), tog_dev)
-        # ---- F12 launch Interactive Bug Reporter from anywhere during dive!
+        # ---- F9 launch Interactive Bug Reporter from anywhere during dive (F12 is dedicated standalone instant screenshot!)
         def start_bug():
             g.set('BugFromDev', g.oget(gm_, 'DevOn', GCP))
             g.oset(gm_, 'DevOn', False, GCP)
@@ -5450,7 +5451,7 @@ try:
             g.call(KA + ':Array_Clear', TargetArray=g.get('BugCR'))
             set_dev_ui(True, True)
             g.play(SND('int_click'), 0.40)
-        g.IF(g.expr('q_f12 && !BugMode', q_f12=jp_d('F12')), start_bug)
+        g.IF(g.expr('q_f9 && !BugMode', q_f9=jp_d('F9')), start_bug)
         # ---- Persistent green toast notification (works while paused via DevRNow!)
         tu_ = g.oget(gm_, 'DevToastUntil', GCP)
         def show_toast():
@@ -5754,7 +5755,7 @@ try:
             g.IF(rst_arm31_,
                  lambda: bot_btn(162.0, 108.0, 'CONFIRM RESET?', (0.74, 0.14, 0.14), lambda: (g.call(GCP + ':DevReset', self=gm_), g.play(SND('int_click'), 0.45))),
                  lambda: bot_btn(162.0, 108.0, 'RESET [BKSP]', (0.42, 0.26, 0.10), lambda: (g.call(GCP + ':DevReset', self=gm_), g.play(SND('int_click'), 0.40))))
-            bot_btn(278.0, 178.0, 'REPORT BUG + CIRCLE [F12]', (0.64, 0.14, 0.14), start_bug)
+            bot_btn(278.0, 178.0, 'REPORT BUG + CIRCLE [F9]', (0.64, 0.14, 0.14), start_bug)
             tx(g, 'DRAG/ARROWS/D-PAD  -  TAB/1-6/LB-RB:TABS  -  SPACE/A:PAUSE  -  Y:SAVE  -  X:RST', 20.0, 526.0, 436.0, 0.21, 0, (0.72, 0.86, 0.96, 1.0), 0.9)
         g.IF(g.expr('q_on && !BugMode', q_on=g.oget(gm_, 'DevOn', GCP)), panel_open)
     g.IF(g.pure(KS + ':IsValid', Object=g.get('GM')), dev_body)
@@ -5955,8 +5956,8 @@ try:
                         try_cand27(g.expr('(a + b) * 0.5', a=a1_['X'], b=a2_['X']), g.expr('(a + b) * 0.5', a=a1_['Y'], b=a2_['Y']))
                     g.IF(g.expr('s == Screen', s=aget(g, 'BtnScreen', bi_i)), chk_b)
                 g.FOR(0, g.expr('n - 1', n=nb_h), scan_btn27)
-                # R31: Include CUSTOMIZE SHARKS button (512, 683) in D-Pad/Stick snap on Random Mission (Screen == 1)!
-                g.IF(g.expr('Screen == 1'), lambda: try_cand27(512.0, 683.0))
+                # R31+R33: Include CUSTOMIZE SHARKS button (512, 676) in D-Pad/Stick snap on Random Mission (Screen == 1)!
+                g.IF(g.expr('Screen == 1'), lambda: try_cand27(512.0, 676.0))
                 g.IF(g.get('BestBtnOk27'),
                      lambda: (g.set('GPMX27', g.get('BestBtnX27')), g.set('GPMY27', g.get('BestBtnY27')), g.play(SND('int_click'), 0.18)))
             g.IF(g.expr('a && (t >= DPNext27)', a=dp_any, t=rt_h), do_dpad_snap)
@@ -6103,18 +6104,18 @@ try:
         g.call(HUDP + ':DrawTexture', Texture=tx_, ScreenX=x0_, ScreenY=y0_,
                ScreenW=g.expr('1920.0*s', s=sc_), ScreenH=g.expr('1080.0*s', s=sc_), TextureU=0.0, TextureV=0.0, TextureUWidth=1.0, TextureVHeight=1.0,
                TintColor=tint_(), BlendMode='BLEND_Translucent', Scale=1.0)
-        # R32: Native Deep-Ocean Frosted Glass DIVER TIP Card (T_R32_LoadTipGlass, top-left 18..458 x 18..134, melts seamlessly into dark loading art, zero duplicate progress bar!)
+        # R32+R33: Native Deep-Ocean Frosted Glass DIVER TIP Card (tight jewel proportions 18..458 x 18..126, melts seamlessly into dark loading art!)
         def draw_tip30():
-            im(g, g.get('R32TipTex'), 18.0, 18.0, 458.0, 134.0, c=(1.0, 1.0, 1.0, alpha))
-            tx(g, 'DIVER TIP', 38.0, 28.0, 400.0, 0.33, 1, (1.0, 0.88, 0.32, alpha), 1.4)
+            im(g, g.get('R32TipTex'), 18.0, 18.0, 458.0, 126.0, c=(1.0, 1.0, 1.0, alpha))
+            tx(g, 'DIVER TIP', 38.0, 30.0, 400.0, 0.33, 1, (1.0, 0.88, 0.32, alpha), 1.4)
             tip_raw_ = aget(g, 'LoadTips30', g.get('LoadTipIdx30'))
             tip_lns_ = g.pure(KStr + ':ParseIntoArray', SourceString=tip_raw_, Delimiter='|', CullEmptyStrings=False)
-            g.FOREACH(tip_lns_, lambda el, i: tx(g, el, 38.0, g.expr('62.0 + q_i * 22.0', q_i=i), 400.0, 0.34, 1, (0.93, 0.97, 1.0, alpha), 1.1))
+            g.FOREACH(tip_lns_, lambda el, i: tx(g, el, 38.0, g.expr('63.0 + q_i * 22.0', q_i=i), 400.0, 0.34, 1, (0.93, 0.97, 1.0, alpha), 1.1))
         g.IF(g.expr('(n > 0) && (LoadTipIdx30 >= 0) && (LoadTipIdx30 < n)', n=g.pure(KA + ':Array_Length', TargetArray=g.get('LoadTips30'))), draw_tip30)
     def pre_():
         ldraw(1.0, g.pure(KM + ':FClamp', Value=g.expr('0.15 + LoadFrames * 0.04'), Min=0.15, Max=1.0))
         g.set('LoadFrames', g.expr('LoadFrames + 1'))
-        # R30..R32: Hold on loading screen so player has time to read tips; press ANY button/key/click to dive!
+        # R30..R33: Hold on loading screen so player has time to read tips; press ANY button/key/click to dive!
         ak1_ = g.expr('k1 || k2 || k3 || k4', k1=kd('SpaceBar'), k2=kd('Enter'), k3=kd('LeftMouseButton'), k4=kd('RightMouseButton'))
         ak2_ = g.expr('k5 || k6 || k7', k5=kd('Escape'), k6=kd('W'), k7=kd('E'))
         ak3_ = g.expr('g1 || g2 || g3 || g4', g1=kd('Gamepad_FaceButton_Bottom'), g2=kd('Gamepad_FaceButton_Right'), g3=kd('Gamepad_FaceButton_Left'), g4=kd('Gamepad_FaceButton_Top'))
@@ -6122,10 +6123,11 @@ try:
         any_k30 = g.expr('a || b || c || d', a=ak1_, b=ak2_, c=ak3_, d=ak4_)
         def prompt_ready30():
             pa30_ = g.expr('0.72 + 0.28 * sin(Now * 3.2)')
-            # R32: Feathered underwater horizon-glow ribbon cleanly centered BELOW baked LOADING bar (y=722..758, zero rectangular border, zero overlap!)
-            im(g, g.get('R32GlowTex'), 252.0, 722.0, 772.0, 758.0, c=(1.0, 1.0, 1.0, pa30_))
+            # R33 (#419): Seamlessly mask baked LOADING label (692..778 x 703..724) with exact deep-ocean fill rgb(0,2,5) and center feathered CTA at y=706..746 (22px safe bottom margin!)
+            g.call(HUDP + ':DrawRect', RectColor=g.pure(KM + ':MakeColor', R=0.0, G=0.008, B=0.018, A=1.0), ScreenX=g.expr('OX + 690.0*SX'), ScreenY=g.expr('OY + 702.0*SY'), ScreenW=g.expr('92.0*SX'), ScreenH=g.expr('24.0*SY'))
+            im(g, g.get('R32GlowTex'), 252.0, 706.0, 772.0, 746.0, c=(1.0, 1.0, 1.0, pa30_))
             pr_txt31_ = g.pure(KM + ':SelectString', A='PRESS ANY BUTTON TO DIVE', B='PRESS ANY KEY OR CLICK TO DIVE', bPickA=g.get('GPMode27'))
-            tx(g, pr_txt31_, 264.0, 732.0, 496.0, 0.35, 1, (1.0, 0.92, 0.42, pa30_), 1.2)
+            tx(g, pr_txt31_, 264.0, 718.0, 496.0, 0.35, 1, (1.0, 0.92, 0.42, pa30_), 1.2)
             off30_ = g.pure(KS + ':ParseParam', InString=g.call(KS + ':GetCommandLine')['ReturnValue'], InParam='RenderOffscreen')
             g.IF(g.expr('(ak && !LoadAnyPrev30) || (off && (LoadFrames >= 30))', ak=any_k30, off=off30_),
                  lambda: (g.play(SND('int_click'), 0.35), g.call(GS + ':OpenLevel', LevelName=aget(g, 'MapLevels', g.get('LoadIdx')), bAbsolute=True, Options=g.get('LoadOpts'))))
@@ -6134,6 +6136,23 @@ try:
     g.IF(g.expr('(Screen == 14) && (LoadIdx >= 0) && (LoadTI >= 0) && (LoadTI < 16)'), pre_, lambda: g.IF(g.expr('(Screen == 14) && (LoadIdx >= 0)'), lambda: g.call(GS + ':OpenLevel', LevelName=aget(g, 'MapLevels', g.get('LoadIdx')), bAbsolute=True, Options=g.get('LoadOpts'))))
     g.IF(g.expr('(Screen != 14) && (LoadTI >= 0) && (LoadTI < 16) && (Now - LoadT0 < 2.0)'),
          lambda: ldraw(g.expr('1.0 - max(0.0, min(1.0, (Now - LoadT0 - 1.2) / 0.8))'), g.expr('0.35 + 0.65 * max(0.0, min(1.0, (Now - LoadT0) / 1.2))')))
+    # R33 Standalone Instant Screenshot Hotkey (F12 — works ANYTIME in Menus, Loading, Pause & Live Dive, Shipping-verified via Shot; toast starts NEXT frame so it NEVER photobombs the PNG!)
+    rt_s33_ = g.pure(GS + ':GetRealTimeSeconds')
+    g.IF(g.get('ShotToastPend33'), lambda: (g.set('ShotToastPend33', False), g.set('ShotToastUntil33', g.expr('t + 2.2', t=rt_s33_))))
+    f12_dn33_ = kd('F12')
+    def do_f12_shot33():
+        g.set('ShotToastUntil33', -100.0)
+        g.call(KS + ':ExecuteConsoleCommand', Command='Shot', SpecificPlayer=g.pure(GS + ':GetPlayerController', PlayerIndex=0))
+        g.play(SND('int_click'), 0.25)
+        g.set('ShotToastPend33', True)
+        g.call(KS + ':PrintString', InString='[shot33] F12 screenshot saved', bPrintToScreen=False, bPrintToLog=True)
+    g.IF(g.expr('k && !F12Prev33 && !BugMode', k=f12_dn33_), do_f12_shot33)
+    g.set('F12Prev33', f12_dn33_)
+    def draw_shot_toast33():
+        sa33_ = g.pure(KM + ':FClamp', Value=g.expr('(ShotToastUntil33 - t) / 0.45', t=rt_s33_), Min=0.0, Max=1.0)
+        im(g, g.get('R32BtnTex'), 372.0, 18.0, 652.0, 54.0, c=(1.0, 1.0, 1.0, sa33_))
+        tx(g, 'SCREENSHOT SAVED', 380.0, 29.0, 264.0, 0.34, 1, (1.0, 0.92, 0.42, sa33_), 1.2)
+    g.IF(g.expr('(t < ShotToastUntil33) && !ShotToastPend33 && !BugMode', t=rt_s33_), draw_shot_toast33)
     BEL.compile_blueprint(Hbp); log('HUD errors', errors(Hbp))
 except Exception:
     log('HUD FAIL', traceback.format_exc())
@@ -6409,7 +6428,7 @@ try:
             'L_CrackCanyon':    [0.8716, 0.1268, 12.9652, 1.1822, 1.15,    0.0,    0.0,    0.9529, 0.7956, 0.01,   0.026,  0.0572, 0.4926, 34.6333, 0.0259, 1.1822, 0.1505, 1.0,    1.0,    1.0,    0.1163, 0.5307, 1.6,    1.7457, 0.2826, 0.0,    0.217,  2.0761, 0.7956, 1.0,    201.4493, 1.2239,  7.4348, 2.0,    1.0,    0.9917, 1.0,    0.8635, 0.3583, 0.2183, 1.0, 0.8457, 1.0, 0.3837],
             'L_CubaCaves':      [0.72,   0.2000, 12.0,    1.0,    1.15,    6.2,    2.6,    0.92,   1.4125, 0.012,  0.078,  0.1,    0.4789, 25.3,    0.0,    1.25,   0.7747, 1.0,    1.0,    1.0,    0.2531, 0.6362, 1.6,    1.0,    0.6,    0.0,    0.1214, 2.2761, 0.3837, 2.9276, 120.0,    1.0,    14.0,    0.75,   1.0,    1.0,    1.0,    1.35,   1.0,    0.2,    1.0, 1.0,    1.0, 1.0],
             'L_FloridaPlatform':[0.2,    0.0000, 18.0,    1.0898, 0.4173,  0.2065, 0.2058, 0.8341, 0.4005, 0.007,  0.026,  0.048,  0.4183, 11.9667, 0.0068, 0.1,    0.0821, 0.4335, 0.5222, 0.3291, 0.1248, 0.7499, 1.05,   1.3022, 0.6,    0.0,    0.1286, 1.2065, 1.0,    0.8146,  86.6667, 0.8848, 14.0,    0.75,   0.2874, 0.3448, 0.4543, 1.35,   1.0,    1.0,    1.0, 1.0,    1.0, 1.0],
-            'L_HawaiiWreck':    [0.8959, 0.1848,  7.5,    2.1573, 1.15,    6.4674, 1.7478, 0.92,   2.8466, 0.0075, 0.0225, 0.0486, 1.0,    23.1667, 0.0,    0.182,  0.5695, 1.8578, 1.4561, 0.5065, 0.2616, 1.1313, 1.7283, 0.9891, 2.0,    0.5123, 0.3591, 1.8761, 0.6863, 0.8459, 120.0,    1.0,     0.0,    1.6855, 0.997,  1.0,    1.1326, 1.1151, 1.6983, 0.305,  1.0, 1.0,    1.0, 1.0],
+            'L_HawaiiWreck':    [0.8959, 0.1848,  7.5,    2.1573, 1.15,    6.4674, 1.7478, 0.92,   2.8466, 0.0075, 0.0225, 0.0486, 1.0,    23.1667, 0.0,    0.182,  0.5695, 1.4248, 0.9448, 0.5796, 0.9884, 1.1313, 1.7283, 0.9891, 2.0,    0.5123, 0.3591, 1.8761, 0.6863, 0.8459, 120.0,    1.0,     0.0,    1.6855, 0.997,  1.0,    1.1326, 1.1151, 1.6983, 0.305,  1.0, 1.0,    1.0, 1.0],
             'L_MontereyReef':   [0.7,    0.2000, 12.0,    1.0,    1.15,    6.0,    2.8,    0.92,   3.0,    0.016,  0.075,  0.1239, 0.6303, 50.0,    0.1732, 3.0,    1.75,   1.837,  2.0,    1.357,  1.5442, 1.4154, 1.6674, 1.3196, 1.4826, 1.0,    0.262,  1.9891, 1.0,    1.0,    120.0,    1.0,    14.0,    0.75,   1.0,    1.0,    1.0,    1.5533, 1.0,    0.2,    1.0, 1.0,    1.0, 1.0],
             'L_Mystery':        [0.28,   0.2000,  7.0,    1.0,    1.15,    0.28,   0.85,   0.92,   1.4125, 0.007,  0.028,  0.044,  0.5443, 22.725,  0.0041, 1.25,   1.4929, 1.0,    1.0,    1.0,    1.4929, 1.107,  1.6,    1.0,    0.6,    0.0,    0.08,   1.0,    1.0,    1.0,    120.0,    1.0,    14.0,    0.75,   1.0,    1.0,    1.0,    1.0907, 1.0,    1.0,    1.0, 1.0,    1.0, 1.0],
             'L_PalauReef':      [0.3765, 0.0225, 12.0,    0.3669, 0.6107,  0.8587, 0.4377, 0.92,   0.577,  0.005,  0.028,  0.036,  0.4928, 24.3667, 0.2,    0.2744, 0.1419, 1.0,    1.0,    1.0,    0.1761, 0.9365, 1.6,    2.9283, 0.6,    0.0,    0.08,   1.0,    1.0,    1.0,    120.0,    1.0,    14.0,    0.75,   1.0,    1.0,    0.8613, 1.35,   1.0517, 0.205,  1.0, 1.0,    1.0, 0.4341],
