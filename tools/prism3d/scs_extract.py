@@ -22,14 +22,30 @@ OPTIONAL_DIRS = ("sound", "scripts", "def", "ui", "shaders", "font", "fonts")
 
 
 def find_scs_archives(orig_dir: Path) -> list[Path]:
-    """Locate .scs archives in the retail install directory (base.scs first)."""
-    found = sorted(orig_dir.glob("*.scs"), key=lambda p: (p.name.lower() != "base.scs", p.name.lower()))
+    """Locate Prism3D .zipfs / .scs archives in the retail install directory.
+
+    Order: auxiliary archives (e.g. data.zipfs) first, primary archive
+    (shark_base.zipfs / base.scs) last so primary entries take precedence.
+    """
+    def _sort_key(p: Path) -> tuple[int, str]:
+        n = p.name.lower()
+        if n in ("shark_base.zipfs", "base.scs"):
+            return (2, n)
+        if n == "data.zipfs":
+            return (0, n)
+        return (1, n)
+
+    def _glob_archives(d: Path) -> list[Path]:
+        return [p for p in d.iterdir() if p.is_file() and p.suffix.lower() in (".zipfs", ".scs")]
+
+    found = sorted(_glob_archives(orig_dir), key=_sort_key)
     if not found:
-        # Some retail/CD layouts store base.scs under a data/ or game/ subfolder
+        # Some retail/CD layouts store shark_base.zipfs / base.scs under a data/ or game/ subfolder
         for sub in ("data", "game", "Shark", "SHARK"):
             sub_dir = orig_dir / sub
             if sub_dir.is_dir():
-                found.extend(sorted(sub_dir.glob("*.scs"), key=lambda p: (p.name.lower() != "base.scs", p.name.lower())))
+                found.extend(_glob_archives(sub_dir))
+        found.sort(key=_sort_key)
     return found
 
 
@@ -46,7 +62,7 @@ def validate_original_dir(orig_dir: Path) -> dict:
     unpacked = has_unpacked_layout(orig_dir)
     if not scs_files and not unpacked:
         raise RuntimeError(
-            f"Could not find Shark! (2001) retail archives (*.scs) or unpacked "
+            f"Could not find Shark! (2001) retail archives (*.zipfs / *.scs) or unpacked "
             f"maps/models/textures folders in: {orig_dir}\n"
             f"Please point -OriginalGameDir to your legally owned 2001 installation directory."
         )

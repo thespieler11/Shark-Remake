@@ -576,27 +576,48 @@ inline bool compose_ui_menu_texture(const VirtualFS& vfs,
         int bid = -1;
         try { bid = std::stoi(element.substr(1, element.size() - 3)); } catch (...) { bid = -1; }
         std::string pml_key = (st == 's') ? "s_pml" : ((st == 'p') ? "p_pml" : "n_pml");
-        for (const auto& n : nodes) {
-            if ((n.kind == "ui_button" || n.kind == "ui_menuitem") && n.id == bid) {
-                auto it = n.props.find(pml_key);
-                if (it == n.props.end()) it = n.props.find("s_pml");
-                if (it == n.props.end()) it = n.props.find("n_pml");
-                if (it != n.props.end()) {
-                    std::string pml = it->second;
-                    // Substitute `%s` with uppercase `text` property (used by ui_menuitem on Main Menu!)
-                    if (n.props.count("text")) {
-                        std::string lbl = n.props.at("text");
-                        for (char& c : lbl) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-                        size_t sp = 0;
-                        while ((sp = pml.find("%s", sp)) != std::string::npos) {
-                            pml.replace(sp, 2, lbl);
-                            sp += lbl.size();
-                        }
+        auto render_btn_node = [&](const UiNode& n, bool strip_plain_label) {
+            auto it = n.props.find(pml_key);
+            if (it == n.props.end() || it->second.empty()) it = n.props.find("s_pml");
+            if (it == n.props.end() || it->second.empty()) it = n.props.find("n_pml");
+            if (it != n.props.end() && !it->second.empty()) {
+                std::string pml = it->second;
+                if (strip_plain_label) {
+                    // Keep only <...> tags (e.g. <IMG> button frame) so fallback button never shows wrong text
+                    std::string tags_only;
+                    bool in_tag = false;
+                    for (char c : pml) {
+                        if (c == '<') in_tag = true;
+                        if (in_tag) tags_only.push_back(c);
+                        if (c == '>') in_tag = false;
                     }
-                    render_pml_into_rect(out_img, cache, pml, 0, 0, int(out_w), int(out_h), st != 'n');
+                    pml = tags_only;
+                } else if (n.props.count("text")) {
+                    // Substitute `%s` with uppercase `text` property (used by ui_menuitem on Main Menu!)
+                    std::string lbl = n.props.at("text");
+                    for (char& c : lbl) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+                    size_t sp = 0;
+                    while ((sp = pml.find("%s", sp)) != std::string::npos) {
+                        pml.replace(sp, 2, lbl);
+                        sp += lbl.size();
+                    }
                 }
-                return true;
+                render_pml_into_rect(out_img, cache, pml, 0, 0, int(out_w), int(out_h), st != 'n');
             }
+        };
+        const UiNode* fallback_btn = nullptr;
+        for (const auto& n : nodes) {
+            if (n.kind == "ui_button" || n.kind == "ui_menuitem") {
+                if (!fallback_btn) fallback_btn = &n;
+                if (n.id == bid) {
+                    render_btn_node(n, false);
+                    return true;
+                }
+            }
+        }
+        // Fallback for custom remake button IDs (e.g. gdebrief b10) matching the screen's native button frame
+        if (fallback_btn) {
+            render_btn_node(*fallback_btn, true);
         }
         return true;
     }

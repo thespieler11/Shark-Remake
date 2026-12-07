@@ -7,14 +7,16 @@
     {
       "id": "game",
       "role": "game",
-      "label": "Shark! Hunting the Great White (2001) — shark_base.zipfs or install folder",
-      "help": "Select shark_base.zipfs (107.7 MB) or your installed 2001 Shark! Hunting the Great White game folder.",
+      "label": "Shark! Hunting the Great White (2001) — Shark!.iso, shark_base.zipfs, .zip, or Install Folder",
+      "help": "Drop your 2001 CD image (Shark!.iso), shark_base.zipfs (107.7 MB), a .zip archive, or your installed 2001 Shark! Hunting the Great White folder.",
       "formats": [
         {
           "type": "file",
           "extensions": [
+            "iso",
             "zipfs",
-            "scs"
+            "scs",
+            "zip"
           ]
         },
         {

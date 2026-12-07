@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "zip_reader.h"
+#include "iso_reader.h"
 #include "json_mini.h"
 #include "image_codec.h"
 #include "audio_codec.h"
@@ -39,7 +40,7 @@
 namespace fs = std::filesystem;
 
 static constexpr const char* kContractVersion  = "1.0.0";
-static constexpr const char* kExtractorVersion = "1.0.0";
+static constexpr const char* kExtractorVersion = "1.0.1";
 
 namespace {
 
@@ -91,15 +92,65 @@ fs::path get_exe_dir() {
     return fs::path(std::wstring(buf, len)).parent_path();
 }
 
-// Retry-resilient directory rename (handles transient Windows Defender / Search Indexer locks)
-bool rename_with_retry(const fs::path& from, const fs::path& to, std::error_code& out_ec, int max_attempts = 25) {
+// Retry-resilient directory rename (handles transient Windows Defender / Search Indexer locks up to ~10s)
+bool rename_with_retry(const fs::path& from, const fs::path& to, std::error_code& out_ec, int max_attempts = 80) {
     for (int attempt = 0; attempt < max_attempts; ++attempt) {
         out_ec.clear();
         fs::rename(from, to, out_ec);
         if (!out_ec) return true;
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::this_thread::sleep_for(std::chrono::milliseconds(125));
     }
     return false;
+}
+
+// Fallback commit when Defender holds a directory handle on stage_dir:
+// recursively moves/copies every file into out_dir, writing cache_manifest.json VERY LAST.
+bool commit_stage_fallback(const fs::path& stage_dir, const fs::path& out_dir,
+                           const std::string& manifest_json, std::error_code& out_ec) {
+    out_ec.clear();
+    fs::create_directories(out_dir, out_ec);
+    if (out_ec) return false;
+
+    for (auto it = fs::recursive_directory_iterator(stage_dir, out_ec);
+         !out_ec && it != fs::recursive_directory_iterator(); ++it) {
+        std::error_code rel_ec;
+        fs::path rel = fs::relative(it->path(), stage_dir, rel_ec);
+        if (rel_ec || rel.empty()) continue;
+        if (rel.filename() == L"cache_manifest.json") continue;
+        fs::path dst = out_dir / rel;
+        if (it->is_directory(rel_ec)) {
+            fs::create_directories(dst, rel_ec);
+            continue;
+        }
+        if (!it->is_regular_file(rel_ec)) continue;
+        fs::create_directories(dst.parent_path(), rel_ec);
+        bool moved = false;
+        for (int a = 0; a < 8; ++a) {
+            std::error_code mec;
+            fs::remove(dst, mec);
+            mec.clear();
+            fs::rename(it->path(), dst, mec);
+            if (!mec) { moved = true; break; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        if (!moved) {
+            std::error_code cec;
+            fs::copy_file(it->path(), dst, fs::copy_options::overwrite_existing, cec);
+            if (cec) { out_ec = cec; return false; }
+        }
+    }
+    if (out_ec) return false;
+
+    // Write cache_manifest.json LAST so cache is never considered complete until every file is in place
+    std::ofstream ofs(out_dir / L"cache_manifest.json", std::ios::binary);
+    ofs << manifest_json;
+    if (!ofs.good()) {
+        out_ec = std::make_error_code(std::errc::io_error);
+        return false;
+    }
+    std::error_code clean_ec;
+    fs::remove_all(stage_dir, clean_ec);
+    return true;
 }
 
 // Cleanup any leftover __staging* or __old* directories next to target out_dir (RecompLauncher cancel safety)
@@ -153,6 +204,10 @@ bool parse_args(int argc, wchar_t** argv, CliArgs& a) {
         else if (arg == L"--version" && i + 1 < argc) { a.release_version = utf8_from_wide(argv[++i]); }
         else if (arg == L"--force") { a.force = true; }
         else if (arg == L"--dry-run") { a.dry_run = true; }
+        else if (!arg.empty() && arg[0] != L'-' && a.game_path.empty()) {
+            // Bare positional path (e.g. drag-and-drop Shark!.iso onto shark_extract.exe)
+            a.game_path = fs::path(arg);
+        }
     }
 
     if (a.out_dir.empty()) {
@@ -194,6 +249,7 @@ bool is_cache_current(const fs::path& out_dir, const std::string& release_ver, c
         shark::Json j = shark::Json::parse(txt);
         if (!j.get("complete").as_bool(false)) return false;
         if (j.get("contract_version").as_string() != kContractVersion) return false;
+        if (j.get("extractor_version").as_string() != kExtractorVersion) return false;
         if (j.get("release_version").as_string() != release_ver) return false;
         if (!manifest_sha.empty() && j.get("hydrator_manifest_sha256").as_string() != manifest_sha) return false;
         // Sanity check that key output directories/files exist
@@ -204,12 +260,200 @@ bool is_cache_current(const fs::path& out_dir, const std::string& release_ver, c
     }
 }
 
-// Mount & validate user's 2001 Shark! Hunting the Great White copy (shark_base.zipfs, base.scs, or unpacked dir)
+// Detect common wrapper folder prefix (e.g. "Shark (2001)/maps/..." -> "Shark (2001)")
+std::string detect_unpacked_prefix(const std::vector<std::string>& paths) {
+    std::map<std::string, std::pair<bool, bool>> dir_flags; // prefix -> (has_maps_gdt, has_shark_pmd)
+    for (const auto& raw : paths) {
+        std::string lo = shark::to_lower_ascii(shark::normalize_vpath(raw));
+        size_t mp = lo.find("maps/");
+        if (mp != std::string::npos && (mp == 0 || lo[mp - 1] == '/') &&
+            lo.size() >= 4 && lo.substr(lo.size() - 4) == ".gdt") {
+            std::string pfx = (mp > 0) ? lo.substr(0, mp - 1) : "";
+            dir_flags[pfx].first = true;
+        }
+        size_t sp = lo.find("models/shark/");
+        if (sp != std::string::npos && (sp == 0 || lo[sp - 1] == '/') &&
+            lo.size() >= 4 && lo.substr(lo.size() - 4) == ".pmd") {
+            std::string pfx = (sp > 0) ? lo.substr(0, sp - 1) : "";
+            dir_flags[pfx].second = true;
+        }
+    }
+    for (const auto& [pfx, fl] : dir_flags) {
+        if (fl.first && fl.second) return pfx;
+    }
+    return "__NONE__";
+}
+
+bool has_valid_retail_signatures(const shark::VirtualFS& vfs, size_t& gdt_count, size_t& shark_pmd_count) {
+    gdt_count = 0;
+    for (const auto& f : vfs.list_prefix("maps")) {
+        std::string lo = shark::to_lower_ascii(f);
+        if (lo.size() >= 4 && lo.substr(lo.size() - 4) == ".gdt") ++gdt_count;
+    }
+    shark_pmd_count = 0;
+    for (const auto& f : vfs.list_prefix("models/shark")) {
+        std::string lo = shark::to_lower_ascii(f);
+        if (lo.size() >= 4 && lo.substr(lo.size() - 4) == ".pmd") ++shark_pmd_count;
+    }
+    return (gdt_count >= 10 && shark_pmd_count >= 5);
+}
+
+int retail_archive_rank(const std::string& filename_lower) {
+    if (filename_lower == "shark_base.zipfs" || filename_lower == "base.scs") return 2;
+    if (filename_lower == "data.zipfs") return 0;
+    return 1;
+}
+
+// Forward decl: mount 2001 retail content from an opened IsoArchive (ISO-9660 / Joliet / raw 2352)
+bool mount_from_iso(std::shared_ptr<shark::IsoArchive> iso, shark::VirtualFS& vfs, int depth = 0);
+
+// Mount 2001 retail content from an opened ZipArchive (direct zipfs/scs, nested zipfs/scs, nested .iso, or zipped unpacked dir)
+bool mount_from_zip(std::unique_ptr<shark::ZipArchive> za, const fs::path& label,
+                    shark::VirtualFS& vfs, int depth = 0) {
+    if (!za || depth > 3) return false;
+
+    // Case 1: Direct retail archive (maps/*.gdt + models/shark/*.pmd at root or inside wrapper folder)
+    std::vector<std::string> names;
+    names.reserve(za->entries().size());
+    for (const auto& ze : za->entries()) names.push_back(ze.name);
+    std::string pfx = detect_unpacked_prefix(names);
+    if (pfx != "__NONE__") {
+        return vfs.mount_zip_archive(std::move(za), label, pfx);
+    }
+
+    // Case 2: Outer .zip wrapping shark_base.zipfs / data.zipfs / base.scs
+    std::vector<shark::ZipEntry> inner_zipfs;
+    std::vector<shark::ZipEntry> inner_isos;
+    for (const auto& ze : za->entries()) {
+        std::string ext = shark::to_lower_ascii(fs::path(ze.name).extension().string());
+        if (ext == ".zipfs" || ext == ".scs") {
+            inner_zipfs.push_back(ze);
+        } else if ((ext == ".iso" || ext == ".bin" || ext == ".img") && ze.uncomp_size > (20ULL << 20)) {
+            inner_isos.push_back(ze);
+        }
+    }
+
+    if (!inner_zipfs.empty()) {
+        std::sort(inner_zipfs.begin(), inner_zipfs.end(), [](const shark::ZipEntry& a, const shark::ZipEntry& b) {
+            return retail_archive_rank(shark::to_lower_ascii(fs::path(a.name).filename().string())) <
+                   retail_archive_rank(shark::to_lower_ascii(fs::path(b.name).filename().string()));
+        });
+        bool any = false;
+        for (const auto& ze : inner_zipfs) {
+            try {
+                auto bytes = za->read_entry(ze);
+                if (vfs.mount_zip_memory(std::move(bytes), ze.name)) any = true;
+            } catch (...) {}
+        }
+        if (any) return true;
+    }
+
+    // Case 3: Outer .zip wrapping Shark!.iso
+    for (const auto& ze : inner_isos) {
+        try {
+            auto bytes = za->read_entry(ze);
+            auto iso = std::make_shared<shark::IsoArchive>();
+            if (iso->open_memory(std::move(bytes), ze.name)) {
+                if (mount_from_iso(iso, vfs, depth + 1)) return true;
+            }
+        } catch (...) {}
+    }
+    return false;
+}
+
+bool mount_from_iso(std::shared_ptr<shark::IsoArchive> iso, shark::VirtualFS& vfs, int depth) {
+    if (!iso || depth > 3) return false;
+
+    // 1. Look for shark_base.zipfs / data.zipfs / base.scs (or large PKZIP-magic file on 8.3 ISO-9660 Level 1!)
+    std::vector<shark::IsoEntry> zipfs_entries;
+    std::vector<shark::IsoEntry> outer_zips;
+    std::vector<std::string> all_names;
+    all_names.reserve(iso->entries().size());
+
+    for (const auto& e : iso->entries()) {
+        all_names.push_back(e.name);
+        std::string ext = shark::to_lower_ascii(fs::path(e.name).extension().string());
+        if (ext == ".zipfs" || ext == ".scs") {
+            zipfs_entries.push_back(e);
+        } else if (ext == ".zip" && e.size > (1ULL << 20)) {
+            outer_zips.push_back(e);
+        } else if (e.size > (10ULL << 20)) {
+            // Probe PKZIP magic for 8.3-truncated ISO-9660 Level 1 CDs (e.g. SHARK_BA.ZIP / SHARK_BA.Z00)
+            auto pfx = iso->read_prefix(e, 4);
+            if (pfx.size() == 4 && pfx[0] == 0x50 && pfx[1] == 0x4B && pfx[2] == 0x03 && pfx[3] == 0x04) {
+                zipfs_entries.push_back(e);
+            }
+        }
+    }
+
+    if (!zipfs_entries.empty()) {
+        std::sort(zipfs_entries.begin(), zipfs_entries.end(), [](const shark::IsoEntry& a, const shark::IsoEntry& b) {
+            int ra = retail_archive_rank(shark::to_lower_ascii(fs::path(a.name).filename().string()));
+            int rb = retail_archive_rank(shark::to_lower_ascii(fs::path(b.name).filename().string()));
+            if (ra != rb) return ra < rb;
+            return a.size < b.size;
+        });
+        bool any = false;
+        for (const auto& e : zipfs_entries) {
+            uint64_t off = 0, sz = 0;
+            if (iso->can_direct_slice(e, off, sz)) {
+                // Zero-copy streaming straight from the 2048B-sector .iso on disk!
+                if (vfs.mount_zip_slice(iso->path(), off, sz, fs::path(e.name))) {
+                    any = true;
+                    continue;
+                }
+            }
+            try {
+                auto bytes = iso->read_entry(e);
+                if (vfs.mount_zip_memory(std::move(bytes), e.name)) any = true;
+            } catch (...) {}
+        }
+        if (any) return true;
+    }
+
+    // 2. Check for unpacked maps/*.gdt + models/shark/*.pmd directly inside the ISO
+    std::string pfx = detect_unpacked_prefix(all_names);
+    if (pfx != "__NONE__") {
+        std::string lo_pfx = pfx.empty() ? "" : (pfx + "/");
+        for (const auto& e : iso->entries()) {
+            std::string rel = e.name;
+            if (!lo_pfx.empty()) {
+                std::string lo = shark::to_lower_ascii(rel);
+                if (lo.rfind(lo_pfx, 0) != 0) continue;
+                rel = rel.substr(lo_pfx.size());
+                if (rel.empty()) continue;
+            }
+            shark::IsoEntry copy_e = e;
+            vfs.mount_custom_file(rel, [iso, copy_e]() { return iso->read_entry(copy_e); });
+        }
+        return true;
+    }
+
+    // 3. Check for a nested .zip inside the ISO
+    for (const auto& e : outer_zips) {
+        try {
+            auto za = std::make_unique<shark::ZipArchive>();
+            uint64_t off = 0, sz = 0;
+            bool ok = false;
+            if (iso->can_direct_slice(e, off, sz)) {
+                ok = za->open(iso->path(), off, sz);
+            } else {
+                ok = za->open_memory(iso->read_entry(e), e.name);
+            }
+            if (ok && mount_from_zip(std::move(za), fs::path(e.name), vfs, depth + 1)) return true;
+        } catch (...) {}
+    }
+
+    return false;
+}
+
+// Mount & validate user's 2001 Shark! Hunting the Great White copy
+// Supports: Shark!.iso (ISO-9660/Joliet/2352), shark_base.zipfs, base.scs, nested .zip, or 2001 install folder
 bool mount_and_validate_retail(const fs::path& input_path, shark::VirtualFS& vfs,
                                std::string& retail_sha256, std::string& err_reason) {
     std::error_code ec;
     if (input_path.empty()) {
-        err_reason = "No Shark! (2001) game copy selected. Pick shark_base.zipfs or your 2001 install folder.";
+        err_reason = "No Shark! (2001) game copy found. Paste Shark!.iso (or shark_base.zipfs) next to the game, or select it in the launcher.";
         return false;
     }
     if (!fs::exists(input_path, ec)) {
@@ -217,31 +461,74 @@ bool mount_and_validate_retail(const fs::path& input_path, shark::VirtualFS& vfs
         return false;
     }
 
+    auto try_mount_file = [&](const fs::path& fp) -> bool {
+        std::string ext = shark::to_lower_ascii(fp.extension().string());
+        if (ext == ".iso" || ext == ".bin" || ext == ".img") {
+            auto iso = std::make_shared<shark::IsoArchive>();
+            if (!iso->open(fp)) {
+                err_reason = "Selected ISO image is not a valid ISO-9660/Joliet disc image: " + fp.filename().string();
+                return false;
+            }
+            if (!mount_from_iso(iso, vfs, 0)) {
+                err_reason = "ISO image does not contain Shark! (2001) retail assets (shark_base.zipfs or maps/models): " + fp.filename().string();
+                return false;
+            }
+            retail_sha256 = shark::sha256_file(fp);
+            return true;
+        }
+        if (ext == ".zipfs" || ext == ".scs") {
+            // Optional sibling data.zipfs mounted first (lower priority)
+            fs::path sib_data = fp.parent_path() / L"data.zipfs";
+            if (sib_data != fp && fs::is_regular_file(sib_data, ec)) {
+                vfs.mount_zip(sib_data);
+            }
+            if (!vfs.mount_zip(fp)) {
+                err_reason = "Selected archive is not a valid ZIP/Prism3D archive: " + fp.filename().string();
+                return false;
+            }
+            retail_sha256 = shark::sha256_file(fp);
+            return true;
+        }
+        if (ext == ".zip") {
+            auto za = std::make_unique<shark::ZipArchive>();
+            if (!za->open(fp) || !mount_from_zip(std::move(za), fp, vfs, 0)) {
+                err_reason = "Selected .zip does not contain Shark! (2001) assets (Shark!.iso, shark_base.zipfs, or maps/models): " + fp.filename().string();
+                return false;
+            }
+            retail_sha256 = shark::sha256_file(fp);
+            return true;
+        }
+        return false;
+    };
+
     auto try_mount_folder = [&](const fs::path& dir) {
         std::vector<fs::path> search_dirs = {
             dir, dir / L"data", dir / L"game", dir / L"Shark", dir / L"SHARK"
         };
+        // Also check 1-level child folders (e.g. extracted retail folder)
+        for (const auto& e : fs::directory_iterator(dir, ec)) {
+            if (e.is_directory(ec)) {
+                std::string dn = shark::to_lower_ascii(e.path().filename().string());
+                if (dn != "retail_cache" && dn != "sharkremake" && dn != "engine") {
+                    search_dirs.push_back(e.path());
+                }
+            }
+        }
         std::vector<fs::path> archives;
+        std::vector<fs::path> isos;
         for (const auto& sd : search_dirs) {
             if (!fs::is_directory(sd, ec)) continue;
             for (const auto& e : fs::directory_iterator(sd, ec)) {
                 if (!e.is_regular_file(ec)) continue;
                 std::string ext = shark::to_lower_ascii(e.path().extension().string());
-                if (ext == ".zipfs" || ext == ".scs") {
-                    archives.push_back(e.path());
-                }
+                if (ext == ".zipfs" || ext == ".scs") archives.push_back(e.path());
+                else if (ext == ".iso" || ext == ".bin" || ext == ".img") isos.push_back(e.path());
             }
         }
-        // Order: data.zipfs first (so shark_base.zipfs overrides it), then shark_base.zipfs / base.scs last (highest priority)
+        // Order: data.zipfs first (so shark_base.zipfs overrides it), then shark_base.zipfs / base.scs last
         std::sort(archives.begin(), archives.end(), [](const fs::path& a, const fs::path& b) {
-            auto rank = [](const fs::path& p) {
-                std::string fn = shark::to_lower_ascii(p.filename().string());
-                if (fn == "shark_base.zipfs") return 2;
-                if (fn == "base.scs") return 2;
-                if (fn == "data.zipfs") return 0;
-                return 1;
-            };
-            return rank(a) < rank(b);
+            return retail_archive_rank(shark::to_lower_ascii(a.filename().string())) <
+                   retail_archive_rank(shark::to_lower_ascii(b.filename().string()));
         });
 
         for (const auto& ar : archives) {
@@ -252,7 +539,19 @@ bool mount_and_validate_retail(const fs::path& input_path, shark::VirtualFS& vfs
                 }
             }
         }
-        // Also mount unpacked maps/models/textures/sounds/music/ui/scripts if present
+        // If no .zipfs/.scs found, try any .iso inside the folder
+        if (archives.empty() && !isos.empty()) {
+            std::sort(isos.begin(), isos.end(), [](const fs::path& a, const fs::path& b) {
+                bool sa = shark::to_lower_ascii(a.filename().string()).find("shark") != std::string::npos;
+                bool sb = shark::to_lower_ascii(b.filename().string()).find("shark") != std::string::npos;
+                if (sa != sb) return sa > sb;
+                return a.filename().wstring() < b.filename().wstring();
+            });
+            for (const auto& iso_p : isos) {
+                if (try_mount_file(iso_p)) break;
+            }
+        }
+        // Also mount unpacked maps/models/textures if present
         if (fs::is_directory(dir / L"maps", ec) && fs::is_directory(dir / L"models", ec)) {
             vfs.mount_dir(dir);
         }
@@ -260,17 +559,8 @@ bool mount_and_validate_retail(const fs::path& input_path, shark::VirtualFS& vfs
 
     if (fs::is_regular_file(input_path, ec)) {
         std::string ext = shark::to_lower_ascii(input_path.extension().string());
-        if (ext == ".zipfs" || ext == ".scs") {
-            // Optional sibling data.zipfs mounted first (lower priority)
-            fs::path sib_data = input_path.parent_path() / L"data.zipfs";
-            if (sib_data != input_path && fs::is_regular_file(sib_data, ec)) {
-                vfs.mount_zip(sib_data);
-            }
-            if (!vfs.mount_zip(input_path)) {
-                err_reason = "Selected archive is not a valid ZIP/Prism3D archive: " + input_path.filename().string();
-                return false;
-            }
-            retail_sha256 = shark::sha256_file(input_path);
+        if (ext == ".iso" || ext == ".bin" || ext == ".img" || ext == ".zipfs" || ext == ".scs" || ext == ".zip") {
+            if (!try_mount_file(input_path)) return false;
         } else {
             // Player picked shark.exe or prism3d.exe — check its parent install folder
             try_mount_folder(input_path.parent_path());
@@ -280,27 +570,11 @@ bool mount_and_validate_retail(const fs::path& input_path, shark::VirtualFS& vfs
     }
 
     // Validate Shark! Hunting the Great White (2001) content signatures
-    auto gdt_files = vfs.list_prefix("maps");
-    size_t gdt_count = 0;
-    for (const auto& f : gdt_files) {
-        if (shark::to_lower_ascii(f).size() >= 4 &&
-            shark::to_lower_ascii(f).substr(f.size() - 4) == ".gdt") {
-            ++gdt_count;
-        }
-    }
-    auto shark_files = vfs.list_prefix("models/shark");
-    size_t shark_pmd_count = 0;
-    for (const auto& f : shark_files) {
-        if (shark::to_lower_ascii(f).size() >= 4 &&
-            shark::to_lower_ascii(f).substr(f.size() - 4) == ".pmd") {
-            ++shark_pmd_count;
-        }
-    }
-
-    if (gdt_count < 10 || shark_pmd_count < 5) {
+    size_t gdt_count = 0, shark_pmd_count = 0;
+    if (!has_valid_retail_signatures(vfs, gdt_count, shark_pmd_count)) {
         err_reason = "Not a valid Shark! Hunting the Great White (2001) copy (found " +
                      std::to_string(gdt_count) + " maps, " + std::to_string(shark_pmd_count) +
-                     " shark models). Select shark_base.zipfs or your 2001 install folder.";
+                     " shark models). Select Shark!.iso, shark_base.zipfs, or your 2001 install folder.";
         return false;
     }
 
@@ -316,6 +590,82 @@ bool mount_and_validate_retail(const fs::path& input_path, shark::VirtualFS& vfs
     return true;
 }
 
+// Auto-discover pasted Shark!.iso / shark_base.zipfs / base.scs / .zip when --game is omitted
+bool auto_discover_and_mount(const CliArgs& args, shark::VirtualFS& vfs,
+                             std::string& retail_sha256, std::string& err_reason) {
+    std::error_code ec;
+    std::vector<fs::path> roots;
+    auto add_root = [&](const fs::path& p) {
+        if (p.empty() || !fs::is_directory(p, ec)) return;
+        fs::path c = fs::weakly_canonical(p, ec);
+        if (c.empty()) c = p;
+        for (const auto& ex : roots) {
+            if (ex == c) return;
+        }
+        roots.push_back(c);
+    };
+    add_root(args.install_dir);
+    add_root(get_exe_dir());
+    add_root(args.data_dir);
+    add_root(fs::current_path(ec));
+
+    std::vector<fs::path> candidates;
+    for (const auto& root : roots) {
+        std::vector<fs::path> isos, zipfs_cands, zips, subdirs;
+        for (const auto& e : fs::directory_iterator(root, ec)) {
+            if (e.is_regular_file(ec)) {
+                std::string fn = shark::to_lower_ascii(e.path().filename().string());
+                std::string ext = shark::to_lower_ascii(e.path().extension().string());
+                if (ext == ".iso" || ext == ".bin" || ext == ".img") {
+                    isos.push_back(e.path());
+                } else if ((ext == ".zipfs" || ext == ".scs") && fn != "data.zipfs") {
+                    zipfs_cands.push_back(e.path());
+                } else if (ext == ".zip" && fn.find("shark-remake-") == std::string::npos &&
+                           fn.find("shark_remake") == std::string::npos) {
+                    zips.push_back(e.path());
+                }
+            } else if (e.is_directory(ec)) {
+                std::string dn = shark::to_lower_ascii(e.path().filename().string());
+                if (dn != "retail_cache" && dn != "sharkremake" && dn != "engine" && dn != "logs" && dn != "saved") {
+                    if (fs::is_regular_file(e.path() / L"shark_base.zipfs", ec) ||
+                        fs::is_regular_file(e.path() / L"base.scs", ec) ||
+                        (fs::is_directory(e.path() / L"maps", ec) && fs::is_directory(e.path() / L"models", ec))) {
+                        subdirs.push_back(e.path());
+                    }
+                }
+            }
+        }
+        auto sort_shark_first = [](std::vector<fs::path>& v) {
+            std::sort(v.begin(), v.end(), [](const fs::path& a, const fs::path& b) {
+                bool sa = shark::to_lower_ascii(a.filename().string()).find("shark") != std::string::npos;
+                bool sb = shark::to_lower_ascii(b.filename().string()).find("shark") != std::string::npos;
+                if (sa != sb) return sa > sb;
+                return a.filename().wstring() < b.filename().wstring();
+            });
+        };
+        sort_shark_first(isos);
+        sort_shark_first(zipfs_cands);
+        sort_shark_first(zips);
+        for (auto& p : isos) candidates.push_back(std::move(p));
+        for (auto& p : zipfs_cands) candidates.push_back(std::move(p));
+        for (auto& p : zips) candidates.push_back(std::move(p));
+        for (auto& p : subdirs) candidates.push_back(std::move(p));
+    }
+
+    for (const auto& cand : candidates) {
+        shark::VirtualFS trial_vfs;
+        std::string trial_sha, trial_err;
+        if (mount_and_validate_retail(cand, trial_vfs, trial_sha, trial_err)) {
+            vfs = std::move(trial_vfs);
+            retail_sha256 = std::move(trial_sha);
+            return true;
+        }
+    }
+
+    err_reason = "No Shark! (2001) game copy found. Paste Shark!.iso (or shark_base.zipfs) next to Setup_and_Play.bat, or select it in the launcher.";
+    return false;
+}
+
 // ---------------------------------------------------------------------------
 // Texture Recipe Processor
 // ---------------------------------------------------------------------------
@@ -329,6 +679,8 @@ struct TexTask {
     std::string ui_element;
     int ui_overlay_index = -1;
     std::string level_key;
+    std::string shark_species;
+    std::string shark_region;
 };
 
 bool process_texture_task(const shark::VirtualFS& vfs, const fs::path& stage_dir, const TexTask& t) {
@@ -378,16 +730,13 @@ bool process_texture_task(const shark::VirtualFS& vfs, const fs::path& stage_dir
         return shark::save_png_file(stage_dir / fs::path(t.cache_relpath), card, false);
     }
 
-    // Determine target resolution (clamped to orig_w x orig_h, max 2048, min source size)
+    // Determine target resolution: honor orig_w x orig_h cleanly up to 2048px (min source size)
     uint32_t dst_w = img.width;
     uint32_t dst_h = img.height;
     if (!is_ui) {
         if (t.orig_w > 0 && t.orig_h > 0) {
             dst_w = std::clamp<uint32_t>(t.orig_w, img.width, 2048);
             dst_h = std::clamp<uint32_t>(t.orig_h, img.height, 2048);
-            // Cap upscale ratio at 4x to keep extraction fast & avoid over-bloat
-            dst_w = std::min<uint32_t>(dst_w, std::min<uint32_t>(img.width * 4, 2048));
-            dst_h = std::min<uint32_t>(dst_h, std::min<uint32_t>(img.height * 4, 2048));
         } else if (t.recipe == "albedo_upscale_4x" || t.recipe == "loading_from_mapicon") {
             dst_w = std::min<uint32_t>(img.width * 4, 2048);
             dst_h = std::min<uint32_t>(img.height * 4, 2048);
@@ -416,6 +765,33 @@ bool process_texture_task(const shark::VirtualFS& vfs, const fs::path& stage_dir
         uint32_t seed = shark::crc32_bytes(reinterpret_cast<const uint8_t*>(t.cache_relpath.data()),
                                            t.cache_relpath.size());
         shark::add_deterministic_micro_grain(img, seed, 2.8f);
+
+        // R23/R29 photorealistic shark skin tone calibration (matches cand75 TexturesS6 *_R23_D / *_R29_D)
+        if (!t.shark_region.empty()) {
+            float gamma = 1.0f, gain = 1.0f;
+            if (t.shark_region == "body") {
+                gamma = (t.shark_species == "lemon") ? 1.75f : ((t.shark_species == "bull") ? 1.95f : 1.80f);
+                gain  = (t.shark_species == "lemon") ? 0.96f : ((t.shark_species == "bull") ? 0.90f : 0.94f);
+            } else if (t.shark_region == "head") {
+                gamma = 2.25f;
+                gain  = 0.85f;
+            } else if (t.shark_region == "eye") {
+                gamma = 1.0f;
+                gain  = 0.12f;
+            }
+            if (gamma != 1.0f || gain != 1.0f) {
+                uint8_t lut[256];
+                for (int v = 0; v < 256; ++v) {
+                    float f = std::pow(float(v) / 255.0f, gamma) * gain * 255.0f;
+                    lut[v] = static_cast<uint8_t>(std::clamp(int(std::lround(f)), 0, 255));
+                }
+                for (size_t i = 0; i < img.pixels.size(); i += 4) {
+                    img.pixels[i + 0] = lut[img.pixels[i + 0]];
+                    img.pixels[i + 1] = lut[img.pixels[i + 1]];
+                    img.pixels[i + 2] = lut[img.pixels[i + 2]];
+                }
+            }
+        }
     } else if (t.recipe == "loading_from_mapicon") {
         shark::apply_unsharp_mask(img, 0.30f);
     }
@@ -583,6 +959,8 @@ void load_tasks_from_manifest(const fs::path& manifest_path,
             t.ui_element = rp.get("element").as_string();
             t.ui_overlay_index = rp.get("overlay_index").as_int(-1);
             t.level_key = rp.get("level").as_string();
+            t.shark_species = shark::to_lower_ascii(rp.get("species").as_string());
+            t.shark_region = shark::to_lower_ascii(rp.get("region").as_string());
         }
         texs.push_back(std::move(t));
     }
@@ -660,11 +1038,17 @@ int wmain(int argc, wchar_t** argv) {
 
     emit_progress(0.03, "Validating Shark! (2001) installation...");
 
-    // Step 3: Mount & validate user's legally owned 2001 copy
+    // Step 3: Mount & validate user's legally owned 2001 copy (explicit --game OR auto-scan for Shark!.iso / shark_base.zipfs)
     shark::VirtualFS vfs;
     std::string retail_sha256;
     std::string err_reason;
-    if (!mount_and_validate_retail(args.game_path, vfs, retail_sha256, err_reason)) {
+    bool mounted = false;
+    if (!args.game_path.empty()) {
+        mounted = mount_and_validate_retail(args.game_path, vfs, retail_sha256, err_reason);
+    } else {
+        mounted = auto_discover_and_mount(args, vfs, retail_sha256, err_reason);
+    }
+    if (!mounted) {
         emit_wrong_input(err_reason);
         return 2;
     }
@@ -720,16 +1104,27 @@ int wmain(int argc, wchar_t** argv) {
     });
 
     // Step 6: Parallel static mesh extraction (.gdt & .pmd -> SRM1 .srmesh)
+    // Index terrain material slot tables so gdt_edge_mirror maps SkirtMat_<K> to exact terrain border slots
+    std::unordered_map<std::string, std::vector<std::string>> terrain_mats_by_source;
+    for (const auto& mt : mesh_tasks) {
+        if (mt.recipe == "gdt_terrain" && !mt.materials.empty()) {
+            terrain_mats_by_source[mt.retail_source] = mt.materials;
+        }
+    }
+
     std::atomic<uint32_t> ok_mesh{0}, fail_mesh{0};
     parallel_for_progress(mesh_tasks.size(), 0.68, 0.82, "Converting 2001 level & prop meshes", [&](size_t i) {
         const auto& mt = mesh_tasks[i];
         try {
             shark::SrMeshData m;
             if (mt.recipe == "gdt_edge_mirror") {
-                auto terr = shark::build_gdt_mesh(vfs, mt.retail_source, mt.world_scale, {}, "gdt_terrain", false);
-                m = shark::build_edge_mirror_mesh(terr);
+                std::vector<std::string> tmats;
+                auto it = terrain_mats_by_source.find(mt.retail_source);
+                if (it != terrain_mats_by_source.end()) tmats = it->second;
+                auto terr = shark::build_gdt_mesh(vfs, mt.retail_source, mt.world_scale, tmats, "gdt_terrain", false);
+                m = shark::build_edge_mirror_mesh(terr, mt.materials);
             } else if (mt.recipe == "gdt_skybox_face") {
-                m = shark::build_gdt_mesh(vfs, mt.retail_source, mt.world_scale, mt.materials, mt.recipe, false, mt.sky_face);
+                m = shark::build_skybox_face_mesh(mt.sky_face);
             } else if (mt.recipe.rfind("gdt_", 0) == 0) {
                 m = shark::build_gdt_mesh(vfs, mt.retail_source, mt.world_scale, mt.materials, mt.recipe, mt.complex_collision);
             } else {
@@ -740,7 +1135,17 @@ int wmain(int argc, wchar_t** argv) {
                 if (mt.cache_relpath.rfind("meshes/weapon_", 0) == 0 && pmd_scale < 10.0f) {
                     pmd_scale *= 100.0f;
                 }
-                m = shark::build_pmd_static_mesh(vfs, mt.retail_source, pmd_scale, mt.materials, smooth_cyl, mt.complex_collision);
+                // Critters: align SM_Manta / SM_Ray / SM_Ray2 / SM_Turtle forward along +X (-90 deg Yaw)
+                bool rot_z_neg90 = (mt.cache_relpath == "meshes/manta_manta.srmesh" ||
+                                    mt.cache_relpath == "meshes/ray_ray.srmesh" ||
+                                    mt.cache_relpath == "meshes/ray2_ray2.srmesh" ||
+                                    mt.cache_relpath == "meshes/turtle_turtle.srmesh");
+                // Jellyfish: match cand75 2.04x bell scale + 2-pass smooth organic subdivision
+                bool is_jelly = (mt.cache_relpath == "meshes/jelly_fish01.srmesh" ||
+                                 mt.cache_relpath == "meshes/jelly_fish02.srmesh");
+                if (is_jelly) pmd_scale *= 2.04f;
+                m = shark::build_pmd_static_mesh(vfs, mt.retail_source, pmd_scale, mt.materials,
+                                                 smooth_cyl, mt.complex_collision, rot_z_neg90, is_jelly);
             }
             if (shark::write_srmesh_file(stage_dir / fs::path(mt.cache_relpath), m)) ok_mesh.fetch_add(1);
             else fail_mesh.fetch_add(1);
@@ -814,9 +1219,10 @@ int wmain(int argc, wchar_t** argv) {
     manifest["counts"] = std::move(counts);
     manifest["complete"] = true;
 
+    const std::string manifest_str = manifest.dump(2);
     {
         std::ofstream ofs(stage_dir / L"cache_manifest.json", std::ios::binary);
-        ofs << manifest.dump(2);
+        ofs << manifest_str;
         if (!ofs.good()) {
             std::printf("Error: failed writing cache_manifest.json (disk full or permission denied).\n");
             fs::remove_all(stage_dir, ec);
@@ -824,23 +1230,27 @@ int wmain(int argc, wchar_t** argv) {
         }
     }
 
-    // Atomic directory swap (with retry loop for Windows Defender handle resilience)
+    // Atomic directory swap (with 10s Windows Defender retry + per-file move fallback!)
     fs::path old_dir = args.out_dir.parent_path() / (args.out_dir.filename().wstring() + L".__old");
     fs::remove_all(old_dir, ec);
+    bool moved_old = false;
     if (fs::exists(args.out_dir, ec)) {
-        if (!rename_with_retry(args.out_dir, old_dir, ec)) {
-            std::printf("Error: could not replace existing retail_cache (%s). Close the game and retry.\n",
-                        ec.message().c_str());
-            fs::remove_all(stage_dir, ec);
+        moved_old = rename_with_retry(args.out_dir, old_dir, ec);
+    }
+    bool swapped = false;
+    if (!fs::exists(args.out_dir, ec)) {
+        swapped = rename_with_retry(stage_dir, args.out_dir, ec);
+    }
+    if (!swapped) {
+        // Defender/AV still holds a directory handle — fall back to safe per-file commit with manifest last
+        if (!commit_stage_fallback(stage_dir, args.out_dir, manifest_str, ec)) {
+            std::error_code rb_ec;
+            if (moved_old && !fs::exists(args.out_dir, rb_ec) && fs::exists(old_dir, rb_ec)) {
+                rename_with_retry(old_dir, args.out_dir, rb_ec, 20);
+            }
+            std::printf("Error: could not finalize retail_cache directory (%s).\n", ec.message().c_str());
             return 1;
         }
-    }
-    if (!rename_with_retry(stage_dir, args.out_dir, ec)) {
-        // Roll back old_dir if swap failed
-        std::error_code rb_ec;
-        if (fs::exists(old_dir, rb_ec)) rename_with_retry(old_dir, args.out_dir, rb_ec);
-        std::printf("Error: could not finalize retail_cache directory (%s).\n", ec.message().c_str());
-        return 1;
     }
     fs::remove_all(old_dir, ec);
 

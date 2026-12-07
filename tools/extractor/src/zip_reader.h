@@ -9,7 +9,9 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -412,18 +414,91 @@ inline bool is_safe_relpath(const std::string& p) {
 
 class ZipArchive {
 public:
-    bool open(const std::filesystem::path& path) {
+    bool open(const std::filesystem::path& path, uint64_t base_offset = 0, uint64_t slice_size = 0) {
+        is_memory_ = false;
+        mem_.clear();
         path_ = path;
+        base_offset_ = base_offset;
         std::ifstream ifs(path, std::ios::binary | std::ios::ate);
         if (!ifs) return false;
-        uint64_t file_size = static_cast<uint64_t>(ifs.tellg());
+        uint64_t total_size = static_cast<uint64_t>(ifs.tellg());
+        if (base_offset > total_size) return false;
+        uint64_t avail = total_size - base_offset;
+        slice_size_ = (slice_size > 0 && slice_size <= avail) ? slice_size : avail;
+        return parse_central_directory(&ifs);
+    }
+
+    bool open_memory(std::vector<uint8_t> data, const std::string& label = "<memory.zip>") {
+        is_memory_ = true;
+        path_ = std::filesystem::path(label);
+        mem_ = std::move(data);
+        base_offset_ = 0;
+        slice_size_ = mem_.size();
+        return parse_central_directory(nullptr);
+    }
+
+    const std::vector<ZipEntry>& entries() const { return entries_; }
+
+    std::vector<uint8_t> read_entry(const ZipEntry& ze) const {
+        std::unique_ptr<std::ifstream> ifs;
+        if (!is_memory_) {
+            ifs = std::make_unique<std::ifstream>(path_, std::ios::binary);
+            if (!(*ifs)) throw std::runtime_error("Cannot open archive: " + path_.string());
+        }
+        uint8_t lh[30];
+        if (!read_slice(ifs.get(), ze.local_header_offset, lh, 30) ||
+            lh[0] != 0x50 || lh[1] != 0x4B || lh[2] != 0x03 || lh[3] != 0x04) {
+            throw std::runtime_error("Invalid ZIP local header for " + ze.name);
+        }
+        uint16_t nlen = uint16_t(lh[26]) | (uint16_t(lh[27]) << 8);
+        uint16_t elen = uint16_t(lh[28]) | (uint16_t(lh[29]) << 8);
+        uint64_t data_off = ze.local_header_offset + 30 + nlen + elen;
+
+        std::vector<uint8_t> comp(static_cast<size_t>(ze.comp_size));
+        if (ze.comp_size > 0) {
+            if (!read_slice(ifs.get(), data_off, comp.data(), static_cast<size_t>(ze.comp_size))) {
+                throw std::runtime_error("Truncated ZIP entry: " + ze.name);
+            }
+        }
+
+        std::vector<uint8_t> out;
+        if (ze.method == 0) {
+            out = std::move(comp);
+        } else if (ze.method == 8) {
+            out = inflate_raw(comp.data(), comp.size(), static_cast<size_t>(ze.uncomp_size));
+        } else {
+            throw std::runtime_error("Unsupported ZIP compression method " + std::to_string(ze.method) + " for " + ze.name);
+        }
+
+        if (ze.crc32 != 0 && crc32_bytes(out.data(), out.size()) != ze.crc32) {
+            throw std::runtime_error("CRC-32 mismatch for ZIP entry: " + ze.name);
+        }
+        return out;
+    }
+
+private:
+    bool read_slice(std::ifstream* ifs, uint64_t rel_off, void* dst, size_t len) const {
+        if (rel_off + len > slice_size_) return false;
+        if (len == 0) return true;
+        if (is_memory_) {
+            std::memcpy(dst, mem_.data() + rel_off, len);
+            return true;
+        }
+        if (!ifs) return false;
+        ifs->clear();
+        ifs->seekg(static_cast<std::streamoff>(base_offset_ + rel_off));
+        ifs->read(reinterpret_cast<char*>(dst), static_cast<std::streamsize>(len));
+        return static_cast<size_t>(ifs->gcount()) == len;
+    }
+
+    bool parse_central_directory(std::ifstream* ifs) {
+        uint64_t file_size = slice_size_;
         if (file_size < 22) return false;
 
         // Locate End of Central Directory (EOCD)
         size_t search_len = static_cast<size_t>(std::min<uint64_t>(file_size, 65557));
         std::vector<uint8_t> tail(search_len);
-        ifs.seekg(static_cast<std::streamoff>(file_size - search_len));
-        ifs.read(reinterpret_cast<char*>(tail.data()), static_cast<std::streamsize>(search_len));
+        if (!read_slice(ifs, file_size - search_len, tail.data(), search_len)) return false;
 
         int eocd_pos = -1;
         for (int i = static_cast<int>(search_len) - 22; i >= 0; --i) {
@@ -457,9 +532,8 @@ public:
                     uint64_t z64_off = rd64(loc + 8);
                     if (z64_off + 56 <= file_size) {
                         uint8_t z64[56];
-                        ifs.seekg(static_cast<std::streamoff>(z64_off));
-                        ifs.read(reinterpret_cast<char*>(z64), 56);
-                        if (z64[0] == 0x50 && z64[1] == 0x4B && z64[2] == 0x06 && z64[3] == 0x06) {
+                        if (read_slice(ifs, z64_off, z64, 56) &&
+                            z64[0] == 0x50 && z64[1] == 0x4B && z64[2] == 0x06 && z64[3] == 0x06) {
                             cd_entries = rd64(z64 + 32);
                             cd_size = rd64(z64 + 40);
                             cd_offset = rd64(z64 + 48);
@@ -472,8 +546,7 @@ public:
         if (cd_offset + cd_size > file_size) return false;
 
         std::vector<uint8_t> cd(static_cast<size_t>(cd_size));
-        ifs.seekg(static_cast<std::streamoff>(cd_offset));
-        ifs.read(reinterpret_cast<char*>(cd.data()), static_cast<std::streamsize>(cd_size));
+        if (!read_slice(ifs, cd_offset, cd.data(), static_cast<size_t>(cd_size))) return false;
 
         entries_.clear();
         size_t pos = 0;
@@ -515,7 +588,7 @@ public:
 
             ZipEntry ze;
             ze.name = norm;
-            ze.archive_path = path.string();
+            ze.archive_path = path_.string();
             ze.method = method;
             ze.crc32 = crc;
             ze.comp_size = comp;
@@ -526,78 +599,89 @@ public:
         return !entries_.empty();
     }
 
-    const std::vector<ZipEntry>& entries() const { return entries_; }
-
-    std::vector<uint8_t> read_entry(const ZipEntry& ze) const {
-        std::ifstream ifs(path_, std::ios::binary);
-        if (!ifs) throw std::runtime_error("Cannot open archive: " + path_.string());
-        ifs.seekg(static_cast<std::streamoff>(ze.local_header_offset));
-        uint8_t lh[30];
-        ifs.read(reinterpret_cast<char*>(lh), 30);
-        if (!ifs || lh[0] != 0x50 || lh[1] != 0x4B || lh[2] != 0x03 || lh[3] != 0x04) {
-            throw std::runtime_error("Invalid ZIP local header for " + ze.name);
-        }
-        uint16_t nlen = uint16_t(lh[26]) | (uint16_t(lh[27]) << 8);
-        uint16_t elen = uint16_t(lh[28]) | (uint16_t(lh[29]) << 8);
-        ifs.seekg(static_cast<std::streamoff>(ze.local_header_offset + 30 + nlen + elen));
-
-        std::vector<uint8_t> comp(static_cast<size_t>(ze.comp_size));
-        if (ze.comp_size > 0) {
-            ifs.read(reinterpret_cast<char*>(comp.data()), static_cast<std::streamsize>(ze.comp_size));
-            if (static_cast<uint64_t>(ifs.gcount()) != ze.comp_size) {
-                throw std::runtime_error("Truncated ZIP entry: " + ze.name);
-            }
-        }
-
-        std::vector<uint8_t> out;
-        if (ze.method == 0) {
-            out = std::move(comp);
-        } else if (ze.method == 8) {
-            out = inflate_raw(comp.data(), comp.size(), static_cast<size_t>(ze.uncomp_size));
-        } else {
-            throw std::runtime_error("Unsupported ZIP compression method " + std::to_string(ze.method) + " for " + ze.name);
-        }
-
-        if (ze.crc32 != 0 && crc32_bytes(out.data(), out.size()) != ze.crc32) {
-            throw std::runtime_error("CRC-32 mismatch for ZIP entry: " + ze.name);
-        }
-        return out;
-    }
-
-private:
+    bool is_memory_ = false;
     std::filesystem::path path_;
+    std::vector<uint8_t> mem_;
+    uint64_t base_offset_ = 0;
+    uint64_t slice_size_ = 0;
     std::vector<ZipEntry> entries_;
 };
 
 // ---------------------------------------------------------------------------
-// Unified VirtualFS over .scs archives + unpacked retail directories
+// Unified VirtualFS over .zipfs/.scs/.zip/.iso archives + unpacked retail dirs
 // ---------------------------------------------------------------------------
 class VirtualFS {
 public:
+    enum class SourceKind { Zip, Disk, Callback };
+
     struct Source {
-        bool is_disk = false;
+        SourceKind kind = SourceKind::Zip;
         std::filesystem::path disk_path;
         size_t archive_idx = 0;
         ZipEntry zip_entry;
+        std::function<std::vector<uint8_t>()> reader_fn;
         std::string canonical_name;
     };
 
-    bool mount_zip(const std::filesystem::path& zip_path) {
-        auto za = std::make_unique<ZipArchive>();
-        if (!za->open(zip_path)) return false;
+    bool mount_zip_archive(std::unique_ptr<ZipArchive> za, const std::filesystem::path& label,
+                           const std::string& strip_prefix = "") {
+        if (!za || za->entries().empty()) return false;
+        std::string pfx = to_lower_ascii(normalize_vpath(strip_prefix));
+        if (!pfx.empty() && pfx.back() != '/') pfx.push_back('/');
         size_t aidx = archives_.size();
+        size_t mounted = 0;
         for (const auto& ze : za->entries()) {
-            std::string key = to_lower_ascii(ze.name);
+            std::string rel = ze.name;
+            if (!pfx.empty()) {
+                std::string lo = to_lower_ascii(rel);
+                if (lo.rfind(pfx, 0) != 0) continue;
+                rel = rel.substr(pfx.size());
+                if (rel.empty()) continue;
+            }
+            std::string key = to_lower_ascii(rel);
             Source s;
-            s.is_disk = false;
+            s.kind = SourceKind::Zip;
             s.archive_idx = aidx;
             s.zip_entry = ze;
-            s.canonical_name = ze.name;
+            s.canonical_name = rel;
             files_[key] = std::move(s);
+            ++mounted;
         }
+        if (mounted == 0) return false;
         archives_.push_back(std::move(za));
-        mounted_archives_.push_back(zip_path);
+        mounted_archives_.push_back(label);
         return true;
+    }
+
+    bool mount_zip(const std::filesystem::path& zip_path, const std::string& strip_prefix = "") {
+        auto za = std::make_unique<ZipArchive>();
+        if (!za->open(zip_path)) return false;
+        return mount_zip_archive(std::move(za), zip_path, strip_prefix);
+    }
+
+    bool mount_zip_slice(const std::filesystem::path& host_path, uint64_t offset, uint64_t size,
+                         const std::filesystem::path& label, const std::string& strip_prefix = "") {
+        auto za = std::make_unique<ZipArchive>();
+        if (!za->open(host_path, offset, size)) return false;
+        return mount_zip_archive(std::move(za), label, strip_prefix);
+    }
+
+    bool mount_zip_memory(std::vector<uint8_t> data, const std::string& label,
+                          const std::string& strip_prefix = "") {
+        auto za = std::make_unique<ZipArchive>();
+        if (!za->open_memory(std::move(data), label)) return false;
+        return mount_zip_archive(std::move(za), std::filesystem::path(label), strip_prefix);
+    }
+
+    void mount_custom_file(const std::string& rel_name, std::function<std::vector<uint8_t>()> reader) {
+        std::string norm = normalize_vpath(rel_name);
+        if (!is_safe_relpath(norm)) return;
+        std::string key = to_lower_ascii(norm);
+        Source s;
+        s.kind = SourceKind::Callback;
+        s.reader_fn = std::move(reader);
+        s.canonical_name = norm;
+        files_[key] = std::move(s);
     }
 
     size_t mount_dir(const std::filesystem::path& root_dir) {
@@ -615,7 +699,7 @@ public:
             std::string key = to_lower_ascii(norm);
             if (files_.find(key) == files_.end()) {
                 Source s;
-                s.is_disk = true;
+                s.kind = SourceKind::Disk;
                 s.disk_path = it->path();
                 s.canonical_name = norm;
                 files_[key] = std::move(s);
@@ -633,7 +717,7 @@ public:
         auto it = files_.find(to_lower_ascii(normalize_vpath(rel)));
         if (it == files_.end()) throw std::runtime_error("VirtualFS file not found: " + rel);
         const Source& s = it->second;
-        if (s.is_disk) {
+        if (s.kind == SourceKind::Disk) {
             std::ifstream ifs(s.disk_path, std::ios::binary | std::ios::ate);
             if (!ifs) throw std::runtime_error("Cannot open disk file: " + s.disk_path.string());
             auto sz = ifs.tellg();
@@ -641,6 +725,9 @@ public:
             std::vector<uint8_t> buf(static_cast<size_t>(sz));
             if (sz > 0) ifs.read(reinterpret_cast<char*>(buf.data()), sz);
             return buf;
+        }
+        if (s.kind == SourceKind::Callback) {
+            return s.reader_fn();
         }
         return archives_[s.archive_idx]->read_entry(s.zip_entry);
     }

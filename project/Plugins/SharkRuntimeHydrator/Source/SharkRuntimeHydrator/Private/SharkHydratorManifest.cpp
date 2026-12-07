@@ -334,6 +334,11 @@ bool FSharkHydratorManifest::LoadFromFile(const FString& ManifestPath)
 			}
 			Obj->TryGetBoolField(TEXT("flip_green"), Entry.bFlipGreen);
 			Obj->TryGetBoolField(TEXT("never_stream"), Entry.bNeverStream);
+			double AlphaCovThresh = 0.0;
+			if (Obj->TryGetNumberField(TEXT("alpha_coverage_threshold"), AlphaCovThresh) && AlphaCovThresh > 0.0)
+			{
+				Entry.AlphaCoverageThreshold = static_cast<float>(FMath::Clamp(AlphaCovThresh, 0.0, 0.99));
+			}
 
 			FString StrVal;
 			if (Obj->TryGetStringField(TEXT("compression"), StrVal))

@@ -40,6 +40,56 @@ namespace
 		static const FSrgbLookupTables Instance;
 		return Instance;
 	}
+
+	// Computes fraction of pixels whose alpha >= Threshold (in [0..1]).
+	float ComputeAlphaCoverage(const FColor* Pixels, int32 NumPixels, float Threshold, float Scale = 1.0f)
+	{
+		if (!Pixels || NumPixels <= 0)
+		{
+			return 1.0f;
+		}
+		const float Cutoff = FMath::Clamp(Threshold, 0.01f, 0.99f);
+		int32 Covered = 0;
+		for (int32 i = 0; i < NumPixels; ++i)
+		{
+			const float ScaledA = FMath::Min(1.0f, (static_cast<float>(Pixels[i].A) * (1.0f / 255.0f)) * Scale);
+			if (ScaledA >= Cutoff)
+			{
+				++Covered;
+			}
+		}
+		return static_cast<float>(Covered) / static_cast<float>(NumPixels);
+	}
+
+	// Scales mip alpha via binary search to match mip-0 alpha coverage (matches UE5 bDoScaleMipsForAlphaCoverage).
+	void ScaleMipAlphaForCoverage(FColor* Pixels, int32 NumPixels, float TargetCoverage, float Threshold)
+	{
+		if (!Pixels || NumPixels <= 0 || TargetCoverage <= 0.0f || TargetCoverage >= 0.995f)
+		{
+			return;
+		}
+		float Lo = 0.5f;
+		float Hi = 4.0f;
+		for (int32 Iter = 0; Iter < 10; ++Iter)
+		{
+			const float Mid = 0.5f * (Lo + Hi);
+			const float Cov = ComputeAlphaCoverage(Pixels, NumPixels, Threshold, Mid);
+			if (Cov < TargetCoverage)
+			{
+				Lo = Mid;
+			}
+			else
+			{
+				Hi = Mid;
+			}
+		}
+		const float BestScale = 0.5f * (Lo + Hi);
+		for (int32 i = 0; i < NumPixels; ++i)
+		{
+			const int32 Scaled = FMath::RoundToInt(static_cast<float>(Pixels[i].A) * BestScale);
+			Pixels[i].A = static_cast<uint8>(FMath::Clamp(Scaled, 0, 255));
+		}
+	}
 }
 
 void FSharkTextureHydrator::BuildMipLevelSRGB(const FColor* Src, int32 SrcW, int32 SrcH, FColor* Dst, int32 DstW, int32 DstH)
@@ -245,15 +295,31 @@ bool FSharkTextureHydrator::HydrateTexture(UTexture2D* Texture, const FSharkText
 		return false;
 	}
 
-	// Optional green channel flip for normal maps when authored with FlipGreenChannel=true.
+	// Contract ownership (single-owner flip_green): shark_extract.exe applies Entry.bFlipGreen when
+	// synthesizing cached normal map PNGs, so cached normal maps are already DX/UE tangent-space ready.
 	FColor* Mip0Pixels = reinterpret_cast<FColor*>(Decoded.RawData.GetData());
-	if (bIsNormalMap && Entry.bFlipGreen)
+
+	// Resolve alpha-coverage preservation threshold for thin cutout meshes (e.g. CaliforniaBeach T_net1/T_net3).
+	float AlphaCoverageThreshold = Entry.AlphaCoverageThreshold;
+	if (AlphaCoverageThreshold <= 0.0f && !bIsNormalMap)
 	{
-		for (int64 i = 0; i < NumPixels; ++i)
+#if WITH_EDITORONLY_DATA
+		if (Texture->bDoScaleMipsForAlphaCoverage && Texture->AlphaCoverageThresholds.W > 0.0f)
 		{
-			Mip0Pixels[i].G = static_cast<uint8>(255u - Mip0Pixels[i].G);
+			AlphaCoverageThreshold = static_cast<float>(Texture->AlphaCoverageThresholds.W);
+		}
+#endif
+		// Gold Master fix44_apply.py sets TMGS_Sharpen4 + AlphaCoverage=0.5 on shark-net cutouts (T_net1/T_net3).
+		if (AlphaCoverageThreshold <= 0.0f && EffectiveMipGen == TMGS_Sharpen4)
+		{
+			AlphaCoverageThreshold = 0.5f;
 		}
 	}
+
+	const bool bPreserveAlphaCoverage = (!bIsNormalMap && AlphaCoverageThreshold > 0.0f);
+	const float TargetAlphaCoverage = bPreserveAlphaCoverage
+		? ComputeAlphaCoverage(Mip0Pixels, static_cast<int32>(NumPixels), AlphaCoverageThreshold)
+		: 1.0f;
 
 	// Determine whether full mip chain is needed.
 	// Always build full mips for 3D world/character/weapon/normal/skybox textures to prevent seabed flickering.
@@ -299,6 +365,10 @@ bool FSharkTextureHydrator::HydrateTexture(UTexture2D* Texture, const FSharkText
 			else if (bSRGB)
 			{
 				BuildMipLevelSRGB(MipPyramid[PrevIdx].Pixels.GetData(), CurW, CurH, NextMip.Pixels.GetData(), NextW, NextH);
+				if (bPreserveAlphaCoverage)
+				{
+					ScaleMipAlphaForCoverage(NextMip.Pixels.GetData(), NextW * NextH, TargetAlphaCoverage, AlphaCoverageThreshold);
+				}
 			}
 			else
 			{

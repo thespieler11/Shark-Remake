@@ -31,6 +31,7 @@ struct FSharkTextureManifestEntry
 	bool bHasMipGen = false;
 	TextureMipGenSettings MipGenSettings = TMGS_FromTextureGroup;
 	bool bNeverStream = true;
+	float AlphaCoverageThreshold = 0.0f;
 };
 
 struct FSharkStaticMeshManifestEntry

@@ -59,6 +59,8 @@ private:
 	TSet<FObjectKey> HydratedObjects;
 	// Tracks UWorld instances that already had actor-spawn delegate bound.
 	TSet<FObjectKey> BoundWorlds;
+	// Deferred queue for any asset loaded re-entrantly while HydrateObjectIfNeeded is active.
+	TArray<TWeakObjectPtr<UObject>> PendingReentrantObjects;
 
 	FSharkHydratorStats Stats;
 

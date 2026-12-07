@@ -102,6 +102,7 @@ void FSharkRuntimeHydratorModule::ShutdownModule()
 	Manifest.Reset();
 	HydratedObjects.Reset();
 	BoundWorlds.Reset();
+	PendingReentrantObjects.Reset();
 	bRuntimeInitialized = false;
 	bCacheReady = false;
 }
@@ -179,7 +180,7 @@ void FSharkRuntimeHydratorModule::TryInitializeRuntime()
 
 bool FSharkRuntimeHydratorModule::HydrateObjectIfNeeded(UObject* Object)
 {
-	if (!bCacheReady || !IsValid(Object) || !Manifest.IsValid() || bIsHydrating)
+	if (!bCacheReady || !IsValid(Object) || !Manifest.IsValid())
 	{
 		return false;
 	}
@@ -195,6 +196,13 @@ bool FSharkRuntimeHydratorModule::HydrateObjectIfNeeded(UObject* Object)
 		return false;
 	}
 
+	// If an inner hydration triggers a synchronous load of another manifest asset, queue it instead of skipping.
+	if (bIsHydrating)
+	{
+		PendingReentrantObjects.AddUnique(Object);
+		return false;
+	}
+
 	UPackage* Pkg = Object->GetOutermost();
 	if (!Pkg)
 	{
@@ -207,72 +215,98 @@ bool FSharkRuntimeHydratorModule::HydrateObjectIfNeeded(UObject* Object)
 		return false;
 	}
 
-	TGuardValue<bool> ReentrancyGuard(bIsHydrating, true);
+	bool bHydrated = false;
+	{
+		TGuardValue<bool> ReentrancyGuard(bIsHydrating, true);
 
-	if (UTexture2D* Tex = Cast<UTexture2D>(Object))
-	{
-		if (const FSharkTextureManifestEntry* Entry = Manifest->FindTexture(PackagePath))
+		if (UTexture2D* Tex = Cast<UTexture2D>(Object))
 		{
-			if (FSharkTextureHydrator::HydrateTexture(Tex, *Entry, RetailCacheDir))
+			if (const FSharkTextureManifestEntry* Entry = Manifest->FindTexture(PackagePath))
 			{
-				HydratedObjects.Add(ObjKey);
-				++Stats.TexturesHydrated;
-				return true;
-			}
-			++Stats.TexturesFailed;
-		}
-	}
-	else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Object))
-	{
-		if (const FSharkStaticMeshManifestEntry* Entry = Manifest->FindStaticMesh(PackagePath))
-		{
-			if (FSharkStaticMeshHydrator::HydrateStaticMesh(StaticMesh, *Entry, RetailCacheDir))
-			{
-				HydratedObjects.Add(ObjKey);
-				++Stats.StaticMeshesHydrated;
-				return true;
-			}
-			++Stats.StaticMeshesFailed;
-		}
-	}
-	else if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Object))
-	{
-		if (const FSharkSkeletalMeshManifestEntry* Entry = Manifest->FindSkeletalMesh(PackagePath))
-		{
-			if (FSharkSkeletalMeshHydrator::HydrateSkeletalMesh(SkelMesh, *Entry, RetailCacheDir))
-			{
-				HydratedObjects.Add(ObjKey);
-				++Stats.SkeletalMeshesHydrated;
-				return true;
-			}
-			++Stats.SkeletalMeshesFailed;
-		}
-	}
-	else if (USoundWave* SoundWave = Cast<USoundWave>(Object))
-	{
-		if (const FSharkSoundWaveManifestEntry* Entry = Manifest->FindSoundWave(PackagePath))
-		{
-			if (AudioOverride.IsValid() && AudioOverride->SyncSoundWaveMetadata(SoundWave, *Entry))
-			{
-				HydratedObjects.Add(ObjKey);
-				++Stats.SoundWavesSynced;
-				return true;
+				if (FSharkTextureHydrator::HydrateTexture(Tex, *Entry, RetailCacheDir))
+				{
+					HydratedObjects.Add(ObjKey);
+					++Stats.TexturesHydrated;
+					bHydrated = true;
+				}
+				else
+				{
+					++Stats.TexturesFailed;
+				}
 			}
 		}
-	}
-	else if (UDataTable* DataTable = Cast<UDataTable>(Object))
-	{
-		if (TextHydrator.IsValid() && TextHydrator->HasLoadedTables() && PackagePath.ToString().StartsWith(TEXT("/Game/Shark")))
+		else if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Object))
 		{
-			if (TextHydrator->HydrateDataTable(DataTable))
+			if (const FSharkStaticMeshManifestEntry* Entry = Manifest->FindStaticMesh(PackagePath))
 			{
-				HydratedObjects.Add(ObjKey);
-				return true;
+				if (FSharkStaticMeshHydrator::HydrateStaticMesh(StaticMesh, *Entry, RetailCacheDir))
+				{
+					HydratedObjects.Add(ObjKey);
+					++Stats.StaticMeshesHydrated;
+					bHydrated = true;
+				}
+				else
+				{
+					++Stats.StaticMeshesFailed;
+				}
+			}
+		}
+		else if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(Object))
+		{
+			if (const FSharkSkeletalMeshManifestEntry* Entry = Manifest->FindSkeletalMesh(PackagePath))
+			{
+				if (FSharkSkeletalMeshHydrator::HydrateSkeletalMesh(SkelMesh, *Entry, RetailCacheDir))
+				{
+					HydratedObjects.Add(ObjKey);
+					++Stats.SkeletalMeshesHydrated;
+					bHydrated = true;
+				}
+				else
+				{
+					++Stats.SkeletalMeshesFailed;
+				}
+			}
+		}
+		else if (USoundWave* SoundWave = Cast<USoundWave>(Object))
+		{
+			if (const FSharkSoundWaveManifestEntry* Entry = Manifest->FindSoundWave(PackagePath))
+			{
+				if (AudioOverride.IsValid() && AudioOverride->SyncSoundWaveMetadata(SoundWave, *Entry))
+				{
+					HydratedObjects.Add(ObjKey);
+					++Stats.SoundWavesSynced;
+					bHydrated = true;
+				}
+			}
+		}
+		else if (UDataTable* DataTable = Cast<UDataTable>(Object))
+		{
+			if (TextHydrator.IsValid() && TextHydrator->HasLoadedTables() && PackagePath.ToString().StartsWith(TEXT("/Game/Shark")))
+			{
+				if (TextHydrator->HydrateDataTable(DataTable))
+				{
+					HydratedObjects.Add(ObjKey);
+					bHydrated = true;
+				}
 			}
 		}
 	}
 
-	return false;
+	// Drain any objects queued during re-entrant loads now that bIsHydrating is false.
+	while (PendingReentrantObjects.Num() > 0 && !bIsHydrating)
+	{
+		TArray<TWeakObjectPtr<UObject>> Batch = MoveTemp(PendingReentrantObjects);
+		PendingReentrantObjects.Reset();
+		for (const TWeakObjectPtr<UObject>& WeakObj : Batch)
+		{
+			if (UObject* PendingObj = WeakObj.Get())
+			{
+				HydrateObjectIfNeeded(PendingObj);
+			}
+		}
+	}
+
+	return bHydrated;
 }
 
 void FSharkRuntimeHydratorModule::HandleHotfixableAssetLoaded(UObject* LoadedObject)

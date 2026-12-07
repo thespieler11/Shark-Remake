@@ -1,21 +1,36 @@
 ========================================================================
-SHARK! HUNTING THE GREAT WHITE - REMASTERED (Windows 64-bit Portable)
+SHARK! HUNTING THE GREAT WHITE - REMASTERED (Clean-Room Windows x64)
 ========================================================================
 
-HOW TO PLAY
------------
-1. Extract this entire ZIP folder anywhere on your PC (e.g. C:\Games\SharkRemake).
-2. Double-click SharkRemake.exe to launch.
-3. No installer required! Your save games and settings are stored safely in:
-   %LOCALAPPDATA%\SharkRemake\Saved\SaveGames
+EFFORTLESS SETUP — PASTE Shark!.iso -> PLAY! (Zero UE5 / Zero Python)
+---------------------------------------------------------------------
+This portable release contains ZERO copyrighted 2001 retail assets.
+Simply provide your legally owned 2001 copy of Shark! Hunting the Great
+White (Shark!.iso CD image, shark_base.zipfs, .zip, or install folder):
+
+OPTION A — STANDALONE PORTABLE (1-Step Paste & Play):
+  1. Extract this ZIP anywhere on your PC (e.g. C:\Games\SharkRemake).
+  2. Paste your Shark!.iso (or shark_base.zipfs) right into this folder
+     next to Setup_and_Play.bat — OR drag-and-drop your .iso / folder
+     directly onto Setup_and_Play.bat!
+  3. Double-click Setup_and_Play.bat!
+     (If you haven't pasted a file yet, it opens a Windows file picker.)
+     First-time setup extracts your 2001 assets in ~10 seconds into
+     .\data\retail_cache\ and immediately launches the game.
+     Every launch after that starts instantly!
+
+OPTION B — RECOMPLAUNCHER (One-Click Easy Setup):
+  1. Add Shark-Remake-v1.0.1-Windows-x64.zip in RecompLauncher.
+  2. Point Easy Setup at your Shark!.iso, shark_base.zipfs, .zip, or
+     2001 install folder.
+  3. Click Play! Saves, logs, and F12 screenshots stay inside {data}\Saved\.
 
 SYSTEM REQUIREMENTS
 -------------------
 - Windows 10 or Windows 11 (64-bit)
 - DirectX 12 capable GPU (SM6)
-- ~7.5 GB free disk space
-- If the game prompts for Visual C++ runtime on a fresh PC, run:
-  Engine\Extras\Redist\en-us\vc_redist.x64.exe
+- ~1.3 GB free disk space (runtime + local retail_cache)
+- ZERO Unreal Engine and ZERO Python required!
 
 CONTROLS (KEYBOARD & MOUSE)
 ---------------------------
@@ -24,14 +39,13 @@ CONTROLS (KEYBOARD & MOUSE)
   Space                Swim Up (Ascend)
   C or Left Ctrl       Swim Down (Descend)
   Left Shift           Sprint Fins (uses extra oxygen)
-  Left Mouse Button    Fire Speargun (auto-reloads) / Counter-Escape Grab
-  Right Mouse Button   Aim Zoom / Knife Counter-Escape Grab
-  B                    Use Equipped Tool (Bait / Flare / Air Bladder)
+  Left Mouse Button    Fire Speargun / Counter-Escape Shark Grab
+  Right Mouse Button   Knife Slash / Counter-Escape Shark Grab
+  R                    Reload Weapon
   F                    Toggle Dive Flashlight (rebindable in Settings)
-  F1                   Show Mission Objectives (Career Mode)
-  F12                  Save Instant Screenshot (PNG)
+  F12                  Save Instant Screenshot (PNG, works anytime!)
   F11 or Alt+Enter     Toggle Fullscreen / Borderless Window
-  Esc / P              Pause Menu
+  Esc                  Pause Menu
 
 CONTROLS (XBOX CONTROLLER)
 --------------------------
@@ -40,37 +54,30 @@ CONTROLS (XBOX CONTROLLER)
   A / B                Swim Up / Swim Down (Menu: Confirm / Back)
   Left Stick Click     Sprint Fins
   RT (Right Trigger)   Fire Speargun / Counter-Escape Shark Grab
-  LT (Left Trigger)    Aim Zoom
-  Y                    Switch Diving Knife / Counter-Escape Shark Grab
-  X                    Use Equipped Tool (Bait / Flare / Air Bladder)
+  Y                    Knife Slash / Counter-Escape Shark Grab
+  X                    Reload Weapon
   Right Stick Click    Toggle Dive Flashlight
-  View                 Show Mission Objectives (Career Mode)
-  D-Pad                Navigate Menus, Pause Sliders & Equipment Grid
+  D-Pad                Navigate Menus & Equipment Grid
   Start / Menu         Pause
 
 GAMEPLAY TIPS
 -------------
-- SCREENSHOTS (F12): Press F12 anytime (in menus or underwater) to snap a
-  clean full-resolution PNG screenshot. Screenshots are saved directly to:
-  %LOCALAPPDATA%\SharkRemake\Saved\Screenshots\Windows\
+- SCREENSHOTS (F12): Press F12 anytime (menus or underwater) to snap a
+  clean full-resolution PNG saved to data\Saved\Screenshots\Windows\
+  (or {data}\Saved\Screenshots\Windows\ in RecompLauncher).
 - RESUPPLY BOAT: Swim up to your surface boat to refill Air, Ammo, and Tools.
   (The boat does NOT heal health — watch your HP!)
 - AMBUSH GRABS: Large sharks (Great White, Megalodon, Tiger, Hammerhead) can
-  ambush-grab you if they catch you from behind/blindside. Immediately strike
-  back with Fire (LMB / RT) or Knife (RMB / Y) to break free early and cut
-  grab damage!
+  ambush-grab you from behind. Immediately strike back with Fire (LMB / RT)
+  or Knife (RMB / Y) to break free early and cut grab damage!
 - CUSTOMIZE SHARKS: In Random Mission select, click CUSTOMIZE SHARKS to pick
   global Min/Max shark counts, toggle any of the 9 species ON/OFF, or pin
   exact per-species counts.
 - DIFFICULTY: Choose EASY, MEDIUM, or HARD in both Career and Random Mission
   select to scale shark lethality and bite damage.
-- GRAPHICS & VIEW: Switch between Original and Enhanced visuals, FOV, quality
-  tiers, and mouse sensitivity / invert Y anytime in Settings.
-- DEVELOPER SETTINGS (Optional): Enable "DEVELOPER SETTINGS [F8]" under
-  Settings -> Performance (disabled by default) to unlock the in-game F8 visual
-  studio. You can tweak lighting, water, and underwater settings per map and
-  save your own custom presets (F9 / Y); pressing Reset (Backspace / X twice)
-  restores the author's custom default preset for that map.
+- DEV STUDIO (Optional): Enable "Developer Settings [F8]" in
+  Settings -> Performance to tune real-time water & lighting underwater
+  (F9 saves your custom preset for the current map).
 
 ========================================================================
 Enjoy the dive!

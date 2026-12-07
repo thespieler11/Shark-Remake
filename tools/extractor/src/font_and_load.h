@@ -94,7 +94,15 @@ inline ImageRGBA build_extended_font_atlas(const ImageRGBA& base_atlas,
     ImageRGBA dst;
     dst.width = out_w;
     dst.height = out_h;
-    dst.pixels.assign(size_t(out_w) * out_h * 4, 0);
+    dst.pixels.resize(size_t(out_w) * out_h * 4);
+    // Initialize with white RGB + transparent alpha (255,255,255,0) matching cand75 font atlases
+    // (eliminates dark bilinear edge fringes and matches cand75 RGB mean = [255,255,255])
+    for (size_t i = 0; i < size_t(out_w) * out_h; ++i) {
+        dst.pixels[i * 4 + 0] = 255;
+        dst.pixels[i * 4 + 1] = 255;
+        dst.pixels[i * 4 + 2] = 255;
+        dst.pixels[i * 4 + 3] = 0;
+    }
 
     // Copy original 2001 font pixels into top region (0, 0)
     blit_rgba(dst, base_atlas, 0, 0, int(base_atlas.width), int(base_atlas.height),
@@ -121,16 +129,21 @@ inline ImageRGBA build_extended_font_atlas(const ImageRGBA& base_atlas,
             int gw = g.x1 - g.x0;
             int gh = g.y1 - g.y0;
             std::wstring ws(1, g.ch);
-            // Render crisp Arial Bold at 46px (matches 2001 arial_bold.png cap height)
+            // Render crisp Arial Bold at 48px (matches 2001 arial_bold.png cap height)
             auto gl = gdi_render_text(ws, L"Arial", 48, FW_BOLD, gw + 8, gh, 255, 255, 255);
             blit_rgba(dst, gl, 4, 0, gw, gh, g.x0, g.y0, gw, gh);
         }
     } else if (lo.find("stencil") != std::string::npos) {
         // Exact '-' glyph box [186, 206, 202, 254] from cand75 fonts.json
-        bool is_shadow = (lo.find("shadow") != std::string::npos);
-        uint8_t col = is_shadow ? 0 : 255;
-        auto gl = gdi_render_text(L"-", L"Arial", 46, FW_HEAVY, 24, 48, col, col, col);
+        auto gl = gdi_render_text(L"-", L"Arial", 46, FW_HEAVY, 24, 48, 255, 255, 255);
         blit_rgba(dst, gl, 4, 0, 16, 48, 186, 206, 16, 48);
+    }
+
+    // Ensure pure white RGB on all pixels (alpha carries exact glyph coverage, matching cand75)
+    for (size_t i = 0; i < size_t(out_w) * out_h; ++i) {
+        dst.pixels[i * 4 + 0] = 255;
+        dst.pixels[i * 4 + 1] = 255;
+        dst.pixels[i * 4 + 2] = 255;
     }
 
     return dst;

@@ -453,9 +453,65 @@ inline SrMeshData build_gdt_mesh(const VirtualFS& vfs,
 }
 
 // ---------------------------------------------------------------------------
-// Recipe: R32 Watertight Zero-Seam EdgeMirror Skirt from Terrain GDT
+// Recipe: Canonical 300,000 x 300,000 x 153,000 cm Skybox Dome Panel
+// Exact cand75 ground truth coordinates for all 8 skyboxes (sky1..sky9):
+//   side1: X=+150000, Y in [-150000,+150000], Z in [-3000,+150000] (inward -X)
+//   side2: Y=+150000, X in [-150000,+150000], Z in [-3000,+150000] (inward -Y)
+//   side3: X=-150000, Y in [-150000,+150000], Z in [-3000,+150000] (inward +X)
+//   side4: Y=-150000, X in [-150000,+150000], Z in [-3000,+150000] (inward +Y)
+//   top:   Z=+150000, X in [-150000,+150000], Y in [-150000,+150000] (inward -Z)
 // ---------------------------------------------------------------------------
-inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain) {
+inline SrMeshData build_skybox_face_mesh(const std::string& sky_face) {
+    SrMeshData out;
+    out.flags = 0; // no UV1/colors/collision needed on skybox panel
+    constexpr float R = 150000.0f;
+    constexpr float Z0 = -3000.0f;
+    constexpr float Z1 = 150000.0f;
+    std::string f = to_lower_ascii(sky_face);
+
+    Vec3f p0, p1, p2, p3, n;
+    Vec2f u0{0.0f, 1.0f}, u1{1.0f, 1.0f}, u2{1.0f, 0.0f}, u3{0.0f, 0.0f};
+    bool flip_wind = false;
+
+    if (f == "side1") {
+        p0 = { R, -R, Z0}; p1 = { R,  R, Z0}; p2 = { R,  R, Z1}; p3 = { R, -R, Z1};
+        n = {-1.0f, 0.0f, 0.0f};
+    } else if (f == "side2") {
+        p0 = { R,  R, Z0}; p1 = {-R,  R, Z0}; p2 = {-R,  R, Z1}; p3 = { R,  R, Z1};
+        n = {0.0f, -1.0f, 0.0f};
+    } else if (f == "side3") {
+        p0 = {-R,  R, Z0}; p1 = {-R, -R, Z0}; p2 = {-R, -R, Z1}; p3 = {-R,  R, Z1};
+        n = {1.0f, 0.0f, 0.0f};
+    } else if (f == "side4") {
+        p0 = {-R, -R, Z0}; p1 = { R, -R, Z0}; p2 = { R, -R, Z1}; p3 = {-R, -R, Z1};
+        n = {0.0f, 1.0f, 0.0f};
+    } else {
+        // top
+        p0 = {-R, -R, Z1}; p1 = {-R,  R, Z1}; p2 = { R,  R, Z1}; p3 = { R, -R, Z1};
+        n = {0.0f, 0.0f, -1.0f};
+        flip_wind = true;
+    }
+
+    out.positions = {p0, p1, p2, p3};
+    out.normals = {n, n, n, n};
+    out.uv0 = {u0, u1, u2, u3};
+    if (!flip_wind) {
+        // Cross(v2-v0, v1-v0) == +InwardNormal
+        out.indices = {0, 1, 2, 0, 2, 3};
+    } else {
+        out.indices = {0, 2, 1, 0, 3, 2};
+    }
+    out.tangents = compute_tangents(out.positions, out.normals, out.uv0, out.indices);
+    out.sections.push_back({0, 0, 2, 0, 3});
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Recipe: R32/R33 Watertight Zero-Seam Multi-Material EdgeMirror Skirt
+// Assigns each skirt quad to the nearest terrain border SkirtMat_<K> slot!
+// ---------------------------------------------------------------------------
+inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain,
+                                         const std::vector<std::string>& skirt_materials = {}) {
     SrMeshData out;
     if (terrain.positions.empty() || terrain.indices.empty()) return out;
 
@@ -468,6 +524,48 @@ inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain) {
     for (const auto& p : terrain.positions) {
         min_x = std::min(min_x, p.x); max_x = std::max(max_x, p.x);
         min_y = std::min(min_y, p.y); max_y = std::max(max_y, p.y);
+    }
+
+    // Parse "SkirtMat_<K>" -> map terrain material_index K to EdgeMirror slot index [0..N-1]
+    std::unordered_map<uint32_t, uint32_t> terr_slot_to_skirt;
+    for (uint32_t si = 0; si < skirt_materials.size(); ++si) {
+        const std::string& sm = skirt_materials[si];
+        size_t us = sm.rfind('_');
+        if (us != std::string::npos && us + 1 < sm.size()) {
+            try {
+                uint32_t k = static_cast<uint32_t>(std::stoul(sm.substr(us + 1)));
+                terr_slot_to_skirt[k] = si;
+            } catch (...) {}
+        }
+    }
+
+    // Tag each terrain vertex with its section material_index, then build border spatial samples
+    struct BorderSample { float x, y, z; uint32_t skirt_slot; };
+    std::vector<BorderSample> border_samples;
+    if (!terr_slot_to_skirt.empty() && !terrain.sections.empty()) {
+        std::vector<int32_t> v_skirt(terrain.positions.size(), -1);
+        for (const auto& sec : terrain.sections) {
+            auto it = terr_slot_to_skirt.find(sec.material_index);
+            if (it == terr_slot_to_skirt.end()) continue;
+            uint32_t end_idx = std::min<uint32_t>(sec.first_index + sec.num_triangles * 3,
+                                                  static_cast<uint32_t>(terrain.indices.size()));
+            for (uint32_t ii = sec.first_index; ii < end_idx; ++ii) {
+                uint32_t vi = terrain.indices[ii];
+                if (vi < v_skirt.size() && v_skirt[vi] < 0) v_skirt[vi] = static_cast<int32_t>(it->second);
+            }
+        }
+        // Prioritize outer-perimeter terrain vertices (within 650 cm of terrain bbox edge) for zero-seam matching
+        std::vector<BorderSample> edge_only, all_mapped;
+        size_t stride = std::max<size_t>(1, terrain.positions.size() / 12000);
+        for (size_t i = 0; i < terrain.positions.size(); i += stride) {
+            if (v_skirt[i] < 0) continue;
+            const auto& p = terrain.positions[i];
+            BorderSample bs{p.x, p.y, p.z, static_cast<uint32_t>(v_skirt[i])};
+            all_mapped.push_back(bs);
+            float d_edge = std::min({p.x - min_x, max_x - p.x, p.y - min_y, max_y - p.y});
+            if (d_edge <= 650.0f) edge_only.push_back(bs);
+        }
+        border_samples = (edge_only.size() >= 32) ? std::move(edge_only) : std::move(all_mapped);
     }
 
     auto sample_edge_z = [&](float x, float y) -> float {
@@ -483,6 +581,20 @@ inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain) {
             if (d2 < best_d2) { best_d2 = d2; best_z = p.z; }
         }
         return best_z;
+    };
+
+    auto sample_edge_slot = [&](float x, float y) -> uint32_t {
+        if (border_samples.empty()) return 0;
+        float cx = std::clamp(x, min_x, max_x);
+        float cy = std::clamp(y, min_y, max_y);
+        float best_d2 = 1e30f;
+        uint32_t best_slot = 0;
+        for (const auto& bs : border_samples) {
+            float dx = bs.x - cx, dy = bs.y - cy;
+            float d2 = dx * dx + dy * dy;
+            if (d2 < best_d2) { best_d2 = d2; best_slot = bs.skirt_slot; }
+        }
+        return best_slot;
     };
 
     auto smoothstep = [](float e0, float e1, float x) -> float {
@@ -528,6 +640,8 @@ inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain) {
         }
     }
 
+    // Group skirt triangles by nearest terrain border SkirtMat_<K> slot
+    std::map<uint32_t, std::vector<uint32_t>> slot_indices;
     for (int iy = 0; iy < ny; ++iy) {
         for (int ix = 0; ix < nx; ++ix) {
             int32_t v00 = grid_vid[iy * (nx + 1) + ix];
@@ -535,20 +649,101 @@ inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain) {
             int32_t v01 = grid_vid[(iy + 1) * (nx + 1) + ix];
             int32_t v11 = grid_vid[(iy + 1) * (nx + 1) + (ix + 1)];
             if (v00 >= 0 && v10 >= 0 && v01 >= 0 && v11 >= 0) {
+                float qx = 0.25f * (out.positions[v00].x + out.positions[v10].x + out.positions[v01].x + out.positions[v11].x);
+                float qy = 0.25f * (out.positions[v00].y + out.positions[v10].y + out.positions[v01].y + out.positions[v11].y);
+                uint32_t slot = sample_edge_slot(qx, qy);
+                auto& dst_idx = slot_indices[slot];
                 // Upward-facing UE5 LH CW winding: Cross(v2-v0, v1-v0) = +Z!
-                out.indices.push_back(v00); out.indices.push_back(v01); out.indices.push_back(v11);
-                out.indices.push_back(v00); out.indices.push_back(v11); out.indices.push_back(v10);
+                dst_idx.push_back(v00); dst_idx.push_back(v01); dst_idx.push_back(v11);
+                dst_idx.push_back(v00); dst_idx.push_back(v11); dst_idx.push_back(v10);
             }
         }
+    }
+
+    for (const auto& [slot, idxs] : slot_indices) {
+        if (idxs.size() < 3) continue;
+        uint32_t first_idx = static_cast<uint32_t>(out.indices.size());
+        uint32_t min_v = UINT32_MAX, max_v = 0;
+        for (uint32_t vi : idxs) {
+            min_v = std::min(min_v, vi);
+            max_v = std::max(max_v, vi);
+            out.indices.push_back(vi);
+        }
+        out.sections.push_back({slot, first_idx, static_cast<uint32_t>(idxs.size() / 3), min_v, max_v});
     }
 
     if (out.indices.empty()) return out;
     out.flags = 0;
     out.normals = compute_lh_normals(out.positions, out.indices);
     out.tangents = compute_tangents(out.positions, out.normals, out.uv0, out.indices);
-    out.sections.push_back({0, 0, static_cast<uint32_t>(out.indices.size() / 3),
-                            0, static_cast<uint32_t>(out.positions.size() - 1)});
     return out;
+}
+
+inline void subdivide_mesh_midpoint(SrMeshData& mesh, int passes) {
+    for (int pass = 0; pass < passes; ++pass) {
+        if (mesh.positions.empty() || mesh.indices.empty()) return;
+        std::vector<Vec3f> new_pos = mesh.positions;
+        std::vector<Vec2f> new_uv = mesh.uv0;
+        std::vector<uint32_t> new_idx;
+        std::vector<SrMeshSection> new_secs;
+        new_idx.reserve(mesh.indices.size() * 4);
+
+        auto edge_key = [](uint32_t a, uint32_t b) -> uint64_t {
+            if (a > b) std::swap(a, b);
+            return (uint64_t(a) << 32) | uint64_t(b);
+        };
+        std::unordered_map<uint64_t, uint32_t> mid_cache;
+        auto get_mid = [&](uint32_t a, uint32_t b) -> uint32_t {
+            uint64_t k = edge_key(a, b);
+            auto it = mid_cache.find(k);
+            if (it != mid_cache.end()) return it->second;
+            uint32_t id = static_cast<uint32_t>(new_pos.size());
+            new_pos.push_back(v3_mul(v3_add(new_pos[a], new_pos[b]), 0.5f));
+            new_uv.push_back({0.5f * (new_uv[a].x + new_uv[b].x), 0.5f * (new_uv[a].y + new_uv[b].y)});
+            mid_cache[k] = id;
+            return id;
+        };
+
+        for (const auto& sec : mesh.sections) {
+            uint32_t first_idx = static_cast<uint32_t>(new_idx.size());
+            uint32_t min_v = UINT32_MAX, max_v = 0;
+            uint32_t end_i = std::min<uint32_t>(sec.first_index + sec.num_triangles * 3,
+                                                static_cast<uint32_t>(mesh.indices.size()));
+            for (uint32_t i = sec.first_index; i + 2 < end_i; i += 3) {
+                uint32_t v0 = mesh.indices[i], v1 = mesh.indices[i + 1], v2 = mesh.indices[i + 2];
+                uint32_t m01 = get_mid(v0, v1), m12 = get_mid(v1, v2), m20 = get_mid(v2, v0);
+                uint32_t tris[12] = {v0, m01, m20,  m01, v1, m12,  m20, m12, v2,  m01, m12, m20};
+                for (uint32_t vi : tris) {
+                    min_v = std::min(min_v, vi);
+                    max_v = std::max(max_v, vi);
+                    new_idx.push_back(vi);
+                }
+            }
+            uint32_t added = static_cast<uint32_t>(new_idx.size()) - first_idx;
+            if (added >= 3) {
+                new_secs.push_back({sec.material_index, first_idx, added / 3, min_v, max_v});
+            }
+        }
+        // Light Laplacian relaxation (20%) to smooth faceted silhouettes
+        std::vector<Vec3f> acc(new_pos.size(), {0, 0, 0});
+        std::vector<uint32_t> cnt(new_pos.size(), 0);
+        for (size_t i = 0; i + 2 < new_idx.size(); i += 3) {
+            uint32_t a = new_idx[i], b = new_idx[i + 1], c = new_idx[i + 2];
+            acc[a] = v3_add(acc[a], v3_add(new_pos[b], new_pos[c])); cnt[a] += 2;
+            acc[b] = v3_add(acc[b], v3_add(new_pos[a], new_pos[c])); cnt[b] += 2;
+            acc[c] = v3_add(acc[c], v3_add(new_pos[a], new_pos[b])); cnt[c] += 2;
+        }
+        for (size_t i = 0; i < new_pos.size(); ++i) {
+            if (cnt[i] > 0) {
+                Vec3f avg = v3_mul(acc[i], 1.0f / float(cnt[i]));
+                new_pos[i] = v3_add(v3_mul(new_pos[i], 0.80f), v3_mul(avg, 0.20f));
+            }
+        }
+        mesh.positions = std::move(new_pos);
+        mesh.uv0 = std::move(new_uv);
+        mesh.indices = std::move(new_idx);
+        mesh.sections = std::move(new_secs);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -559,7 +754,9 @@ inline SrMeshData build_pmd_static_mesh(const VirtualFS& vfs,
                                         float world_scale,
                                         const std::vector<std::string>& static_materials,
                                         bool smooth_cylinder = false,
-                                        bool complex_collision = true) {
+                                        bool complex_collision = true,
+                                        bool rotate_z_neg90 = false,
+                                        bool subdivide_smooth = false) {
     auto bytes = vfs.read_bytes(pmd_relpath);
     auto m = parse_pmd(bytes);
 
@@ -578,7 +775,13 @@ inline SrMeshData build_pmd_static_mesh(const VirtualFS& vfs,
         uint32_t first_idx = static_cast<uint32_t>(out.indices.size());
 
         for (uint32_t vi = 0; vi < part.verts; ++vi) {
-            out.positions.push_back(prism_to_ue(part.frame_pos[base_frame][vi], world_scale));
+            Vec3f p = prism_to_ue(part.frame_pos[base_frame][vi], world_scale);
+            if (rotate_z_neg90) {
+                // Proper -90 deg Yaw around +Z (det = +1, preserves winding):
+                // aligns SM_Manta / SM_Ray / SM_Ray2 / SM_Turtle nose along +X (matching cand75)
+                p = {p.y, -p.x, p.z};
+            }
+            out.positions.push_back(p);
             out.uv0.push_back(part.uv[vi]);
         }
         for (uint32_t ti = 0; ti < part.tris; ++ti) {
@@ -641,6 +844,10 @@ inline SrMeshData build_pmd_static_mesh(const VirtualFS& vfs,
                 set_ax(p, v_ax, cv + dv * k);
             }
         }
+    }
+
+    if (subdivide_smooth && !out.positions.empty()) {
+        subdivide_mesh_midpoint(out, 2);
     }
 
     if (out.positions.empty()) return out;
@@ -811,14 +1018,38 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
             }
             if (!mt_jaw.deltas.empty()) out.morphs.push_back(std::move(mt_jaw));
         }
+
+        // BiteLift morph target: lifts upper snout/rostrum cleanly during shark bite animations
+        {
+            SrMorphTarget mt_lift; mt_lift.name = "BiteLift";
+            float z_mid = bmin.z + 0.42f * h_span;
+            for (uint32_t vi = 0; vi < out.positions.size(); ++vi) {
+                const Vec3f& p0 = out.positions[vi];
+                float coord = along_y ? p0.y : p0.x;
+                float t = std::clamp((lmax - coord) / llen, 0.0f, 1.0f);
+                if (t < 0.28f && p0.z > z_mid) {
+                    float wt = (0.28f - t) / 0.28f;
+                    wt = wt * wt * (3.0f - 2.0f * wt);
+                    float wz = std::clamp((p0.z - z_mid) / std::max(0.25f * h_span, 1e-3f), 0.0f, 1.0f);
+                    float lift_z = 0.075f * h_span * wt * wz;
+                    float pull_b = -0.025f * llen * wt * wz;
+                    Vec3f dp = along_y ? Vec3f{0.0f, pull_b, lift_z} : Vec3f{pull_b, 0.0f, lift_z};
+                    if (v3_dot(dp, dp) > 1e-5f) {
+                        mt_lift.deltas.push_back({vi, dp, {0, 0, 0}});
+                    }
+                }
+            }
+            if (!mt_lift.deltas.empty()) out.morphs.push_back(std::move(mt_lift));
+        }
     } else {
         out.bone_names = {"root"};
         out.bone_indices.assign(out.positions.size(), {0, 0, 0, 0});
         out.bone_weights.assign(out.positions.size(), {255, 0, 0, 0});
 
-        if (primary_anim && primary_anim->num_frames > 1) {
-            std::set<uint32_t> seen_f;
-            for (uint32_t fi : primary_anim->frame_index) {
+        // Export morph targets across ALL animations in the PMD (e.g., Dolphin/Barracuda/Octopus f0001..f0174!)
+        std::set<uint32_t> seen_f;
+        for (const auto& anim : m.anims) {
+            for (uint32_t fi : anim.frame_index) {
                 if (fi == base_frame || fi >= m.num_frames || !seen_f.insert(fi).second) continue;
                 SrMorphTarget mt;
                 char nb[16];
@@ -832,6 +1063,29 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
                     }
                 }
                 if (!mt.deltas.empty()) out.morphs.push_back(std::move(mt));
+            }
+        }
+
+        // Also emit JawOpen on legacy shark morph meshes (`SK_*Shark`) if attack anim exists
+        std::string lo_path = to_lower_ascii(pmd_relpath);
+        if (lo_path.find("models/shark/") != std::string::npos) {
+            const PmdAnim* atk = nullptr;
+            for (const auto& a : m.anims) {
+                if ((a.name == "s~a" || a.name == "a" || a.name.find("~a") != std::string::npos) && a.num_frames > 0) {
+                    atk = &a; break;
+                }
+            }
+            if (atk && !atk->frame_index.empty()) {
+                uint32_t mid_f = std::min<uint32_t>(atk->frame_index[atk->frame_index.size() / 2], m.num_frames - 1);
+                SrMorphTarget mt_jaw; mt_jaw.name = "JawOpen";
+                for (uint32_t vi = 0; vi < vrefs.size(); ++vi) {
+                    Vec3f p1 = prism_to_ue(m.parts[vrefs[vi].part].frame_pos[mid_f][vrefs[vi].local_v], world_scale);
+                    Vec3f dp = v3_sub(p1, out.positions[vi]);
+                    if (v3_dot(dp, dp) > 1e-4f) {
+                        mt_jaw.deltas.push_back({vi, dp, {0, 0, 0}});
+                    }
+                }
+                if (!mt_jaw.deltas.empty()) out.morphs.push_back(std::move(mt_jaw));
             }
         }
     }
