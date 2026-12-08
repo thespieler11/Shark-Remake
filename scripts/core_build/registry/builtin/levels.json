@@ -1,0 +1,167 @@
+[
+ {
+  "id": "tahiti_island",
+  "title": "TAHITI ISLAND",
+  "map": "/Game/Shark/Maps/L_TahitiIsland",
+  "sharks": [
+   "bull_var",
+   "blue_var",
+   "wtip_var"
+  ],
+  "random_index": 0
+ },
+ {
+  "id": "hawaii_wreck",
+  "title": "HAWAII WRECK",
+  "map": "/Game/Shark/Maps/L_HawaiiWreck",
+  "sharks": [
+   "wtip_var",
+   "blue_var",
+   "bull_var"
+  ],
+  "random_index": 1
+ },
+ {
+  "id": "rock_gate",
+  "title": "ROCK GATE",
+  "map": "/Game/Shark/Maps/L_RockGate",
+  "sharks": [
+   "blue_var",
+   "lemon_var",
+   "wtip_var"
+  ],
+  "random_index": 2
+ },
+ {
+  "id": "africa_reef",
+  "title": "AFRICA REEF",
+  "map": "/Game/Shark/Maps/L_AfricaReef",
+  "sharks": [
+   "bull_var",
+   "bull_var",
+   "blue_var"
+  ],
+  "random_index": 3
+ },
+ {
+  "id": "caribic_reef",
+  "title": "CARIBIC REEF",
+  "map": "/Game/Shark/Maps/L_CaribicReef",
+  "sharks": [
+   "mako_var",
+   "white_var",
+   "hammer_var"
+  ],
+  "random_index": 4
+ },
+ {
+  "id": "monterey_reef",
+  "title": "MONTEREY REEF",
+  "map": "/Game/Shark/Maps/L_MontereyReef",
+  "sharks": [
+   "hammer_var",
+   "mako_var",
+   "blue_var"
+  ],
+  "random_index": 5
+ },
+ {
+  "id": "palau_reef",
+  "title": "PALAU REEF",
+  "map": "/Game/Shark/Maps/L_PalauReef",
+  "sharks": [
+   "blue_var",
+   "bull_var",
+   "lemon_var"
+  ],
+  "random_index": 6
+ },
+ {
+  "id": "crack_canyon",
+  "title": "CRACK CANYON",
+  "map": "/Game/Shark/Maps/L_CrackCanyon",
+  "sharks": [
+   "white_var",
+   "mako_var",
+   "tiger_var"
+  ],
+  "random_index": 7
+ },
+ {
+  "id": "ajanta_temple",
+  "title": "AJANTA TEMPLE",
+  "map": "/Game/Shark/Maps/L_AjantaTemple",
+  "sharks": [
+   "wtip"
+  ],
+  "random_index": 8
+ },
+ {
+  "id": "australia_reef",
+  "title": "AUSTRALIA REEF",
+  "map": "/Game/Shark/Maps/L_AustraliaReef",
+  "sharks": [
+   "blue_shark",
+   "blue_shark"
+  ],
+  "random_index": 9
+ },
+ {
+  "id": "california_beach",
+  "title": "CALIFORNIA BEACH",
+  "map": "/Game/Shark/Maps/L_CaliforniaBeach",
+  "sharks": [
+   "lemon_shark",
+   "lemon_shark"
+  ],
+  "random_index": 10
+ },
+ {
+  "id": "caribic_wreck",
+  "title": "CARIBIC WRECK",
+  "map": "/Game/Shark/Maps/L_CaribicWreck",
+  "sharks": [
+   "hammer_shark",
+   "hammer_shark"
+  ],
+  "random_index": 11
+ },
+ {
+  "id": "cuba_caves",
+  "title": "CUBA CAVES",
+  "map": "/Game/Shark/Maps/L_CubaCaves",
+  "sharks": [
+   "bull_shark"
+  ],
+  "random_index": 12
+ },
+ {
+  "id": "florida_platform",
+  "title": "FLORIDA PLATFORM",
+  "map": "/Game/Shark/Maps/L_FloridaPlatform",
+  "sharks": [
+   "white_shark2",
+   "blue_shark2"
+  ],
+  "random_index": 13
+ },
+ {
+  "id": "mystery",
+  "title": "MYSTERY",
+  "map": "/Game/Shark/Maps/L_Mystery",
+  "sharks": [
+   "megalodon"
+  ],
+  "random_index": 14
+ },
+ {
+  "id": "rhodos_temple",
+  "title": "RHODOS TEMPLE",
+  "map": "/Game/Shark/Maps/L_RhodosTemple",
+  "sharks": [
+   "lemon_shark",
+   "lemon_shark"
+  ],
+  "random_index": 15
+ }
+]

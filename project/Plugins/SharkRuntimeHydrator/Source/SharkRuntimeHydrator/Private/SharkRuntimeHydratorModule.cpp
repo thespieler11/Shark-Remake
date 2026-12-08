@@ -171,6 +171,8 @@ void FSharkRuntimeHydratorModule::StartupModule()
 	RegisterHotfixClasses();
 	OnHotfixableAssetLoadedHandle = FCoreUObjectDelegates::OnHotfixableAssetLoaded.AddRaw(
 		this, &FSharkRuntimeHydratorModule::HandleHotfixableAssetLoaded);
+	PreLoadMapHandle = FCoreUObjectDelegates::PreLoadMap.AddRaw(
+		this, &FSharkRuntimeHydratorModule::HandlePreLoadMap);
 	PostLoadMapHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddRaw(
 		this, &FSharkRuntimeHydratorModule::HandlePostLoadMapWithWorld);
 	PostWorldInitHandle = FWorldDelegates::OnPostWorldInitialization.AddRaw(
@@ -217,6 +219,11 @@ void FSharkRuntimeHydratorModule::ShutdownModule()
 		FCoreUObjectDelegates::OnHotfixableAssetLoaded.Remove(OnHotfixableAssetLoadedHandle);
 		OnHotfixableAssetLoadedHandle.Reset();
 	}
+	if (PreLoadMapHandle.IsValid())
+	{
+		FCoreUObjectDelegates::PreLoadMap.Remove(PreLoadMapHandle);
+		PreLoadMapHandle.Reset();
+	}
 	if (PostLoadMapHandle.IsValid())
 	{
 		FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadMapHandle);
@@ -242,6 +249,10 @@ void FSharkRuntimeHydratorModule::ShutdownModule()
 	HydratedObjects.Reset();
 	BoundWorlds.Reset();
 	PendingReentrantObjects.Reset();
+	PendingBatchTextures.Reset();
+	PendingBatchStaticMeshes.Reset();
+	PendingBatchSkeletalMeshes.Reset();
+	bDeferringTextureBatch = false;
 	bRuntimeInitialized = false;
 	bCacheReady = false;
 }
@@ -492,11 +503,258 @@ bool FSharkRuntimeHydratorModule::HydrateObjectIfNeeded(UObject* Object)
 
 void FSharkRuntimeHydratorModule::HandleHotfixableAssetLoaded(UObject* LoadedObject)
 {
-	if (!IsInGameThread())
+	if (!IsInGameThread() || !bCacheReady || !IsValid(LoadedObject))
 	{
 		return;
 	}
+	// During map load, queue Texture2D / StaticMesh / SkeletalMesh assets for ParallelFor + single-flush batches in OnWorldReady.
+	if (bDeferringTextureBatch && !LoadedObject->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+	{
+		const FObjectKey ObjKey(LoadedObject);
+		if (!HydratedObjects.Contains(ObjKey))
+		{
+			if (UTexture2D* Tex = Cast<UTexture2D>(LoadedObject))
+			{
+				PendingBatchTextures.Add(Tex);
+				return;
+			}
+			if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(LoadedObject))
+			{
+				PendingBatchStaticMeshes.Add(StaticMesh);
+				return;
+			}
+			if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(LoadedObject))
+			{
+				PendingBatchSkeletalMeshes.Add(SkelMesh);
+				return;
+			}
+		}
+	}
 	HydrateObjectIfNeeded(LoadedObject);
+}
+
+void FSharkRuntimeHydratorModule::HandlePreLoadMap(const FString& MapName)
+{
+	if (!bCacheReady)
+	{
+		return;
+	}
+	bDeferringTextureBatch = true;
+}
+
+void FSharkRuntimeHydratorModule::FlushPendingTextureBatch(bool bIncludeAllLoadedTextures)
+{
+	bDeferringTextureBatch = false;
+
+	if (!bCacheReady || !Manifest.IsValid())
+	{
+		PendingBatchTextures.Reset();
+		return;
+	}
+
+	TArray<TPair<UTexture2D*, const FSharkTextureManifestEntry*>> BatchItems;
+	TSet<FObjectKey> QueuedKeys;
+
+	auto TryEnqueueTex = [&](UTexture2D* Tex)
+	{
+		if (!IsValid(Tex) || Tex->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+		{
+			return;
+		}
+		const FObjectKey ObjKey(Tex);
+		if (HydratedObjects.Contains(ObjKey) || QueuedKeys.Contains(ObjKey))
+		{
+			return;
+		}
+		UPackage* Pkg = Tex->GetOutermost();
+		if (!Pkg)
+		{
+			return;
+		}
+		const FName PackagePath = FSharkHydratorManifest::NormalizePackagePath(Pkg->GetName());
+		if (PackagePath.IsNone())
+		{
+			return;
+		}
+		if (const FSharkTextureManifestEntry* Entry = Manifest->FindTexture(PackagePath))
+		{
+			QueuedKeys.Add(ObjKey);
+			BatchItems.Emplace(Tex, Entry);
+		}
+	};
+
+	for (const TWeakObjectPtr<UTexture2D>& WeakTex : PendingBatchTextures)
+	{
+		TryEnqueueTex(WeakTex.Get());
+	}
+	PendingBatchTextures.Reset();
+
+	if (bIncludeAllLoadedTextures)
+	{
+		for (TObjectIterator<UTexture2D> It; It; ++It)
+		{
+			TryEnqueueTex(*It);
+		}
+	}
+
+	if (BatchItems.Num() == 0)
+	{
+		return;
+	}
+
+	TGuardValue<bool> ReentrancyGuard(bIsHydrating, true);
+	TArray<UTexture2D*> Succeeded;
+	TArray<UTexture2D*> Failed;
+	FSharkTextureHydrator::HydrateTexturesBatch(BatchItems, RetailCacheDir, Succeeded, Failed);
+
+	for (UTexture2D* Tex : Succeeded)
+	{
+		HydratedObjects.Add(FObjectKey(Tex));
+		++Stats.TexturesHydrated;
+	}
+	Stats.TexturesFailed += Failed.Num();
+}
+
+void FSharkRuntimeHydratorModule::FlushPendingStaticMeshBatch(bool bIncludeAllLoadedMeshes)
+{
+	if (!bCacheReady || !Manifest.IsValid())
+	{
+		PendingBatchStaticMeshes.Reset();
+		return;
+	}
+
+	TArray<TPair<UStaticMesh*, const FSharkStaticMeshManifestEntry*>> BatchItems;
+	TSet<FObjectKey> QueuedKeys;
+
+	auto TryEnqueueMesh = [&](UStaticMesh* Mesh)
+	{
+		if (!IsValid(Mesh) || Mesh->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+		{
+			return;
+		}
+		const FObjectKey ObjKey(Mesh);
+		if (HydratedObjects.Contains(ObjKey) || QueuedKeys.Contains(ObjKey))
+		{
+			return;
+		}
+		UPackage* Pkg = Mesh->GetOutermost();
+		if (!Pkg)
+		{
+			return;
+		}
+		const FName PackagePath = FSharkHydratorManifest::NormalizePackagePath(Pkg->GetName());
+		if (PackagePath.IsNone())
+		{
+			return;
+		}
+		if (const FSharkStaticMeshManifestEntry* Entry = Manifest->FindStaticMesh(PackagePath))
+		{
+			QueuedKeys.Add(ObjKey);
+			BatchItems.Emplace(Mesh, Entry);
+		}
+	};
+
+	for (const TWeakObjectPtr<UStaticMesh>& WeakMesh : PendingBatchStaticMeshes)
+	{
+		TryEnqueueMesh(WeakMesh.Get());
+	}
+	PendingBatchStaticMeshes.Reset();
+
+	if (bIncludeAllLoadedMeshes)
+	{
+		for (TObjectIterator<UStaticMesh> It; It; ++It)
+		{
+			TryEnqueueMesh(*It);
+		}
+	}
+
+	if (BatchItems.Num() == 0)
+	{
+		return;
+	}
+
+	TGuardValue<bool> ReentrancyGuard(bIsHydrating, true);
+	TArray<UStaticMesh*> Succeeded;
+	TArray<UStaticMesh*> Failed;
+	FSharkStaticMeshHydrator::HydrateStaticMeshesBatch(BatchItems, RetailCacheDir, Succeeded, Failed);
+
+	for (UStaticMesh* Mesh : Succeeded)
+	{
+		HydratedObjects.Add(FObjectKey(Mesh));
+		++Stats.StaticMeshesHydrated;
+	}
+	Stats.StaticMeshesFailed += Failed.Num();
+}
+
+void FSharkRuntimeHydratorModule::FlushPendingSkeletalMeshBatch(bool bIncludeAllLoadedMeshes)
+{
+	if (!bCacheReady || !Manifest.IsValid())
+	{
+		PendingBatchSkeletalMeshes.Reset();
+		return;
+	}
+
+	TArray<TPair<USkeletalMesh*, const FSharkSkeletalMeshManifestEntry*>> BatchItems;
+	TSet<FObjectKey> QueuedKeys;
+
+	auto TryEnqueueSkel = [&](USkeletalMesh* Skel)
+	{
+		if (!IsValid(Skel) || Skel->HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
+		{
+			return;
+		}
+		const FObjectKey ObjKey(Skel);
+		if (HydratedObjects.Contains(ObjKey) || QueuedKeys.Contains(ObjKey))
+		{
+			return;
+		}
+		UPackage* Pkg = Skel->GetOutermost();
+		if (!Pkg)
+		{
+			return;
+		}
+		const FName PackagePath = FSharkHydratorManifest::NormalizePackagePath(Pkg->GetName());
+		if (PackagePath.IsNone())
+		{
+			return;
+		}
+		if (const FSharkSkeletalMeshManifestEntry* Entry = Manifest->FindSkeletalMesh(PackagePath))
+		{
+			QueuedKeys.Add(ObjKey);
+			BatchItems.Emplace(Skel, Entry);
+		}
+	};
+
+	for (const TWeakObjectPtr<USkeletalMesh>& WeakSkel : PendingBatchSkeletalMeshes)
+	{
+		TryEnqueueSkel(WeakSkel.Get());
+	}
+	PendingBatchSkeletalMeshes.Reset();
+
+	if (bIncludeAllLoadedMeshes)
+	{
+		for (TObjectIterator<USkeletalMesh> It; It; ++It)
+		{
+			TryEnqueueSkel(*It);
+		}
+	}
+
+	if (BatchItems.Num() == 0)
+	{
+		return;
+	}
+
+	TGuardValue<bool> ReentrancyGuard(bIsHydrating, true);
+	TArray<USkeletalMesh*> Succeeded;
+	TArray<USkeletalMesh*> Failed;
+	FSharkSkeletalMeshHydrator::HydrateSkeletalMeshesBatch(BatchItems, RetailCacheDir, Succeeded, Failed);
+
+	for (USkeletalMesh* Skel : Succeeded)
+	{
+		HydratedObjects.Add(FObjectKey(Skel));
+		++Stats.SkeletalMeshesHydrated;
+	}
+	Stats.SkeletalMeshesFailed += Failed.Num();
 }
 
 void FSharkRuntimeHydratorModule::SweepLoadedAssets()
@@ -515,18 +773,11 @@ void FSharkRuntimeHydratorModule::SweepLoadedAssets()
 		}
 	}
 
-	for (TObjectIterator<UTexture2D> It; It; ++It)
-	{
-		HydrateObjectIfNeeded(*It);
-	}
-	for (TObjectIterator<UStaticMesh> It; It; ++It)
-	{
-		HydrateObjectIfNeeded(*It);
-	}
-	for (TObjectIterator<USkeletalMesh> It; It; ++It)
-	{
-		HydrateObjectIfNeeded(*It);
-	}
+	// Hydrate all loaded textures, static meshes (+ Chaos BVH), and skeletal meshes in ParallelFor batches (3 flushes total!).
+	FlushPendingTextureBatch(/*bIncludeAllLoadedTextures=*/true);
+	FlushPendingStaticMeshBatch(/*bIncludeAllLoadedMeshes=*/true);
+	FlushPendingSkeletalMeshBatch(/*bIncludeAllLoadedMeshes=*/true);
+
 	for (TObjectIterator<USoundWave> It; It; ++It)
 	{
 		HydrateObjectIfNeeded(*It);

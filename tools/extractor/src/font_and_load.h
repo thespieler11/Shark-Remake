@@ -1,8 +1,10 @@
 #pragma once
-// Clean-room Windows GDI (gdi32.lib) helpers for:
-//   1. Extended bitmap font atlases (`ui_font_ext`: T_fonts_arial_bold_ext 256x512 + stencil_ext 256x256)
-//      rendering all 27 exact missing digits/symbols at exact cand75 fonts.json UV rects.
-//   2. Stylized Gold Master deep-ocean 1920x1080 loading cards (`loading_from_mapicon`).
+// Clean-room Windows GDI (gdi32.lib) & procedural Gold Master helpers for:
+//   1. Extended bitmap font atlases (`ui_font_ext`: T_fonts_arial_bold_ext 256x512 + stencil_ext/shadow 256x256)
+//      rendering all 27 exact missing digits/symbols at exact cand75 fonts.json UV rects & exact baseline alignment.
+//   2. Procedural Gold Master 1920x1080 deep-ocean loading screens (`loading_from_mapicon`, faithful port of gen_loading39.py):
+//      per-level fog gradient, 7 volumetric god rays, real projected 3D shark rig silhouette (Gaussian blur sigma=5),
+//      70 rising bubble rings, elliptical vignette, and Gold Master typography (zero Meg/Megalodon/Megatooth mentions!).
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -14,10 +16,12 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
+#include <random>
 #include <string>
 #include <vector>
 
 #include "image_codec.h"
+#include "prism3d_parsers.h"
 #include "ui_compositor.h"
 
 #pragma comment(lib, "gdi32.lib")
@@ -29,7 +33,8 @@ namespace shark {
 inline ImageRGBA gdi_render_text(const std::wstring& text, const std::wstring& font_name,
                                  int font_px, int weight, int max_w, int max_h,
                                  uint8_t r = 255, uint8_t g = 255, uint8_t b = 255,
-                                 UINT fmt_flags = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX) {
+                                 UINT fmt_flags = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
+                                 bool italic = false, int baseline_y = -1) {
     ImageRGBA out;
     out.width = static_cast<uint32_t>(std::max(1, max_w));
     out.height = static_cast<uint32_t>(std::max(1, max_h));
@@ -53,7 +58,7 @@ inline ImageRGBA gdi_render_text(const std::wstring& text, const std::wstring& f
     HGDIOBJ old_bmp = SelectObject(hdc, bmp);
     std::memset(bits, 0, size_t(max_w) * max_h * 4);
 
-    HFONT hfont = CreateFontW(-font_px, 0, 0, 0, weight, FALSE, FALSE, FALSE,
+    HFONT hfont = CreateFontW(-font_px, 0, 0, 0, weight, italic ? TRUE : FALSE, FALSE, FALSE,
                               DEFAULT_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS,
                               ANTIALIASED_QUALITY, DEFAULT_PITCH | FF_SWISS, font_name.c_str());
     HGDIOBJ old_font = SelectObject(hdc, hfont);
@@ -61,12 +66,21 @@ inline ImageRGBA gdi_render_text(const std::wstring& text, const std::wstring& f
     SetTextColor(hdc, RGB(255, 255, 255));
 
     RECT rc{0, 0, max_w, max_h};
-    DrawTextW(hdc, text.c_str(), static_cast<int>(text.size()), &rc, fmt_flags);
+    if (baseline_y >= 0) {
+        TEXTMETRICW tm{};
+        if (GetTextMetricsW(hdc, &tm)) {
+            rc.top = baseline_y - tm.tmAscent;
+            rc.bottom = max_h + 32;
+        }
+        UINT adj_flags = (fmt_flags & ~UINT(DT_VCENTER)) | DT_TOP;
+        DrawTextW(hdc, text.c_str(), static_cast<int>(text.size()), &rc, adj_flags);
+    } else {
+        DrawTextW(hdc, text.c_str(), static_cast<int>(text.size()), &rc, fmt_flags);
+    }
     GdiFlush();
 
     const uint8_t* src = static_cast<const uint8_t*>(bits);
     for (size_t i = 0; i < size_t(max_w) * max_h; ++i) {
-        // Coverage from grayscale luminance of white-on-black antialiased text
         uint8_t cov = std::max({src[i * 4 + 0], src[i * 4 + 1], src[i * 4 + 2]});
         if (cov > 0) {
             out.pixels[i * 4 + 0] = r;
@@ -84,6 +98,47 @@ inline ImageRGBA gdi_render_text(const std::wstring& text, const std::wstring& f
     return out;
 }
 
+// Separable Gaussian blur on single-channel float image (used for shadow font & loading silhouette)
+inline void gaussian_blur_f32(std::vector<float>& buf, int w, int h, float sigma) {
+    if (sigma <= 0.05f || w <= 0 || h <= 0) return;
+    int rad = std::max(1, static_cast<int>(std::ceil(sigma * 3.0f)));
+    std::vector<float> kern(2 * rad + 1);
+    float sum = 0.0f;
+    for (int i = -rad; i <= rad; ++i) {
+        float v = std::exp(-0.5f * float(i * i) / (sigma * sigma));
+        kern[i + rad] = v;
+        sum += v;
+    }
+    for (float& v : kern) v /= sum;
+
+    std::vector<float> tmp(size_t(w) * h, 0.0f);
+    // Horizontal pass
+    for (int y = 0; y < h; ++y) {
+        const float* row = &buf[size_t(y) * w];
+        float* dst = &tmp[size_t(y) * w];
+        for (int x = 0; x < w; ++x) {
+            float acc = 0.0f;
+            for (int k = -rad; k <= rad; ++k) {
+                int sx = std::clamp(x + k, 0, w - 1);
+                acc += row[sx] * kern[k + rad];
+            }
+            dst[x] = acc;
+        }
+    }
+    // Vertical pass
+    for (int y = 0; y < h; ++y) {
+        float* dst = &buf[size_t(y) * w];
+        for (int x = 0; x < w; ++x) {
+            float acc = 0.0f;
+            for (int k = -rad; k <= rad; ++k) {
+                int sy = std::clamp(y + k, 0, h - 1);
+                acc += tmp[size_t(sy) * w + x] * kern[k + rad];
+            }
+            dst[x] = acc;
+        }
+    }
+}
+
 // Build exact extended bitmap font atlas (`ui_font_ext`) matching cand75 `fonts.json`
 inline ImageRGBA build_extended_font_atlas(const ImageRGBA& base_atlas,
                                            const std::string& cache_relpath,
@@ -95,8 +150,6 @@ inline ImageRGBA build_extended_font_atlas(const ImageRGBA& base_atlas,
     dst.width = out_w;
     dst.height = out_h;
     dst.pixels.resize(size_t(out_w) * out_h * 4);
-    // Initialize with white RGB + transparent alpha (255,255,255,0) matching cand75 font atlases
-    // (eliminates dark bilinear edge fringes and matches cand75 RGB mean = [255,255,255])
     for (size_t i = 0; i < size_t(out_w) * out_h; ++i) {
         dst.pixels[i * 4 + 0] = 255;
         dst.pixels[i * 4 + 1] = 255;
@@ -111,6 +164,9 @@ inline ImageRGBA build_extended_font_atlas(const ImageRGBA& base_atlas,
     std::string lo = to_lower_ascii(cache_relpath);
     if (lo.find("arial_bold") != std::string::npos) {
         // Exact 27 extended glyph boxes from cand75 fonts.json (y = 256..508)
+        // 2001 arial_bold.png A-Z cells are 51px tall with cap top=4px, baseline=47px (43px cap height).
+        // Rendering Arial Bold at 59px em-height with baseline pinned at y=47 aligns 0-9 & punctuation
+        // seamlessly with A-Z (zero vertical step or scale mismatch!).
         struct ExtGlyph { wchar_t ch; int x0, y0, x1, y1; };
         static const ExtGlyph kArialBoldExt[27] = {
             {L'0',   3, 256,  32, 319}, {L'1',  37, 256,  65, 319}, {L'2',  70, 256,  99, 319},
@@ -129,13 +185,24 @@ inline ImageRGBA build_extended_font_atlas(const ImageRGBA& base_atlas,
             int gw = g.x1 - g.x0;
             int gh = g.y1 - g.y0;
             std::wstring ws(1, g.ch);
-            // Render crisp Arial Bold at 48px (matches 2001 arial_bold.png cap height)
-            auto gl = gdi_render_text(ws, L"Arial", 48, FW_BOLD, gw + 8, gh, 255, 255, 255);
-            blit_rgba(dst, gl, 4, 0, gw, gh, g.x0, g.y0, gw, gh);
+            // Match exact 2001 arial_bold cap height (43px) & baseline (y=47 inside 63px cell)
+            int fpx = (g.ch == L'%' || g.ch == L'(' || g.ch == L')' || g.ch == L'[' || g.ch == L']') ? 52 : 59;
+            auto gl = gdi_render_text(ws, L"Arial", fpx, FW_BOLD, gw + 12, gh, 255, 255, 255,
+                                      DT_CENTER | DT_SINGLELINE | DT_NOPREFIX, false, 47);
+            blit_rgba(dst, gl, 6, 0, gw, gh, g.x0, g.y0, gw, gh);
         }
     } else if (lo.find("stencil") != std::string::npos) {
         // Exact '-' glyph box [186, 206, 202, 254] from cand75 fonts.json
-        auto gl = gdi_render_text(L"-", L"Arial", 46, FW_HEAVY, 24, 48, 255, 255, 255);
+        auto gl = gdi_render_text(L"-", L"Arial", 54, FW_HEAVY, 24, 48, 255, 255, 255);
+        if (lo.find("shadow") != std::string::npos) {
+            // Soft shadow halo matching stencil_shadow.png
+            std::vector<float> a(size_t(gl.width) * gl.height);
+            for (size_t i = 0; i < a.size(); ++i) a[i] = gl.pixels[i * 4 + 3] / 255.0f;
+            gaussian_blur_f32(a, int(gl.width), int(gl.height), 2.5f);
+            for (size_t i = 0; i < a.size(); ++i) {
+                gl.pixels[i * 4 + 3] = static_cast<uint8_t>(std::clamp(std::lround(a[i] * 255.0f * 1.15f), 0L, 255L));
+            }
+        }
         blit_rgba(dst, gl, 4, 0, 16, 48, 186, 206, 16, 48);
     }
 
@@ -149,136 +216,311 @@ inline ImageRGBA build_extended_font_atlas(const ImageRGBA& base_atlas,
     return dst;
 }
 
-// Build stylized Gold Master 1920x1080 deep-ocean loading screen (`loading_from_mapicon`)
-inline ImageRGBA build_stylized_loading_card(const ImageRGBA& mapicon,
+// Rasterize a 2D triangle into a float mask (value = 1.0f)
+inline void rasterize_tri_mask(std::vector<float>& mask, int W, int H,
+                               float x0, float y0, float x1, float y1, float x2, float y2) {
+    int min_x = std::max(0, int(std::floor(std::min({x0, x1, x2}))));
+    int max_x = std::min(W - 1, int(std::ceil(std::max({x0, x1, x2}))));
+    int min_y = std::max(0, int(std::floor(std::min({y0, y1, y2}))));
+    int max_y = std::min(H - 1, int(std::ceil(std::max({y0, y1, y2}))));
+    float area = (x1 - x0) * (y2 - y0) - (y1 - y0) * (x2 - x0);
+    if (std::fabs(area) < 1e-5f) return;
+    float inv_area = 1.0f / area;
+
+    for (int y = min_y; y <= max_y; ++y) {
+        float py = float(y) + 0.5f;
+        float* row = &mask[size_t(y) * W];
+        for (int x = min_x; x <= max_x; ++x) {
+            float px = float(x) + 0.5f;
+            float w0 = ((x1 - px) * (y2 - py) - (y1 - py) * (x2 - px)) * inv_area;
+            float w1 = ((x2 - px) * (y0 - py) - (y2 - py) * (x0 - px)) * inv_area;
+            float w2 = 1.0f - w0 - w1;
+            if (w0 >= -1e-4f && w1 >= -1e-4f && w2 >= -1e-4f) {
+                row[x] = 1.0f;
+            }
+        }
+    }
+}
+
+// Project a real 2001 shark PMD mesh (with 1-pass smooth midpoint subdivision) into a smooth silhouette mask
+// Faithful port of cand75/stage/cb/src/loading/s39/gen_loading39.py!
+inline bool project_pmd_shark_silhouette(const VirtualFS& vfs, const std::string& pmd_relpath,
+                                         std::vector<float>& mask, int W, int H,
+                                         float cx, float cy, float scale_s) {
+    if (!vfs.exists(pmd_relpath)) return false;
+    PmdModel m;
+    try {
+        m = parse_pmd(vfs.read_bytes(pmd_relpath));
+    } catch (...) {
+        return false;
+    }
+
+    // Pick neutral straight swim frame
+    uint32_t frame = 0;
+    for (const char* pref : {"s", "default"}) {
+        for (const auto& a : m.anims) {
+            if (a.name == pref && !a.frame_index.empty()) {
+                frame = std::min<uint32_t>(a.frame_index[0], m.num_frames - 1);
+                break;
+            }
+        }
+    }
+
+    std::vector<Vec3f> verts;
+    std::vector<std::array<uint32_t, 3>> tris;
+    for (const auto& part : m.parts) {
+        if (part.verts == 0 || part.tris == 0 || frame >= part.frame_pos.size()) continue;
+        // Skip tiny interior teeth part so outer silhouette is clean
+        std::string pn = to_lower_ascii(part.name);
+        if (pn.find("teeth") != std::string::npos) continue;
+        uint32_t base = static_cast<uint32_t>(verts.size());
+        for (uint32_t vi = 0; vi < part.verts; ++vi) {
+            verts.push_back(part.frame_pos[frame][vi]);
+        }
+        for (uint32_t ti = 0; ti < part.tris; ++ti) {
+            uint32_t i0 = base + part.indices[ti * 3 + 0];
+            uint32_t i1 = base + part.indices[ti * 3 + 1];
+            uint32_t i2 = base + part.indices[ti * 3 + 2];
+            if (i0 < verts.size() && i1 < verts.size() && i2 < verts.size()) {
+                tris.push_back({i0, i1, i2});
+            }
+        }
+    }
+    if (verts.empty() || tris.empty()) return false;
+
+    // Auto-orient nose to +Z (caudal tail end has larger vertical Y-span than the tapered snout tip)
+    float zmin = 1e30f, zmax = -1e30f;
+    for (const auto& v : verts) { zmin = std::min(zmin, v.z); zmax = std::max(zmax, v.z); }
+    float zlen = std::max(1e-4f, zmax - zmin);
+    float lo_ymin = 1e30f, lo_ymax = -1e30f, hi_ymin = 1e30f, hi_ymax = -1e30f;
+    for (const auto& v : verts) {
+        if (v.z < zmin + 0.15f * zlen) { lo_ymin = std::min(lo_ymin, v.y); lo_ymax = std::max(lo_ymax, v.y); }
+        if (v.z > zmax - 0.15f * zlen) { hi_ymin = std::min(hi_ymin, v.y); hi_ymax = std::max(hi_ymax, v.y); }
+    }
+    // Tail is taller vertically than nose; if hi_end is taller, flip Z so nose is +Z (left after u=-z2)
+    float z_sign = ((hi_ymax - hi_ymin) > (lo_ymax - lo_ymin)) ? -1.0f : 1.0f;
+
+    // Project with exact gen_loading39.py angles: yaw=16 deg, pitch=-6 deg
+    constexpr float kDeg = 3.14159265358979323846f / 180.0f;
+    float ca = std::cos(16.0f * kDeg), sa = std::sin(16.0f * kDeg);
+    float cb = std::cos(-6.0f * kDeg), sb = std::sin(-6.0f * kDeg);
+
+    std::vector<float> U(verts.size()), V(verts.size());
+    float umin = 1e30f, umax = -1e30f;
+    for (size_t i = 0; i < verts.size(); ++i) {
+        float X = verts[i].x, Y = verts[i].y, Z = verts[i].z * z_sign;
+        float z1 = -X * sa + Z * ca;
+        float y1 =  Y * cb - z1 * sb;
+        float z2 =  Y * sb + z1 * cb;
+        U[i] = -z2;
+        V[i] = -y1;
+        umin = std::min(umin, U[i]);
+        umax = std::max(umax, U[i]);
+    }
+    std::vector<float> v_sorted = V;
+    std::nth_element(v_sorted.begin(), v_sorted.begin() + v_sorted.size() / 2, v_sorted.end());
+    float v_med = v_sorted[v_sorted.size() / 2];
+
+    float L = std::max(1e-4f, umax - umin);
+    float k = (2.25f * scale_s) / L;
+    for (size_t i = 0; i < verts.size(); ++i) {
+        U[i] = cx - scale_s + (U[i] - umin) * k;
+        V[i] = cy + (V[i] - v_med) * k;
+    }
+
+    for (const auto& t : tris) {
+        rasterize_tri_mask(mask, W, H, U[t[0]], V[t[0]], U[t[1]], V[t[1]], U[t[2]], V[t[2]]);
+    }
+    return true;
+}
+
+// Build Gold Master 1920x1080 procedural deep-ocean loading screen (`loading_from_mapicon`)
+// Faithful C++ port of cand75/stage/cb/src/loading/s39/gen_loading39.py (zero blocky polygon, zero Meg mentions!)
+inline ImageRGBA build_stylized_loading_card(const VirtualFS& vfs,
+                                             const ImageRGBA& /*mapicon*/,
                                              const std::string& level_key,
                                              uint32_t out_w = 1920, uint32_t out_h = 1080) {
     if (out_w == 0) out_w = 1920;
     if (out_h == 0) out_h = 1080;
+    const int W = int(out_w), H = int(out_h);
+    const float sx = float(W) / 1920.0f, sy = float(H) / 1080.0f;
 
-    struct LevelMeta { const wchar_t* title; const wchar_t* loc; const wchar_t* tip; };
+    struct LevelMeta {
+        const wchar_t* title;
+        const wchar_t* loc;
+        float fog[3];
+        const wchar_t* tip;
+        const char* shark_pmd;
+    };
     static const std::map<std::string, LevelMeta> kMeta = {
-        {"africa_reef",      {L"AFRICA REEF",      L"SOUTH AFRICA",        L"TIP: Watch the deep drop-offs where large sharks patrol."}},
-        {"ajanta_temple",    {L"AJANTA TEMPLE",    L"ARABIAN SEA",         L"TIP: Use temple pillars as cover when reloading."}},
-        {"australia_reef",   {L"AUSTRALIA REEF",   L"GREAT BARRIER REEF",  L"TIP: Conserve ammunition and stay close to your boat."}},
-        {"california_beach", {L"CALIFORNIA BEACH", L"PACIFIC COAST",       L"TIP: Shallow kelp beds can conceal approaching sharks."}},
-        {"caribic_reef",     {L"CARIBIC REEF",     L"CARIBBEAN SEA",       L"TIP: Scan the canyon walls before entering narrow channels."}},
-        {"caribic_wreck",    {L"CARIBIC WRECK",    L"CARIBBEAN SEA",       L"TIP: Explore the sunken hull carefully and watch your oxygen."}},
-        {"crack_canyon",     {L"CRACK CANYON",     L"DEEP ABYSSAL RIFT",   L"TIP: Press F to toggle your dive light in deep trenches."}},
-        {"cuba_caves",       {L"CUBA CAVES",       L"CARIBBEAN SEA",       L"TIP: Keep track of cave exits so you can surface in time."}},
-        {"florida_platform", {L"FLORIDA PLATFORM", L"GULF OF MEXICO",      L"TIP: Search near the steel pylons under the oil platform."}},
-        {"hawaii_wreck",     {L"HAWAII WRECK",     L"OAHU, HAWAII",        L"TIP: Watch your oxygen. Surface early rather than late."}},
-        {"monterey_reef",    {L"MONTEREY REEF",    L"MONTEREY BAY, CA",    L"TIP: Cold Pacific waters host fast, agile predators."}},
-        {"mystery",          {L"MYSTERY",          L"UNCHARTED WATERS",    L"TIP: Extreme caution advised — something massive lurks below."}},
-        {"palau_reef",       {L"PALAU REEF",       L"MICRONESIA",          L"TIP: Night dives require your flashlight and sharp hearing."}},
-        {"rhodos_temple",    {L"RHODOS TEMPLE",    L"AEGEAN SEA, GREECE",  L"TIP: Sunken ruins hold hidden relics for observant divers."}},
-        {"rock_gate",        {L"ROCK GATE",        L"TROPICAL ARCH",       L"TIP: Ambush predators often circle beneath the rock arch."}},
-        {"tahiti_island",    {L"TAHITI ISLAND",    L"FRENCH POLYNESIA",    L"TIP: Clear tropical waters make long-range shots easier."}},
+        {"tahiti_island",    {L"TAHITI ISLAND",    L"FRENCH POLYNESIA, SOUTH PACIFIC", {0.0211f, 0.4922f, 0.6060f}, L"Sharks circle before they strike. Keep the one you are tracking in front of you.", "models/shark/white/white.pmd"}},
+        {"hawaii_wreck",     {L"HAWAII WRECK",     L"OAHU, HAWAII",                    {0.0200f, 0.2000f, 0.3600f}, L"Watch your oxygen. Surface early rather than late.",                               "models/shark/white/white.pmd"}},
+        {"rock_gate",        {L"ROCK GATE",        L"ROCKY COASTLINE",                 {0.0221f, 0.3458f, 0.5954f}, L"Rock arches make good cover. A shark cannot bite through stone.",                  "models/shark/white/white.pmd"}},
+        {"africa_reef",      {L"AFRICA REEF",      L"EAST AFRICAN COAST",              {0.0068f, 0.2400f, 0.2710f}, L"A shot to the head does far more damage than one to the tail.",                    "models/shark/white/white.pmd"}},
+        {"caribic_reef",     {L"CARIBIC REEF",     L"CARIBBEAN SEA",                   {0.0124f, 0.2798f, 0.4805f}, L"Fish scatter when a predator is near. Follow their panic.",                        "models/shark/white/white.pmd"}},
+        {"monterey_reef",    {L"MONTEREY REEF",    L"MONTEREY BAY, CALIFORNIA",        {0.0170f, 0.2957f, 0.5204f}, L"The channels twist. Check your compass to keep your bearings.",                    "models/shark/white/white.pmd"}},
+        {"palau_reef",       {L"PALAU REEF",       L"PALAU, WESTERN PACIFIC",          {0.0014f, 0.0230f, 0.0408f}, L"At night, the flashlight shows the shark, and the shark sees you.",                "models/shark/white/white.pmd"}},
+        {"crack_canyon",     {L"CRACK CANYON",     L"OPEN OCEAN TRENCH",               {0.0008f, 0.0002f, 0.0126f}, L"Storms churn the water. Listen for the heartbeat as a shark closes in.",           "models/shark/white/white.pmd"}},
+        {"ajanta_temple",    {L"AJANTA TEMPLE",    L"INDIAN OCEAN RUINS",              {0.0172f, 0.3540f, 0.3752f}, L"Reload behind cover. Spearguns are slow to reload.",                               "models/shark/white/white.pmd"}},
+        {"australia_reef",   {L"AUSTRALIA REEF",   L"GREAT BARRIER REEF, AUSTRALIA",   {0.0012f, 0.0185f, 0.0298f}, L"Too far from the boat? Save air and make every shot count.",                       "models/shark/white/white.pmd"}},
+        {"california_beach", {L"CALIFORNIA BEACH", L"SOUTHERN CALIFORNIA COAST",       {0.0152f, 0.1095f, 0.1046f}, L"Shallow water is no refuge. Sharks hunt in the surf too.",                         "models/shark/lemon/lemon.pmd"}},
+        {"caribic_wreck",    {L"CARIBIC WRECK",    L"CARIBBEAN SEA",                   {0.0182f, 0.2942f, 0.7054f}, L"Hammerheads turn fast. Lead your shot.",                                           "models/shark/white/white.pmd"}},
+        {"cuba_caves",       {L"CUBA CAVES",       L"CUBA, CARIBBEAN SEA",             {0.0194f, 0.4951f, 1.0072f}, L"In the caves, the way back matters as much as the way in.",                        "models/shark/white/white.pmd"}},
+        {"florida_platform", {L"FLORIDA PLATFORM", L"GULF OF MEXICO, OFF FLORIDA",     {0.0008f, 0.0002f, 0.0009f}, L"Visibility is near zero. Trust your sonar sense: the heartbeat.",                  "models/shark/white/white.pmd"}},
+        {"mystery",          {L"MYSTERY",          L"LOCATION UNKNOWN",                {0.0007f, 0.0047f, 0.0105f}, L"Something big has been sighted here. Bring the heaviest weapon.",                  "models/shark/white/white.pmd"}},
+        {"rhodos_temple",    {L"RHODOS TEMPLE",    L"RHODES, MEDITERRANEAN SEA",       {0.0123f, 0.1456f, 0.2574f}, L"The film crew is counting on you. Keep the sharks away from the relics.",          "models/shark/white/white.pmd"}},
     };
 
+    std::string lo = to_lower_ascii(level_key);
+    LevelMeta meta{L"SHARK! REMASTERED", L"OPEN OCEAN", {0.02f, 0.20f, 0.36f},
+                   L"Watch your oxygen. Surface early rather than late.", "models/shark/white/white.pmd"};
+    if (auto it = kMeta.find(lo); it != kMeta.end()) meta = it->second;
+
+    float lum = std::max({meta.fog[0], meta.fog[1], meta.fog[2]});
+    float inv_max = 1.0f / std::max(lum, 1e-4f);
+    float f[3] = { meta.fog[0] * inv_max, meta.fog[1] * inv_max, meta.fog[2] * inv_max };
+    float k_bri = (lum > 0.05f) ? 0.42f : 0.22f;
+    if (lo == "california_beach") {
+        f[1] *= 0.92f; f[2] *= 0.95f; k_bri = 0.40f;
+    }
+
+    // Deterministic RNG seeded by level_key
+    uint32_t seed = crc32_bytes(reinterpret_cast<const uint8_t*>(lo.data()), lo.size());
+    std::mt19937 rng(seed ? seed : 0x5A7C1939u);
+    auto uni = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); };
+
+    struct RaySpec { float x0, sl, inv_w, str; };
+    RaySpec rays[7];
+    for (int i = 0; i < 7; ++i) {
+        rays[i] = { uni(0.05f, 0.95f), uni(-0.25f, 0.10f), 1.0f / uni(0.01f, 0.04f), uni(0.30f, 0.80f) };
+    }
+
+    // 1. Fog gradient + 7 volumetric diagonal god rays
+    std::vector<float> rgb(size_t(W) * H * 3, 0.0f);
+    for (int y = 0; y < H; ++y) {
+        float fy = float(y) / float(std::max(1, H - 1));
+        float base_i = k_bri * std::pow(1.0f - fy, 1.6f) + 0.015f;
+        float ray_y_atten = (1.0f - fy) * (1.0f - fy);
+        float* row = &rgb[size_t(y) * W * 3];
+        for (int x = 0; x < W; ++x) {
+            float fx = float(x) / float(std::max(1, W - 1));
+            float rsum = 0.0f;
+            for (int ri = 0; ri < 7; ++ri) {
+                float d = (fx - (rays[ri].x0 + rays[ri].sl * fy)) * rays[ri].inv_w;
+                if (std::fabs(d) < 4.0f) {
+                    rsum += std::exp(-d * d) * rays[ri].str;
+                }
+            }
+            float intensity = base_i + rsum * ray_y_atten * k_bri * 0.35f;
+            row[x * 3 + 0] = std::clamp(f[0] * intensity, 0.0f, 1.0f);
+            row[x * 3 + 1] = std::clamp(f[1] * intensity, 0.0f, 1.0f);
+            row[x * 3 + 2] = std::clamp(f[2] * intensity, 0.0f, 1.0f);
+        }
+    }
+
+    // 2. Smooth 3D-projected shark silhouette (Gaussian blur sigma=5, 55% opacity — ZERO blocky polygon!)
+    std::vector<float> sh_mask(size_t(W) * H, 0.0f);
+    if (project_pmd_shark_silhouette(vfs, meta.shark_pmd, sh_mask, W, H, W * 0.66f, H * 0.42f, 330.0f * sx)) {
+        gaussian_blur_f32(sh_mask, W, H, 5.0f * sx);
+        float sil_r = f[0] * 0.02f, sil_g = f[1] * 0.02f, sil_b = f[2] * 0.02f;
+        for (size_t i = 0; i < size_t(W) * H; ++i) {
+            float a = std::clamp(sh_mask[i] * 0.55f, 0.0f, 1.0f);
+            if (a > 1e-4f) {
+                rgb[i * 3 + 0] = rgb[i * 3 + 0] * (1.0f - a) + sil_r * a;
+                rgb[i * 3 + 1] = rgb[i * 3 + 1] * (1.0f - a) + sil_g * a;
+                rgb[i * 3 + 2] = rgb[i * 3 + 2] * (1.0f - a) + sil_b * a;
+            }
+        }
+    }
+
+    // 3. 70 rising translucent bubble rings on the left (matching gen_loading39.py)
+    std::normal_distribution<float> bx_dist(W * 0.20f, W * 0.12f);
+    static const float kRadii[6] = {2.0f, 3.0f, 3.0f, 4.0f, 6.0f, 9.0f};
+    std::vector<float> bub_a(size_t(W) * H, 0.0f);
+    for (int bi = 0; bi < 70; ++bi) {
+        float bx = bx_dist(rng);
+        float by = uni(0.0f, float(H));
+        float rad = kRadii[rng() % 6] * sx;
+        float thick = (rad < 6.0f * sx ? 1.0f : 1.8f);
+        float alpha = uni(40.0f, 110.0f) / 255.0f;
+        int x0 = std::max(0, int(std::floor(bx - rad - 3.0f)));
+        int x1 = std::min(W - 1, int(std::ceil(bx + rad + 3.0f)));
+        int y0 = std::max(0, int(std::floor(by - rad - 3.0f)));
+        int y1 = std::min(H - 1, int(std::ceil(by + rad + 3.0f)));
+        for (int y = y0; y <= y1; ++y) {
+            for (int x = x0; x <= x1; ++x) {
+                float d = std::fabs(std::hypot(float(x) - bx, float(y) - by) - rad);
+                if (d < thick + 0.8f) {
+                    float cov = std::clamp(1.0f - std::max(0.0f, d - thick * 0.5f) / 1.1f, 0.0f, 1.0f);
+                    bub_a[size_t(y) * W + x] = std::max(bub_a[size_t(y) * W + x], cov * alpha);
+                }
+            }
+        }
+    }
+    gaussian_blur_f32(bub_a, W, H, 0.65f);
+    for (size_t i = 0; i < size_t(W) * H; ++i) {
+        float a = bub_a[i];
+        if (a > 1e-4f) {
+            rgb[i * 3 + 0] = rgb[i * 3 + 0] * (1.0f - a) + (200.0f / 255.0f) * a;
+            rgb[i * 3 + 1] = rgb[i * 3 + 1] * (1.0f - a) + (235.0f / 255.0f) * a;
+            rgb[i * 3 + 2] = rgb[i * 3 + 2] * (1.0f - a) + (255.0f / 255.0f) * a;
+        }
+    }
+
+    // 4. Elliptical vignette & convert to ImageRGBA
     ImageRGBA img;
     img.width = out_w;
     img.height = out_h;
-    img.pixels.resize(size_t(out_w) * out_h * 4);
-
-    // 1. Deep dark-ocean gradient with subtle upper-mid water sheen + subtle tinted mapicon backdrop
-    ImageRGBA icon_bg;
-    if (!mapicon.empty()) {
-        icon_bg = resize_lanczos3(mapicon, out_w, out_h);
-    }
-
-    for (uint32_t y = 0; y < out_h; ++y) {
-        float fy = float(y) / float(out_h);
-        // Deep navy gradient (Gold Master lum ~32)
-        float bg_r = 2.0f + 5.0f * std::exp(-std::pow((fy - 0.35f) / 0.28f, 2.0f));
-        float bg_g = 9.0f + 22.0f * std::exp(-std::pow((fy - 0.35f) / 0.28f, 2.0f));
-        float bg_b = 18.0f + 38.0f * std::exp(-std::pow((fy - 0.35f) / 0.28f, 2.0f));
-        for (uint32_t x = 0; x < out_w; ++x) {
-            float fx = float(x) / float(out_w);
-            float vig = 1.0f - 0.45f * (std::pow((fx - 0.5f) * 1.4f, 2.0f) + std::pow((fy - 0.45f) * 1.3f, 2.0f));
-            vig = std::clamp(vig, 0.35f, 1.0f);
-            float r = bg_r * vig, g = bg_g * vig, b = bg_b * vig;
-            if (!icon_bg.empty()) {
-                // Blend very subtle monochrome blue-tinted echo of 2001 mapicon (8% opacity)
-                const uint8_t* ip = &icon_bg.pixels[(size_t(y) * out_w + x) * 4];
-                float ilum = (0.299f * ip[0] + 0.587f * ip[1] + 0.114f * ip[2]) / 255.0f;
-                r += ilum * 6.0f * vig;
-                g += ilum * 16.0f * vig;
-                b += ilum * 26.0f * vig;
-            }
-            uint8_t* dp = &img.pixels[(size_t(y) * out_w + x) * 4];
-            dp[0] = static_cast<uint8_t>(std::clamp(std::lround(r), 0L, 255L));
-            dp[1] = static_cast<uint8_t>(std::clamp(std::lround(g), 0L, 255L));
-            dp[2] = static_cast<uint8_t>(std::clamp(std::lround(b), 0L, 255L));
-            dp[3] = 255;
+    img.pixels.resize(size_t(W) * H * 4);
+    float inv_rx = 1.0f / (W * 0.62f), inv_ry = 1.0f / (H * 0.62f);
+    for (int y = 0; y < H; ++y) {
+        float dy = (float(y) - H * 0.5f) * inv_ry;
+        float dy2 = dy * dy;
+        for (int x = 0; x < W; ++x) {
+            float dx = (float(x) - W * 0.5f) * inv_rx;
+            float r2 = dx * dx + dy2;
+            float vig = std::clamp(1.0f - std::pow(r2, 1.4f) * 0.70f, 0.25f, 1.0f);
+            size_t idx = size_t(y) * W + x;
+            img.pixels[idx * 4 + 0] = static_cast<uint8_t>(std::clamp(std::lround(rgb[idx * 3 + 0] * vig * 255.0f), 0L, 255L));
+            img.pixels[idx * 4 + 1] = static_cast<uint8_t>(std::clamp(std::lround(rgb[idx * 3 + 1] * vig * 255.0f), 0L, 255L));
+            img.pixels[idx * 4 + 2] = static_cast<uint8_t>(std::clamp(std::lround(rgb[idx * 3 + 2] * vig * 255.0f), 0L, 255L));
+            img.pixels[idx * 4 + 3] = 255;
         }
     }
 
-    // 2. Clean dark Great White shark silhouette polygon swimming right-to-left (matches Gold Master!)
-    float sx = out_w / 1920.0f, sy = out_h / 1080.0f;
-    static const std::pair<float, float> kSharkPoly[] = {
-        {740, 478}, {795, 452}, {895, 434}, {1015, 424}, {1080, 355}, {1128, 362},
-        {1110, 424}, {1225, 436}, {1325, 452}, {1372, 444}, {1455, 365}, {1472, 372},
-        {1422, 464}, {1458, 528}, {1438, 535}, {1372, 488}, {1320, 488}, {1225, 502},
-        {1135, 506}, {1095, 558}, {1048, 550}, {1030, 508}, {910, 505}, {820, 498}, {765, 490}
-    };
-    const int npts = static_cast<int>(std::size(kSharkPoly));
-    int y0_s = int(340 * sy), y1_s = int(570 * sy);
-    int x0_s = int(730 * sx), x1_s = int(1485 * sx);
-    for (int y = std::max(0, y0_s); y < std::min<int>(out_h, y1_s); ++y) {
-        float py = float(y) / sy;
-        std::vector<float> xs;
-        for (int i = 0; i < npts; ++i) {
-            auto a = kSharkPoly[i], b = kSharkPoly[(i + 1) % npts];
-            if ((a.second <= py && b.second > py) || (b.second <= py && a.second > py)) {
-                xs.push_back(a.first + (py - a.second) * (b.first - a.first) / (b.second - a.second));
-            }
-        }
-        std::sort(xs.begin(), xs.end());
-        for (size_t k = 0; k + 1 < xs.size(); k += 2) {
-            int lx = std::max(x0_s, int(xs[k] * sx));
-            int rx = std::min(x1_s, int(xs[k + 1] * sx));
-            for (int x = lx; x <= rx; ++x) {
-                uint8_t* dp = &img.pixels[(size_t(y) * out_w + x) * 4];
-                dp[0] = static_cast<uint8_t>(dp[0] * 0.28f + 1.0f);
-                dp[1] = static_cast<uint8_t>(dp[1] * 0.28f + 4.0f);
-                dp[2] = static_cast<uint8_t>(dp[2] * 0.28f + 9.0f);
-            }
-        }
-    }
+    // 5. Gold Master typography matching gen_loading39.py (leaving y>985 clear for R33 CTA!)
+    int tx = int(std::lround(W * 0.30f));
+    int ty = int(std::lround(H * 0.64f));
+    auto t_img = gdi_render_text(meta.title, L"Bahnschrift SemiBold Condensed", int(136 * sy), FW_BOLD,
+                                 int(1050 * sx), int(150 * sy), 235, 245, 250,
+                                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    blit_rgba(img, t_img, 0, 0, int(t_img.width), int(t_img.height), tx, ty, int(t_img.width), int(t_img.height));
 
-    // 3. Gold Master typography: Title + Subtitle + Tip + thin separator bar (leaving y>940 clear for CTA!)
-    std::string lo = to_lower_ascii(level_key);
-    auto it = kMeta.find(lo);
-    std::wstring w_title = L"SHARK! REMASTERED";
-    std::wstring w_loc   = L"OPEN OCEAN";
-    std::wstring w_tip   = L"TIP: Watch your oxygen. Surface early rather than late.";
-    if (it != kMeta.end()) {
-        w_title = it->second.title;
-        w_loc   = it->second.loc;
-        w_tip   = it->second.tip;
-    }
+    auto l_img = gdi_render_text(meta.loc, L"Segoe UI", int(38 * sy), FW_SEMIBOLD,
+                                 int(950 * sx), int(48 * sy), 150, 200, 220,
+                                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    blit_rgba(img, l_img, 0, 0, int(l_img.width), int(l_img.height), tx + int(4 * sx), ty + int(146 * sy),
+              int(l_img.width), int(l_img.height));
 
-    int tx = int(580 * sx);
-    auto t_img = gdi_render_text(w_title, L"Arial", int(74 * sy), FW_HEAVY, int(900 * sx), int(92 * sy),
-                                 245, 248, 255, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    blit_rgba(img, t_img, 0, 0, int(t_img.width), int(t_img.height), tx, int(745 * sy), int(t_img.width), int(t_img.height));
+    std::wstring tip_line = std::wstring(L"TIP  ") + meta.tip;
+    auto p_img = gdi_render_text(tip_line, L"Segoe UI", int(30 * sy), FW_NORMAL,
+                                 int(1200 * sx), int(42 * sy), 170, 200, 210,
+                                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX, true);
+    blit_rgba(img, p_img, 0, 0, int(p_img.width), int(p_img.height), tx, int(H * 0.905f - 62.0f * sy),
+              int(p_img.width), int(p_img.height), 1.0f, 1.0f, 1.0f, 0.90f);
 
-    auto l_img = gdi_render_text(w_loc, L"Arial", int(28 * sy), FW_SEMIBOLD, int(800 * sx), int(40 * sy),
-                                 160, 185, 210, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    blit_rgba(img, l_img, 0, 0, int(l_img.width), int(l_img.height), tx + 4, int(838 * sy), int(l_img.width), int(l_img.height));
-
-    auto p_img = gdi_render_text(w_tip, L"Arial", int(24 * sy), FW_NORMAL, int(1000 * sx), int(36 * sy),
-                                 135, 160, 185, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    blit_rgba(img, p_img, 0, 0, int(p_img.width), int(p_img.height), tx + 4, int(885 * sy), int(p_img.width), int(p_img.height));
-
-    // Crisp horizontal separator bar at y=932 (sits cleanly above the R33 CTA prompt at y=706/768 = ~990/1080)
-    int bar_y0 = int(932 * sy), bar_y1 = std::min<int>(out_h, bar_y0 + std::max(3, int(4 * sy)));
-    int bar_x0 = tx, bar_x1 = std::min<int>(out_w, int(1340 * sx));
+    // Subtle Gold Master progress track bar at y=0.905*H (cleanly above the R33 CTA prompt!)
+    int bar_y0 = int(std::lround(H * 0.905f));
+    int bar_y1 = std::min(H, bar_y0 + std::max(2, int(std::lround(3.0f * sy))));
+    int bar_x0 = tx;
+    int bar_x1 = std::min(W, int(std::lround(W * 0.70f)));
     for (int y = bar_y0; y < bar_y1; ++y) {
         for (int x = bar_x0; x < bar_x1; ++x) {
-            uint8_t* dp = &img.pixels[(size_t(y) * out_w + x) * 4];
-            dp[0] = 210; dp[1] = 228; dp[2] = 242; dp[3] = 255;
+            uint8_t* dp = &img.pixels[(size_t(y) * W + x) * 4];
+            dp[0] = static_cast<uint8_t>(std::min(255, int(dp[0]) + 175));
+            dp[1] = static_cast<uint8_t>(std::min(255, int(dp[1]) + 185));
+            dp[2] = static_cast<uint8_t>(std::min(255, int(dp[2]) + 195));
+            dp[3] = 255;
         }
     }
     return img;

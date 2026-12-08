@@ -76,10 +76,10 @@ R, I, B, S, V = T['real'], T['int'], T['bool'], T['string'], T['vector']
 def vars_(bp, lst):
     for n, t, d in lst: var(bp, n, t, d)
 SVbp = new_bp(BPD, 'BP_SharkSave', unreal.SaveGame)
-vars_(SVbp, [('GfxRes', I, '2'), ('GfxWin', I, '0'), ('GfxQual', I, '2'), ('GfxVSync', I, '1'), ('GfxBright', R, '1'), ('GfxWaterBri', R, '1'), ('GfxFOV', R, '80'), ('GfxView', I, '0'), ('GfxVeg', I, '1'), ('GfxAsset', I, '0'), ('GfxFish', I, '1'), ('GfxRTX', I, '0'), ('GfxDLSS', I, '0'), ('GfxFG', I, '0'), ('GfxNR', I, '0'),
+vars_(SVbp, [('GfxRes', I, '2'), ('GfxWin', I, '0'), ('GfxQual', I, '3'), ('GfxVSync', I, '1'), ('GfxBright', R, '1'), ('GfxWaterBri', R, '1'), ('GfxFOV', R, '80'), ('GfxView', I, '0'), ('GfxVeg', I, '1'), ('GfxAsset', I, '0'), ('GfxFish', I, '1'), ('GfxRTX', I, '0'), ('GfxDLSS', I, '0'), ('GfxFG', I, '0'), ('GfxNR', I, '0'),
              ('Hunts', I, '0'), ('Wins', I, '0'), ('TotalKills', I, '0'), ('LevelBest', ARR(R), ''), ('LevelKills', ARR(I), '')])
-vars_(SVbp, [('GameMode', I, '0'), ('EnhTool', I, '0')])
-vars_(SVbp, [('SharkRandom', I, '0'), ('SharkMin', I, '1'), ('SharkMax', I, '3'), ('SharkDeny', I, '0'), ('SharkQty31', ARR(I), ''), ('DiffSav31', I, '0'), ('LookSens28', R, '1.0'), ('InvertY28', I, '0'), ('DevMenu34', I, '0')])   # SP30 sharkpick + R28/R31/R34 qty/diff/look/dev-menu toggle
+vars_(SVbp, [('GameMode', I, '1'), ('EnhTool', I, '0')])
+vars_(SVbp, [('SharkRandom', I, '1'), ('SharkMin', I, '2'), ('SharkMax', I, '4'), ('SharkDeny', I, '0'), ('SharkQty31', ARR(I), ''), ('DiffSav31', I, '0'), ('LookSens28', R, '1.0'), ('InvertY28', I, '0'), ('DevMenu34', I, '0')])   # SP30 sharkpick + R28/R31/R34 qty/diff/look/dev-menu toggle
 BEL.compile_blueprint(SVbp); SVc = SVbp.generated_class(); SVP = CP('BP_SharkSave')
 CSVbp = new_bp(BPD, 'BP_CareerSave', unreal.SaveGame)   # C1 career progress: own SaveGame class + slot (SharkCareer, QA: -SharkCareerSlot=); BP_SharkSave / SharkSave untouched
 vars_(CSVbp, [('CareerLvl', I, '0'), ('CareerBon', I, '0')])
@@ -111,7 +111,7 @@ vars_(GMbp, [('Difficulty', R, '1'), ('MatchState', I, '0'), ('Kills', I, '0'), 
              ('StartInMenu', B, 'true'), ('ScoreTotal', R, '0'), ('DeathReason', I, '0'), ('Success', B, 'false'), ('ResultText', S, ''),
              ('WeaponIndex', I, '2'), ('TankSeconds', R, '480'), ('O2ModSum', R, '0'), ('SpeedModSum', R, '0'),
              ('Weapons', ARR(OBJ(WD)), ''), ('SharkTypes', ARR(OBJ(SD)), ''), ('Diver', OBJ(DD), ''),
-             ('MinSharks', I, '1'), ('MaxSharks', I, '3'), ('MapName', S, 'HAWAII WRECK'), ('MapDesc', S, ''),
+             ('MinSharks', I, '2'), ('MaxSharks', I, '4'), ('MapName', S, 'HAWAII WRECK'), ('MapDesc', S, ''),
              ('SpawnFish', B, 'true'), ('FishPerHerd', I, '4'), ('KillLog', S, ''), ('Now', R, '0'), ('TmpLoc', V, ''), ('TmpArr', ARR(OBJ(unreal.Actor)), ''), ('NSpawn', I, '1'), ('FreezeDistCm', R, '1200'), ('LastBiteAt', R, '-100'), ('RiseP', R, '0.75'), ('AtkVarOn', R, '0'), ('SwimV26', R, '0'), ('StalkV28', R, '1'), ('AiV29', R, '1'), ('GrabV29', R, '1')])   # S28c: StalkV28 on by default (QA s28v1: 6/6 rise bites with it on, passes 479-645 cm, natural on sheet)
 vars_(GMbp, [('SpRaw', V, ''), ('SpOK', B, 'false'), ('SpA', R, '0'), ('SpR', R, '0'), ('TmpCand', V, '')])   # los52
 vars_(GMbp, [('MissP32', R, '0.4'), ('MissR32', R, '2500'), ('MissCD32', R, '10'), ('MissGap32', R, '3'), ('MissHang32', R, '0'), ('MissChgAt', R, '-100')])   # MISS32 miss -> charge (MissP32 0 = off; one roll / nearest eligible)
@@ -137,7 +137,7 @@ vars_(GMbp, [('CareerIdx', I, '-1'), ('QuestDone', B, 'false'), ('BonusFound', B
 vars_(GMbp, [('OpenRoam36', R, '1'), ('OpenRoamSec', R, '30'), ('OpenRoamUntil', R, '0'), ('OpenRoamCancelCm', R, '850'), ('KnifeNoFlee36', R, '1'), ('SmallStalk36', R, '1'), ('PreferOrigSpawn36', R, '0')])   # R23 #24: far initial spawn + 30s opening calm before closing in!
 vars_(GMbp, [('NoRetreat71', R, '1'), ('WTier71', ARR(I), '')])   # NR71 (author): 1 = tier gate for the hit->retreat reaction on; WTier71 = tier of Weapons[i] (column of the WEAPONS grid, knife 0)
 vars_(GMbp, [('Dying', B, 'false')])
-vars_(GMbp, [('EnhOn', B, 'false'), ('EnhLine', S, ''), ('EnhFX', R, '0'), ('EnhTool', I, '0'), ('EnhTools', OBJ(unreal.Actor), ''), ('EnhClass', BEL.get_class_reference_type(unreal.Actor), '')])   # ENH19 Enhanced game mode   # DETH19: diver died, death-camera linger running (EndMission win is ignored from then on; pause menu blocked)
+vars_(GMbp, [('EnhOn', B, 'true'), ('EnhLine', S, ''), ('EnhFX', R, '0'), ('EnhTool', I, '0'), ('EnhTools', OBJ(unreal.Actor), ''), ('EnhClass', BEL.get_class_reference_type(unreal.Actor), '')])   # ENH19 Enhanced game mode   # DETH19: diver died, death-camera linger running (EndMission win is ignored from then on; pause menu blocked)
 vars_(GMbp, [('EnhLit', B, 'true')])   # ENH19b: air-bladder wash lit (false = dark level with the flashlight off)
 vars_(CAbp, [('Kind', I, '0'), ('Ext', V, '')])   # C1 career: 0 secret / 1 quest, box half extent (cm)
 BEL.compile_blueprint(CAbp)   # C1: GM StartHunt sets Kind/Ext on the spawned area, so the class must carry them before the GM graph is built
@@ -197,13 +197,13 @@ vars_(Fbp, [('Species', I, '0'), ('TintI', I, '0'), ('School', OBJ(unreal.Actor)
             ('YawVelF', R, '0'), ('PitchVelF', R, '0'), ('BankF', R, '0'), ('FishBendF', R, '0'), ('MaxYawF', R, '38'), ('AvoidYawF', R, '0'), ('AvoidPitchF', R, '0'), ('AvoidStrF', R, '0'), ('WaterZF', R, '0'),
             ('TickN27', I, '0'), ('WallHit27', B, 'false'), ('WallDist27', R, '9999'), ('WallNorm27', V, '')])   # R23..R27: smooth wide fish turns, ceiling & staggered FPS optimization
 vars_(Hbp, [('Screen', I, '0'), ('SX', R, '1'), ('SY', R, '1'), ('MX', R, '0'), ('MY', R, '0'), ('Click', B, 'false'), ('LMBPrev', B, 'false'), ('SimMX', R, '0'), ('SimMY', R, '0'), ('SimClick', B, 'false'), ('BtnScr', I, '0'),
-            ('EscPrev', B, 'false'), ('PPrev', B, 'false'), ('GM', OBJ(GMc), ''), ('DiverRef', OBJ(Dc), ''), ('Now', R, '0'), ('HudEnhOn', B, 'false'),
+            ('EscPrev', B, 'false'), ('PPrev', B, 'false'), ('GM', OBJ(GMc), ''), ('DiverRef', OBJ(Dc), ''), ('Now', R, '0'), ('HudEnhOn', B, 'true'),
             ('BtnScreen', ARR(I), ''), ('BtnId', ARR(I), ''), ('BtnBox', ARR(T['vector']), ''), ('BtnBox2', ARR(T['vector']), ''),
             ('BtnArea', ARR(T['vector']), ''), ('BtnArea2', ARR(T['vector']), ''),
             ('BtnTexN', ARR(OBJ(unreal.Texture2D)), ''), ('BtnTexS', ARR(OBJ(unreal.Texture2D)), ''), ('BtnTexP', ARR(OBJ(unreal.Texture2D)), ''),
             ('ScreenBG', ARR(OBJ(unreal.Texture2D)), ''), ('GlyphU', ARR(R), ''), ('GlyphV', ARR(R), ''), ('GlyphW', ARR(R), ''), ('GlyphH', ARR(R), ''),
             ('FontTex', ARR(OBJ(unreal.Texture2D)), ''), ('FontH', ARR(R), ''), ('Tex', ARR(OBJ(unreal.Texture2D)), ''),
-            ('MenuMsg', S, ''), ('MenuMsgUntil', R, '0'), ('Hover', I, '-1'), ('LightBlink', R, '0'), ('SetTab', I, '0'), ('GfxRes', I, '2'), ('GfxWin', I, '0'), ('GfxQual', I, '2'), ('GfxVSync', I, '1'), ('GfxBright', R, '1.0'), ('GfxWaterBri', R, '1.0'), ('SetDragI', I, '-1'), ('GfxFOV', R, '80.0'), ('GfxView', I, '0'), ('GfxVeg', I, '1'), ('GfxAsset', I, '0'), ('GfxFish', I, '1'), ('GfxRTX', I, '0'), ('GfxDLSS', I, '0'), ('GfxFG', I, '0'), ('GfxNR', I, '0')])
+            ('MenuMsg', S, ''), ('MenuMsgUntil', R, '0'), ('Hover', I, '-1'), ('LightBlink', R, '0'), ('SetTab', I, '0'), ('GfxRes', I, '2'), ('GfxWin', I, '0'), ('GfxQual', I, '3'), ('GfxVSync', I, '1'), ('GfxBright', R, '1.0'), ('GfxWaterBri', R, '1.0'), ('SetDragI', I, '-1'), ('GfxFOV', R, '80.0'), ('GfxView', I, '0'), ('GfxVeg', I, '1'), ('GfxAsset', I, '0'), ('GfxFish', I, '1'), ('GfxRTX', I, '0'), ('GfxDLSS', I, '0'), ('GfxFG', I, '0'), ('GfxNR', I, '0')])
 vars_(GMbp, [('SpPool', ARR(OBJ(SD)), ''), ('SpFirst', ARR(I), ''), ('SpCnt', ARR(I), ''), ('SpMapKeys', ARR(S), ''), ('SpMapAllow', ARR(I), ''), ('SpBaseAllow', I, '0'), ('SpAllowIdx', ARR(I), ''), ('SpPinTypes31', ARR(OBJ(SD)), ''), ('SpS', I, '0'), ('SpEff', I, '0'), ('SpRandom', B, 'false')])   # SP30 + R31 sharkpick & per-species pinned qty
 var(GMbp, 'ModSharkPool', ARR(OBJ(SD)), ''); var(GMbp, 'ModFogMats', ARR(OBJ(unreal.MaterialInterface)), ''); var(GMbp, 'ModMID', OBJ(unreal.MaterialInstanceDynamic), '')   # fix36 mods
 # C1 career: mission table (core_build/src/career.json, baked into the HUD CDO below), progress (BP_CareerSave), mission screen / equip flow
@@ -834,8 +834,8 @@ try:
         g.IF(HAS('o2'), lambda: g.set('O2ModSum', g.pure(KStr + ':Conv_StringToDouble', InString=OPT('o2'))))
         g.IF(HAS('spd'), lambda: g.set('SpeedModSum', g.pure(KStr + ':Conv_StringToDouble', InString=OPT('spd'))))
         g.IF(HAS('career'), lambda: g.set('CareerIdx', g.pure(KStr + ':Conv_StringToInt', InString=OPT('career'))))   # C1 career: mission 0..7 (HUD mission screen)
-        # CAND75r9: Set EnhOn authoritatively BEFORE StartHunt so all Enhanced systems (Great White remake, giants, ecology, soundscapes, scuba, plankton) gate cleanly on GAME MODE = ENHANCED!
-        g.set('EnhOn', g.expr('h && (m == 1)', h=HAS('gm'), m=g.pure(KStr + ':Conv_StringToInt', InString=OPT('gm'))))
+        # CAND75r9: Set EnhOn authoritatively BEFORE StartHunt so all Enhanced systems (Great White remake, giants, ecology, soundscapes, scuba, plankton) gate cleanly on GAME MODE = ENHANCED (default ON unless ?gm=0)!
+        g.set('EnhOn', g.expr('!h || (m == 1)', h=HAS('gm'), m=g.pure(KStr + ':Conv_StringToInt', InString=OPT('gm'))))
         def enh19_():   # ENH19: Enhanced game mode dive (?gm=1 from the HUD start() only when SharkSave GameMode == 1) -> B-key tools actor (staged BP_EnhTools)
             tr_ = g.pure(KM + ':MakeTransform', Location=g.vec(0.0, 0.0, 0.0), Scale=g.vec(1, 1, 1))
             b_ = g.call(GS + ':BeginDeferredActorSpawnFromClass', ActorClass=g.get('EnhClass'), SpawnTransform=tr_, CollisionHandlingOverride='AlwaysSpawn')
@@ -1912,7 +1912,6 @@ try:
                     g.call(SCP + ':TakeHit', self=gso31_, Dir=22.0, DRate=0.0, DLen=0.0, DDelay=0.0, HitLoc=gsl31_, UseZones=False)
                     w_a31_ = g.oget(g.get('GM'), 'Weapons', GCP)
                     g.IF(g.expr('n > 0', n=g.pure(KA + ':Array_Length', TargetArray=w_a31_)), lambda: g.play(g.oget(g.pure(KA + ':Array_Get', TargetArray=w_a31_, Index=0)['Item'], 'FireSound', WDP)))
-                    g.call(DCP + ':ShowMsg', Text='KNIFE COUNTER! BROKE FREE!', Secs=2.0)
                     g.call(KS + ':PrintString', InString='[grab31] knife counterattack escape', bPrintToScreen=False, bPrintToLog=True)
                 def gc_weapon31():
                     w31_ = g.get('W')
@@ -1920,7 +1919,6 @@ try:
                     g.IF(g.expr('Ammo > 0'), lambda: g.set('Ammo', g.expr('Ammo - 1')))
                     g.set('WState', 1); g.set('WTimer', 1.0)
                     g.play(g.oget(w31_, 'FireSound', WDP))
-                    g.call(DCP + ':ShowMsg', Text='COUNTERATTACK! BROKE FREE!', Secs=2.0)
                     g.call(KS + ':PrintString', InString='[grab31] weapon counterattack escape', bPrintToScreen=False, bPrintToLog=True)
                 if use_knife:
                     gc_knife31()
@@ -4224,11 +4222,11 @@ for n_, t_, d_ in [('TxCX', R, '0'), ('TxW', R, '0'), ('TxK', R, '1'), ('TxChars
                    ('PaIdx', I, '0'), ('PaPrev', I, '-1'), ('PaShown', B, 'false'), ('PaName', ARR(S), ''), ('PaLat', ARR(S), ''), ('PaDesc', ARR(S), ''), ('PaAggr', ARR(I), ''), ('PaSp', ARR(OBJ(SD)), ''),
                    ('PaActor', OBJ(unreal.SkeletalMeshActor), ''), ('PaLight75', OBJ(unreal.PointLight), ''), ('ViewTexG', TX, ''), ('ViewTexV', TX, ''), ('ViewTexDrop', TX, ''), ('ViewTexFog', TX, ''), ('ViewTexBlood', TX, ''), ('LoadTex', ARR(TX), ''), ('LoadIdx', I, '-1'), ('LoadTI', I, '-1'), ('LoadOpts', S, ''), ('LoadFrames', I, '0'), ('LoadT0', R, '-100'), ('MapOpt', ARR(S), ''), ('MapTitle', ARR(S), ''), ('EqPage', I, '0'), ('EqPages', ARR(I), '')]:   # fix36 mods + CAND75r8/r11 mask FX
     var(Hbp, n_, t_, d_)
-for n_, t_, d_ in [('GameMode', I, '0'), ('EnhTool', I, '0'), ('EnhHover', I, '-1'), ('EnhLast', B, 'false'), ('EnhIcon', ARR(TX), ''), ('EnhName', ARR(S), ''), ('EnhDesc', ARR(S), ''),
+for n_, t_, d_ in [('GameMode', I, '1'), ('EnhTool', I, '0'), ('EnhHover', I, '-1'), ('EnhLast', B, 'false'), ('EnhIcon', ARR(TX), ''), ('EnhName', ARR(S), ''), ('EnhDesc', ARR(S), ''),
                    ('EnhCellTex', TX, ''), ('EnhCellSel', TX, ''), ('EnhFrameTex', TX, ''), ('EnhCapTex', TX, ''), ('EnhBgTex', TX, ''), ('EnhBubTex', TX, '')]:   # ENH19 Enhanced game mode
     var(Hbp, n_, t_, d_)
 vars_(Hbp, [('EnhCols', I, '3')])
-vars_(Hbp, [('SharkRandom', I, '0'), ('SharkMin', I, '1'), ('SharkMax', I, '3'), ('SharkDeny', I, '0'), ('SharkQty31', ARR(I), ''), ('DiffSav31', I, '0'),
+vars_(Hbp, [('SharkRandom', I, '1'), ('SharkMin', I, '2'), ('SharkMax', I, '4'), ('SharkDeny', I, '0'), ('SharkQty31', ARR(I), ''), ('DiffSav31', I, '0'),
             ('ShkCfgOpen31', B, 'false'), ('ShkCfgRow31', I, '0'), ('ShkCfgFoot31', I, '1'), ('ShkCfgSum31', I, '0'),
             ('EqZone31', I, '1'), ('EqCell31', I, '0'), ('EqToolFoc31', I, '0'), ('EqBot31', I, '1'),
             ('R32PanelTex', TX, ''), ('R32BtnTex', TX, ''), ('R32BtnGoldTex', TX, ''), ('R32PillTex', TX, ''),
@@ -4353,12 +4351,10 @@ try:
         sq_s3_ = g.expr('a + b + c', a=sqv31_[6], b=sqv31_[7], c=sqv31_[8])
         sq_tot31_ = g.expr('a + b + c', a=sq_s1_, b=sq_s2_, c=sq_s3_)
         sq_str31_ = cat(g, i2s(g, sqv31_[0]), '+', i2s(g, sqv31_[1]), '+', i2s(g, sqv31_[2]), '+', i2s(g, sqv31_[3]), '+', i2s(g, sqv31_[4]), '+', i2s(g, sqv31_[5]), '+', i2s(g, sqv31_[6]), '+', i2s(g, sqv31_[7]), '+', i2s(g, sqv31_[8]))
-        srnd_a31_ = g.expr('(SharkRandom == 1) || (SharkDeny != 0)')
-        srnd_b31_ = g.expr('(SharkMin != 1) || (SharkMax != 3) || (qt > 0)', qt=sq_tot31_)
-        srnd_on31_ = g.expr('(a || b) && (CarSel < 0)', a=srnd_a31_, b=srnd_b31_)
+        srnd_on31_ = g.expr('CarSel < 0')
         opts = cat(g, huntopt(), '?w=', i2s(g, aget(g, 'EqVal', esel(0))), '?tank=', i2s(g, aget(g, 'EqVal', esel(1))), '?o2=', f2s(g, o2), '?spd=', f2s(g, spd), aget(g, 'MapOpt', g.get('MapIdx')), g.pure(KM + ':SelectString', A=cat(g, '?career=', i2s(g, g.get('CarSel'))), B='', bPickA=g.expr('CarSel >= 0')),
-                   g.pure(KM + ':SelectString', A=cat(g, '?gm=1?tool=', i2s(g, g.pure(KM + ':Clamp', Value=g.get('EnhTool'), Min=0, Max=2))), B='', bPickA=g.expr('GameMode == 1')),   # C1 career + ENH19 game mode
-                   g.pure(KM + ':SelectString', A=cat(g, '?srnd=1?smin=', i2s(g, g.get('SharkMin')), '?smax=', i2s(g, g.get('SharkMax')), '?sden=', i2s(g, g.get('SharkDeny')), '?sqty=', sq_str31_), B='', bPickA=srnd_on31_))   # R31: honor custom shark counts, ON/OFF & per-species qty!
+                   g.pure(KM + ':SelectString', A=cat(g, '?gm=1?tool=', i2s(g, g.pure(KM + ':Clamp', Value=g.get('EnhTool'), Min=0, Max=2))), B='?gm=0', bPickA=g.expr('GameMode == 1')),   # C1 career + ENH19 game mode
+                   g.pure(KM + ':SelectString', A=cat(g, '?srnd=1?smin=', i2s(g, g.get('SharkMin')), '?smax=', i2s(g, g.get('SharkMax')), '?sden=', i2s(g, g.get('SharkDeny')), '?sqty=', sq_str31_), B='', bPickA=srnd_on31_))   # R31: honor random mission defaults (Min=2, Max=4, all species) & custom overrides!
         g.set('LoadOpts', opts); g.set('LoadIdx', g.get('MapIdx')); g.set('LoadTI', g.pure(KA + ':Array_Find', TargetArray=g.get('MapLevels'), ItemToFind=aget(g, 'MapLevels', g.get('MapIdx')))); g.set('LoadFrames', 0); g.set('LoadAnyPrev30', True)
         g.set('LoadTipIdx30', g.pure(KM + ':RandomIntegerInRange', Min=0, Max=g.pure(KM + ':Max', A=0, B=g.expr('n - 1', n=g.pure(KA + ':Array_Length', TargetArray=g.get('LoadTips30'))))))
         g.set('Screen', 14)   # fix38 + R30: loading screen with diver tips -> press any button to launch
@@ -4394,7 +4390,7 @@ try:
         g_.IF(g_.pure(KS + ':IsValid', Object=g_.get('GM')),
               lambda: g_.call(GCP + ':ApplyUserBri', self=g_.get('GM'), Bri=g_.get('GfxBright'), WBri=g_.get('GfxWaterBri')),
               lambda: g_.call(KS + ':ExecuteConsoleCommand', Command=cat(g_, 'gamma ', f2s(g_, g_.expr('GfxBright * 2.2'))), SpecificPlayer=pc_b))
-    on(4, [3], lambda: (g.set('GfxRes', 2), g.set('GfxWin', 0), g.set('GfxQual', 2), g.set('GfxVSync', 1), g.set('GfxBright', 1.0), g.set('GfxWaterBri', 1.0), g.set('GfxFOV', 80.0), g.set('GfxView', 0), g.set('GfxRTX', 0), g.set('GfxDLSS', 0), g.set('GfxFG', 0), g.set('GfxNR', 0), g.set('GfxVeg', 1), g.set('GfxAsset', 0), g.set('GfxFish', 1), g.set('LookSens28', 1.0), g.set('InvertY28', 0), g.set('LookSync28', False), g.set('DevMenu34', 0), g.call(HCP + ':ApplyGfx'), g.call(HCP + ':ApplyVeg'), g.call(HCP + ':ApplyAssets'), g.call(HCP + ':ApplyFish'), g.call(HCP + ':WriteSave'), msg('DEFAULTS RESTORED')()))
+    on(4, [3], lambda: (g.set('GameMode', 1), g.set('GfxRes', 2), g.set('GfxWin', 0), g.set('GfxQual', 3), g.set('GfxVSync', 1), g.set('GfxBright', 1.0), g.set('GfxWaterBri', 1.0), g.set('GfxFOV', 80.0), g.set('GfxView', 0), g.set('GfxRTX', 0), g.set('GfxDLSS', 0), g.set('GfxFG', 0), g.set('GfxNR', 0), g.set('GfxVeg', 1), g.set('GfxAsset', 0), g.set('GfxFish', 1), g.set('LookSens28', 1.0), g.set('InvertY28', 0), g.set('LookSync28', False), g.set('DevMenu34', 0), g.call(HCP + ':ApplyGfx'), g.call(HCP + ':ApplyVeg'), g.call(HCP + ':ApplyAssets'), g.call(HCP + ':ApplyFish'), g.call(HCP + ':WriteSave'), msg('DEFAULTS RESTORED')()))
     on(4, [4], msg('PROFILE SYSTEM: USE WINDOWS ACCOUNT SAVE'))
     def apply_gfx():
         # real apply: GameUserSettings + r.SetRes / scalability / gamma / fov (verified to stick)
@@ -4495,7 +4491,9 @@ try:
         g.set('GfxNR', 0)
         for v_ in ENH19V: g.set(v_, g.oget(g.get('Sav'), v_, SVP))
         g.set('GameMode', g.pure(KM + ':Clamp', Value=g.get('GameMode'), Min=0, Max=1)); g.set('EnhTool', g.pure(KM + ':Clamp', Value=g.get('EnhTool'), Min=0, Max=2))
-        g.set('SharkRandom', g.pure(KM + ':Clamp', Value=g.get('SharkRandom'), Min=0, Max=1)); g.set('SharkMin', g.pure(KM + ':Clamp', Value=g.get('SharkMin'), Min=1, Max=8)); g.set('SharkMax', g.pure(KM + ':Clamp', Value=g.get('SharkMax'), Min=1, Max=8))   # SP30
+        g.IF(g.expr('SharkMin < 1'), lambda: g.set('SharkMin', 2))
+        g.IF(g.expr('SharkMax < 1'), lambda: g.set('SharkMax', 4))
+        g.set('SharkRandom', 1); g.set('SharkMin', g.pure(KM + ':Clamp', Value=g.get('SharkMin'), Min=1, Max=8)); g.set('SharkMax', g.pure(KM + ':Clamp', Value=g.pure(KM + ':Max', A=g.get('SharkMax'), B=g.get('SharkMin')), Min=1, Max=8))   # SP30
         g.set('DiffSav31', g.pure(KM + ':Clamp', Value=g.get('DiffSav31'), Min=0, Max=3))
         g.set('DevMenu34', g.pure(KM + ':Clamp', Value=g.get('DevMenu34'), Min=0, Max=1))
         def restore_diff34():
@@ -4510,11 +4508,13 @@ try:
     ex_ = g.call(GS + ':DoesSaveGameExist', SlotName='SharkSave', UserIndex=0)['ReturnValue']
     g.IF(ex_, ld_, mk_)
     g.call(KA + ':Array_Resize', TargetArray=g.get('SharkQty31'), Size=9)
+    g.set('ShkCfgSum31', 0)
+    g.FOR(0, 8, lambda qi: g.set('ShkCfgSum31', g.expr('ShkCfgSum31 + q', q=aget(g, 'SharkQty31', qi))))
     def rs_():
         g.call(KA + ':Array_Resize', TargetArray=g.oget(g.get('Sav'), 'LevelBest', SVP), Size=17)
         g.call(KA + ':Array_Resize', TargetArray=g.oget(g.get('Sav'), 'LevelKills', SVP), Size=17)
         g.call(KA + ':Array_Resize', TargetArray=g.oget(g.get('Sav'), 'SharkQty31', SVP), Size=9)
-        g.call(KS + ':PrintString', InString=cat(g, '[save] loaded found=', g.pure(KStr + ':Conv_BoolToString', InBool=g.get('SavFound')), ' hunts=', i2s(g, g.oget(g.get('Sav'), 'Hunts', SVP)), ' res=', i2s(g, g.get('GfxRes')), ' q=', i2s(g, g.get('GfxQual'))), bPrintToScreen=False, bPrintToLog=True)
+        g.call(KS + ':PrintString', InString=cat(g, '[save] loaded found=', g.pure(KStr + ':Conv_BoolToString', InBool=g.get('SavFound')), ' hunts=', i2s(g, g.oget(g.get('Sav'), 'Hunts', SVP)), ' res=', i2s(g, g.get('GfxRes')), ' q=', i2s(g, g.get('GfxQual')), ' gm=', i2s(g, g.get('GameMode')), ' smin=', i2s(g, g.get('SharkMin')), ' smax=', i2s(g, g.get('SharkMax')), ' sden=', i2s(g, g.get('SharkDeny'))), bPrintToScreen=False, bPrintToLog=True)
     g.IF(g.pure(KS + ':IsValid', Object=g.get('Sav')), rs_)
     g.set('MapIdx', g.pure(KM + ':Clamp', Value=g.get('MapIdx'), Min=0, Max=g.pure(KM + ':Max', A=0, B=g.expr('n - 1', n=g.pure(KA + ':Array_Length', TargetArray=g.get('MapLevels'))))))
     g.call(HCP + ':EqFix')
@@ -4523,7 +4523,7 @@ try:
         for v_ in GFXV: g.oset(g.get('Sav'), v_, g.get(v_), SVP)
         for v_ in ENH19V: g.oset(g.get('Sav'), v_, g.get(v_), SVP)
         g.call(GS + ':SaveGameToSlot', SaveGameObject=g.get('Sav'), SlotName='SharkSave', UserIndex=0)
-        g.call(KS + ':PrintString', InString=cat(g, '[save] written hunts=', i2s(g, g.oget(g.get('Sav'), 'Hunts', SVP)), ' res=', i2s(g, g.get('GfxRes'))), bPrintToScreen=False, bPrintToLog=True)
+        g.call(KS + ':PrintString', InString=cat(g, '[save] written hunts=', i2s(g, g.oget(g.get('Sav'), 'Hunts', SVP)), ' res=', i2s(g, g.get('GfxRes')), ' q=', i2s(g, g.get('GfxQual')), ' gm=', i2s(g, g.get('GameMode')), ' smin=', i2s(g, g.get('SharkMin')), ' smax=', i2s(g, g.get('SharkMax')), ' sden=', i2s(g, g.get('SharkDeny'))), bPrintToScreen=False, bPrintToLog=True)
     g.IF(g.pure(KS + ':IsValid', Object=g.get('Sav')), wr_)
     g = h_rec
     def rec_():
@@ -4751,41 +4751,39 @@ try:
                 lambda: g.set('GfxQual', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxQual + 3'), B=4)))
             row(4, 325.5, 'VSYNC', g.pure(KM + ':SelectString', A='ON', B='OFF', bPickA=g.expr('GfxVSync == 1')),
                 lambda: g.set('GfxVSync', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxVSync + 1'), B=2)))
-            draw_bri_slider(352.0, 'BRIGHTNESS', 'GfxBright', 0, 430.0, 180.0, 616.0, 646.0, 160.0, 812.0, 840.0, gp_foc=g.expr('GPMode27 && (SetRow28 == 5)'))
-            draw_bri_slider(378.5, 'UW BRIGHTNESS', 'GfxWaterBri', 1, 430.0, 180.0, 616.0, 646.0, 160.0, 812.0, 840.0, gp_foc=g.expr('GPMode27 && (SetRow28 == 6)'))
-            row(7, 405.0, 'FOV', cat(g, i2s(g, g.pure(KM + ':Round', A=g.get('GfxFOV'))), ' DEG'),
+            row(5, 352.0, 'FOV', cat(g, i2s(g, g.pure(KM + ':Round', A=g.get('GfxFOV'))), ' DEG'),
                 lambda: g.set('GfxFOV', g.pure(KM + ':SelectFloat', A=70.0, B=g.expr('GfxFOV + 5.0'), bPickA=g.expr('GfxFOV + 5.0 > 100.0'))),
                 lambda: g.set('GfxFOV', g.pure(KM + ':SelectFloat', A=100.0, B=g.expr('GfxFOV - 5.0'), bPickA=g.expr('GfxFOV - 5.0 < 70.0'))))
             # fix33: VIEW overlay (0 Original / 1 Goggles / 2 Vignette) - live (DrawGame reads GfxView each frame) and saved at once
             vlab = g.pure(KM + ':SelectString', A='ORIGINAL', B=g.pure(KM + ':SelectString', A='GOGGLES', B='VIGNETTE', bPickA=g.expr('GfxView == 1')), bPickA=g.expr('GfxView == 0'))
-            row(8, 431.5, 'VIEW', vlab,
+            row(6, 378.5, 'VIEW', vlab,
                 lambda: (g.set('GfxView', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxView + 1'), B=3)), g.call(HCP + ':WriteSave'),
                          g.call(KS + ':PrintString', InString=cat(g, '[view] set ', i2s(g, g.get('GfxView'))), bPrintToScreen=False, bPrintToLog=True)),
                 lambda: (g.set('GfxView', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxView + 2'), B=3)), g.call(HCP + ':WriteSave'),
                          g.call(KS + ':PrintString', InString=cat(g, '[view] set ', i2s(g, g.get('GfxView'))), bPrintToScreen=False, bPrintToLog=True)))
             # fix35: DLSS / FRAME GEN / DLSS 5 rows (applied with OK via ApplyGfx, saved in SharkSave)
             dlab = g.pure(KM + ':SelectString', A='OFF', B=g.pure(KM + ':SelectString', A='DLAA', B=g.pure(KM + ':SelectString', A='QUALITY', B=g.pure(KM + ':SelectString', A='BALANCED', B='PERFORMANCE', bPickA=g.expr('GfxDLSS == 3')), bPickA=g.expr('GfxDLSS == 2')), bPickA=g.expr('GfxDLSS == 1')), bPickA=g.expr('GfxDLSS == 0'))
-            row(9, 458.0, 'DLSS', dlab,
+            row(7, 405.0, 'DLSS', dlab,
                 lambda: g.set('GfxDLSS', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxDLSS + 1'), B=5)),
                 lambda: g.set('GfxDLSS', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxDLSS + 4'), B=5)))
             flab = g.pure(KM + ':SelectString', A='OFF', B=g.pure(KM + ':SelectString', A='2X', B=g.pure(KM + ':SelectString', A='3X', B='4X', bPickA=g.expr('GfxFG == 2')), bPickA=g.expr('GfxFG == 1')), bPickA=g.expr('GfxFG == 0'))
-            row(10, 484.5, 'FRAME GEN', flab,
+            row(8, 431.5, 'FRAME GEN', flab,
                 lambda: g.set('GfxFG', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxFG + 1'), B=4)),
                 lambda: g.set('GfxFG', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxFG + 3'), B=4)))
             # fix34: RTX EFFECTS (0 off / 1 on)
-            row(11, 511.0, 'RTX EFFECTS', g.pure(KM + ':SelectString', A='ON', B='OFF', bPickA=g.expr('GfxRTX == 1')),
+            row(9, 458.0, 'RTX EFFECTS', g.pure(KM + ':SelectString', A='ON', B='OFF', bPickA=g.expr('GfxRTX == 1')),
                 lambda: (g.set('GfxRTX', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxRTX + 1'), B=2)), g.call(HCP + ':ApplyRTX'), g.call(HCP + ':WriteSave')))
             # fix37 veg: VEGETATION 0 Default / 1 Dense / 2 More Dense
             glab = g.pure(KM + ':SelectString', A='DEFAULT', B=g.pure(KM + ':SelectString', A='DENSE', B='MORE DENSE', bPickA=g.expr('GfxVeg == 1')), bPickA=g.expr('GfxVeg == 0'))
-            row(12, 537.5, 'VEGETATION', glab,
+            row(10, 484.5, 'VEGETATION', glab,
                 lambda: (g.set('GfxVeg', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxVeg + 1'), B=3)), g.call(HCP + ':WriteSave'), g.call(HCP + ':ApplyVeg')),
                 lambda: (g.set('GfxVeg', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxVeg + 2'), B=3)), g.call(HCP + ':WriteSave'), g.call(HCP + ':ApplyVeg')))
             # fix45 fish: FISH DENSITY 0 Original / 1 Dense / 2 More Dense
             flab45 = g.pure(KM + ':SelectString', A='ORIGINAL', B=g.pure(KM + ':SelectString', A='DENSE', B='MORE DENSE', bPickA=g.expr('GfxFish == 1')), bPickA=g.expr('GfxFish == 0'))
-            row(13, 564.0, 'FISH DENSITY', flab45,
+            row(11, 511.0, 'FISH DENSITY', flab45,
                 lambda: (g.set('GfxFish', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxFish + 1'), B=3)), g.call(HCP + ':WriteSave'), g.call(HCP + ':ApplyFish')),
                 lambda: (g.set('GfxFish', g.pure(KM + ':Percent_IntInt', A=g.expr('GfxFish + 2'), B=3)), g.call(HCP + ':WriteSave'), g.call(HCP + ':ApplyFish')))
-            g.IF(g.expr('!GPMode27'), lambda: tx(g, 'DRAG SLIDERS FOR LIVE PREVIEW - OK APPLIES ALL', 430.0, 612.0, 470.0, 0.40, 0, (1.0, 0.85, 0.2, 1.0), 1.8))
+            g.IF(g.expr('!GPMode27'), lambda: tx(g, 'CLICK TO CYCLE OPTIONS - OK APPLIES ALL', 430.0, 612.0, 470.0, 0.40, 0, (1.0, 0.85, 0.2, 1.0), 1.8))
         def sound():
             tx(g, 'SOUND: USE SYSTEM VOLUME', 430.0, 250.0, 400.0, 0.5, 0, (1.0, 1.0, 1.0, 1.0), 2.0)
             tx(g, 'MENU / HUNT THEMES PLAY IN-GAME', 430.0, 280.0, 400.0, 0.42, 0, (0.7, 0.85, 1.0, 1.0), 2.0)
@@ -5083,7 +5081,7 @@ try:
         # R32+R33: Native frosted ocean-glass CUSTOMIZE SHARKS button directly on Random Mission level select (shifted 4px up for clean gap above bottom bar!)
         def draw_shk_btn31():
             in_cs_ = g.expr('(MX >= 358.0) && (MX <= 666.0) && (MY >= 656.0) && (MY <= 696.0)')
-            is_cust_ = g.expr('(SharkRandom == 1) || (SharkDeny != 0) || (SharkMin != 1) || (SharkMax != 3)')
+            is_cust_ = g.expr('(SharkDeny != 0) || (SharkMin != 2) || (SharkMax != 4) || (ShkCfgSum31 > 0)')
             g.IF(g.expr('a || b', a=in_cs_, b=is_cust_),
                  lambda: im(g, g.get('R32BtnGoldTex'), 358.0, 656.0, 666.0, 696.0, c=(1.0, 1.0, 1.0, 1.0)),
                  lambda: im(g, g.get('R32BtnTex'), 358.0, 656.0, 666.0, 696.0, c=(1.0, 1.0, 1.0, 0.96)))
@@ -5259,7 +5257,7 @@ try:
             tx(g, lbl, bx + 8.0, 601.0, bw - 16.0, 0.38, 1, (1.0, g.pure(KM + ':SelectFloat', A=0.90, B=1.0, bPickA=hl_f_), g.pure(KM + ':SelectFloat', A=0.28, B=1.0, bPickA=hl_f_), 1.0), 1.2)
             g.IF(g.expr('(a && Click) || (b && GPAFire28)', a=in_f_, b=is_gp_foc), on_go)
         def do_shk_rst31():
-            g.set('SharkRandom', 0); g.set('SharkMin', 1); g.set('SharkMax', 3); g.set('SharkDeny', 0)
+            g.set('SharkRandom', 1); g.set('SharkMin', 2); g.set('SharkMax', 4); g.set('SharkDeny', 0); g.set('ShkCfgSum31', 0)
             g.FOR(0, 8, lambda qi: g.call(KA + ':Array_Set', TargetArray=g.get('SharkQty31'), Index=qi, Item=0, bSizeToFit=False))
             g.call(HCP + ':WriteSave'); g.play(SND('int_click'), 0.28)
         def do_shk_done31():
@@ -5517,13 +5515,6 @@ try:
                  lambda: im(g, g.get('G35Vig'), x0_, y0_, x1_, y1_, 0.0, 0.0, 1.0, 1.0, (0.72, 0.14, 0.14, va_)),
                  lambda: im(g, g.get('G29Vig'), x0_, y0_, x1_, y1_, 0.0, 0.0, 1.0, 1.0, (0.72, 0.14, 0.14, va_)))
         g.IF(g.pure(KM + ':BooleanAND', A=g.expr('(Now - t) < 3.0', t=D('GrabT0')), B=g.pure(KS + ':IsValid', Object=g.get('G29Vig'))), g29hud)   # GRAB29
-        # R32 (Bug 00317): Unconditional high-visibility counterattack escape prompt using feathered horizon-glow ribbon ON TOP of all overlays in clear center-lower view lens!
-        def grab_prompt31():
-            pa31_ = g.expr('0.76 + 0.24 * sin(Now * 9.0)')
-            im(g, g.get('R32GlowTex'), 172.0, 466.0, 852.0, 524.0, c=(1.0, 0.26, 0.16, pa31_))
-            ptxt31_ = g.pure(KM + ':SelectString', A='PRESS RT (SHOOT) OR Y (KNIFE) TO BREAK FREE!', B='CLICK LMB (SHOOT) OR RMB (KNIFE) TO BREAK FREE!', bPickA=g.get('GPMode27'))
-            tx(g, ptxt31_, 190.0, 484.0, 644.0, 0.44, 1, (1.0, 0.92, 0.30, pa31_), 1.5)
-        g.IF(D('Grabbed'), grab_prompt31)
     g.IF(g.expr('dv && !(gm && hh)', dv=g.pure(KS + ':IsValid', Object=g.get('DiverRef')), gm=g.pure(KS + ':IsValid', Object=g.get('GM')), hh=g.oget(g.get('GM'), 'DevHideHUD', GCP)), hud)
     # ---- CAND75r5: DrawDev (F8 Paused 5-Tab Mouse+Keyboard Dev Studio + Live Telemetry + F12 Interactive Circle & Note Bug Reporter!)
     g = h_dev
@@ -5963,7 +5954,7 @@ try:
         glb_h = kd('Gamepad_LeftShoulder'); grb_h = kd('Gamepad_RightShoulder')
         def gp_set_nav28():
             # Native Settings row-snapping & slider/option adjustment (zero pixel-hunting!)
-            max_r = g.pure(KM + ':SelectInt', A=13, B=g.pure(KM + ':SelectInt', A=0, B=g.pure(KM + ':SelectInt', A=3, B=0, bPickA=g.expr('SetTab == 2')), bPickA=g.expr('SetTab == 1')), bPickA=g.expr('SetTab == 0'))
+            max_r = g.pure(KM + ':SelectInt', A=11, B=g.pure(KM + ':SelectInt', A=0, B=g.pure(KM + ':SelectInt', A=3, B=0, bPickA=g.expr('SetTab == 2')), bPickA=g.expr('SetTab == 1')), bPickA=g.expr('SetTab == 0'))
             up_v = g.expr('u || (ly > 0.48)', u=dpu_h, ly=ly_h)
             dn_v = g.expr('d || (ly < (0.0 - 0.48))', d=dpd_h, ly=ly_h)
             lf_v = g.expr('l || (lx < (0.0 - 0.48))', l=dpl_h, lx=lx_h)
@@ -6485,7 +6476,7 @@ try:
         "DON'T LINGER AROUND YOUR OWN BAIT DROPS.",
         'BANGSTICKS, WHILE POWERFUL, REQUIRE YOU TO BE|DANGEROUSLY CLOSE TO USE EFFECTIVELY.',
         'MOST MAPS HAVE SECRETS TO FIND IN CAREER MODE.|FIND THEM TO UNLOCK NEW GEAR.',
-        'AIM FOR THE HEAD - HEADSHOTS DEAL MASSIVE EXTRA|DAMAGE TO GREAT WHITES AND MEGALODONS.',
+        'AIM FOR THE HEAD - HEADSHOTS DEAL MASSIVE EXTRA|DAMAGE TO GREAT WHITES AND LARGE SHARKS.',
     ])
     log('R30 xbox/tips cdo', bool(_xbg30), bool(_xbd30))
     # fix34: HQ caustics light function
@@ -6590,7 +6581,7 @@ try:
         _ar_dev = unreal.AssetRegistryHelpers.get_asset_registry()
         _w_assets = _ar_dev.get_assets_by_path('/Game/Shark/Water/Materials', recursive=True)
         _top_by_name = {str(a.asset_name): str(a.package_name) for a in _w_assets if str(a.asset_name).startswith('MI_WaterTop_')}
-        _scat_def = unreal.load_asset('/Game/Shark/Water/Materials/M_PP_Scatter') if eal.does_asset_exist('/Game/Shark/Water/Materials/M_PP_Scatter') else None
+        _scat_def = next((unreal.load_asset(p_) for p_ in ('/Game/Shark/Levels/Common/Materials/M_PP_Scatter', '/Game/Shark/Water/Materials/M_PP_Scatter') if eal.does_asset_exist(p_)), None)
         _dev_lvls = ['TahitiIsland', 'HawaiiWreck', 'RockGate', 'AfricaReef', 'CaribicReef', 'MontereyReef', 'PalauReef', 'CrackCanyon',
                      'AjantaTemple', 'AustraliaReef', 'CaliforniaBeach', 'CaribicWreck', 'CubaCaves', 'FloridaPlatform', 'Mystery', 'RhodosTemple', 'SunkenCity']
         _dk, _dpp, _dsf, _dtop, _dsc = [], [], [], [], []
@@ -6613,7 +6604,7 @@ try:
                 if ('_' + _ln.lower() + '_') in ('_' + _tn.lower() + '_') or _tn.lower().endswith('_' + _ln.lower()):
                     if _tp not in _tp_cands: _tp_cands.append(_tp)
             _tp_m = _find_lvl_mat(_ln, _tp_cands, 'M_WaterTop_Real')
-            _sc_m = _find_lvl_mat(_ln, ['/Game/Shark/Levels/%s/Water/MI_PP_Scatter' % _ln, '/Game/Shark/Water/Materials/MI_PP_Scatter_%s' % _ln], 'M_PP_Scatter') or _scat_def
+            _sc_m = _find_lvl_mat(_ln, ['/Game/Shark/Levels/Common/Materials/MI_PP_Scatter_%s' % _ln, '/Game/Shark/Levels/%s/Water/MI_PP_Scatter' % _ln, '/Game/Shark/Water/Materials/MI_PP_Scatter_%s' % _ln], 'M_PP_Scatter') or _scat_def
             _dk.append('L_' + _ln); _dpp.append(_pp_m); _dsf.append(_sf_m); _dtop.append(_tp_m); _dsc.append(_sc_m)
         gcdo.set_editor_property('DevLvlKeys', _dk)
         gcdo.set_editor_property('DevPPMats', _dpp)

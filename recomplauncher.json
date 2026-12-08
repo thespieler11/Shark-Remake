@@ -25,11 +25,6 @@
       ],
       "dumps": [
         {
-          "name": "Shark! Hunting the Great White (2001 PC) - Shark!.ISO",
-          "size": 150204416,
-          "crc32": "108c75eb"
-        },
-        {
           "name": "Shark! Hunting the Great White (2001 PC) - shark_base.zipfs",
           "size": 112910610,
           "crc32": "1df904cf"

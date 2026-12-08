@@ -40,7 +40,7 @@
 namespace fs = std::filesystem;
 
 static constexpr const char* kContractVersion  = "1.0.0";
-static constexpr const char* kExtractorVersion = "1.0.1";
+static constexpr const char* kExtractorVersion = "1.0.4.1";
 
 namespace {
 
@@ -726,7 +726,7 @@ bool process_texture_task(const shark::VirtualFS& vfs, const fs::path& stage_dir
 
     // Stylized Gold Master 1920x1080 deep-ocean loading cards (`loading_from_mapicon`)
     if (t.recipe == "loading_from_mapicon") {
-        auto card = shark::build_stylized_loading_card(img, t.level_key, t.orig_w, t.orig_h);
+        auto card = shark::build_stylized_loading_card(vfs, img, t.level_key, t.orig_w, t.orig_h);
         return shark::save_png_file(stage_dir / fs::path(t.cache_relpath), card, false);
     }
 
@@ -752,19 +752,18 @@ bool process_texture_task(const shark::VirtualFS& vfs, const fs::path& stage_dir
     }
 
     if (is_normal) {
-        float fine = 2.0f, med = 1.1f, macro = 0.6f;
-        if (t.recipe == "derive_normal_n23") { fine = 1.6f; med = 0.7f; macro = 0.3f; }
-        else if (t.recipe == "derive_normal_n24") { fine = 2.2f; med = 1.0f; macro = 0.5f; }
-        else if (t.recipe == "derive_normal_shark") { fine = 1.4f; med = 0.9f; macro = 0.4f; }
+        // Subtle Gold Master s28t_mk.py multi-band normal strength (T_sand1_N std ~1.0-3.0, zero harsh Sobel artifacts)
+        float fine = 0.45f, med = 0.28f, macro = 0.15f;
+        if (t.recipe == "derive_normal_n23") { fine = 0.40f; med = 0.22f; macro = 0.10f; }
+        else if (t.recipe == "derive_normal_n24") { fine = 0.55f; med = 0.30f; macro = 0.14f; }
+        else if (t.recipe == "derive_normal_shark") { fine = 0.42f; med = 0.26f; macro = 0.12f; }
         shark::ImageRGBA nrm = shark::synthesize_multiscale_normal(img, fine, med, macro, t.flip_green);
         return shark::save_png_file(stage_dir / fs::path(t.cache_relpath), nrm, false);
     }
 
     if (t.recipe == "albedo_upscale_4x") {
-        shark::apply_unsharp_mask(img, 0.42f);
-        uint32_t seed = shark::crc32_bytes(reinterpret_cast<const uint8_t*>(t.cache_relpath.data()),
-                                           t.cache_relpath.size());
-        shark::add_deterministic_micro_grain(img, seed, 2.8f);
+        // Subtle Gold Master sharpening (0.18, zero artificial micro-grain noise — M_LvlMaster_Ground provides crisp detail!)
+        shark::apply_unsharp_mask(img, 0.18f);
 
         // R23/R29 photorealistic shark skin tone calibration (matches cand75 TexturesS6 *_R23_D / *_R29_D)
         if (!t.shark_region.empty()) {
@@ -850,6 +849,7 @@ void parallel_for_progress(size_t count, double p_start, double p_end,
 // extracts core 2001 maps, sharks, weapons, props, audio, textures, and text!)
 // ---------------------------------------------------------------------------
 struct MeshTask {
+    std::string ue_path;
     std::string cache_relpath;
     std::string retail_source;
     std::string recipe;
@@ -858,6 +858,7 @@ struct MeshTask {
     bool complex_collision = true;
     int face_index = -1;
     std::string sky_face;
+    shark::EdgeMirrorParams em_params;
 };
 
 struct SkelTask {
@@ -893,11 +894,21 @@ void build_standalone_tasks(const shark::VirtualFS& vfs,
         std::string mname = fs::path(f).parent_path().filename().string();
         if (mname == "flyby") continue;
         bool is_sky = (mname.rfind("sky", 0) == 0);
-        meshes.push_back({"meshes/map_" + mname + ".srmesh", f,
-                          is_sky ? "gdt_skybox_face" : "gdt_terrain", 1.5f, {}, !is_sky, -1});
+        MeshTask mt_map;
+        mt_map.cache_relpath = "meshes/map_" + mname + ".srmesh";
+        mt_map.retail_source = f;
+        mt_map.recipe = is_sky ? "gdt_skybox_face" : "gdt_terrain";
+        mt_map.world_scale = 1.5f;
+        mt_map.complex_collision = !is_sky;
+        meshes.push_back(std::move(mt_map));
         if (!is_sky && mname != "map_ui" && mname != "profile" && mname != "sharkopedia") {
-            meshes.push_back({"meshes/edgemirror_" + mname + ".srmesh", f,
-                              "gdt_edge_mirror", 1.5f, {}, false, -1});
+            MeshTask em;
+            em.cache_relpath = "meshes/edgemirror_" + mname + ".srmesh";
+            em.retail_source = f;
+            em.recipe = "gdt_edge_mirror";
+            em.world_scale = 1.5f;
+            em.complex_collision = false;
+            meshes.push_back(std::move(em));
         }
     }
     // 3. All sharks (.pmd -> pmd_shark_rig16) + weapons/props
@@ -912,8 +923,13 @@ void build_standalone_tasks(const shark::VirtualFS& vfs,
             skels.push_back({"skeletal_meshes/" + key + ".srskel", f, "pmd_morph_root1", {}});
         } else {
             bool is_bang = (f.find("bangstick") != std::string::npos);
-            meshes.push_back({"meshes/" + key + ".srmesh", f,
-                              is_bang ? "pmd_weapon_smooth_cylinder" : "pmd_static", 1.0f, {}, true, -1});
+            MeshTask mp;
+            mp.cache_relpath = "meshes/" + key + ".srmesh";
+            mp.retail_source = f;
+            mp.recipe = is_bang ? "pmd_weapon_smooth_cylinder" : "pmd_static";
+            mp.world_scale = 1.0f;
+            mp.complex_collision = true;
+            meshes.push_back(std::move(mp));
         }
     }
     // 4. Sample / core textures under textures/ & ui/ (deduplicated by canonical key)
@@ -970,6 +986,7 @@ void load_tasks_from_manifest(const fs::path& manifest_path,
         std::string src = shark::normalize_vpath(e.get("retail_source").as_string());
         if (rel.empty() || src.empty() || !seen_mesh.insert(rel).second) continue;
         MeshTask m;
+        m.ue_path = e.get("ue_path").as_string();
         m.cache_relpath = rel;
         m.retail_source = src;
         m.recipe = e.get("recipe").as_string();
@@ -981,10 +998,66 @@ void load_tasks_from_manifest(const fs::path& manifest_path,
         std::string ctf = e.get("collision_trace_flag").as_string();
         m.complex_collision = (ctf.empty() || ctf == "CTF_UseComplexAsSimple");
         if (e.has("face_index")) m.face_index = e.get("face_index").as_int(-1);
-        else if (e.has("recipe_params")) {
+        if (e.has("recipe_params")) {
             const auto& rp = e.get("recipe_params");
             if (rp.has("face_index")) m.face_index = rp.get("face_index").as_int(-1);
             m.sky_face = rp.get("sky_face").as_string();
+            // EdgeMirror world-space Terrain actor transform & PlayerBounds_Orig (exported by @shell-builder)
+            m.em_params.map_name = rp.get("map").as_string();
+            if (m.em_params.map_name.empty()) m.em_params.map_name = rp.get("map_name").as_string();
+            m.em_params.terrain_mesh = rp.get("terrain_mesh").as_string();
+            if (rp.has("fallback_ground_slot")) m.em_params.fallback_ground_slot = rp.get("fallback_ground_slot").as_int(-1);
+            if (rp.has("slot_ground")) {
+                for (const auto& sg : rp.get("slot_ground").as_array()) {
+                    m.em_params.slot_ground.push_back(sg.as_bool(true) ? 1 : 0);
+                }
+            }
+            if (rp.has("solid_remap")) {
+                for (const auto& sr : rp.get("solid_remap").as_array()) {
+                    m.em_params.solid_remap.push_back(sr.as_int(-1));
+                }
+            }
+            if (rp.has("tlx")) m.em_params.tlx = static_cast<float>(rp.get("tlx").as_double(0.0));
+            if (rp.has("tly")) m.em_params.tly = static_cast<float>(rp.get("tly").as_double(0.0));
+            if (rp.has("tlz")) m.em_params.tlz = static_cast<float>(rp.get("tlz").as_double(0.0));
+            if (rp.has("tsx")) m.em_params.tsx = static_cast<float>(rp.get("tsx").as_double(1.0));
+            if (rp.has("tsy")) m.em_params.tsy = static_cast<float>(rp.get("tsy").as_double(1.0));
+            if (rp.has("tsz")) m.em_params.tsz = static_cast<float>(rp.get("tsz").as_double(1.0));
+            if (rp.has("terrain_loc") && rp.get("terrain_loc").as_array().size() >= 3) {
+                const auto& a = rp.get("terrain_loc").as_array();
+                m.em_params.tlx = static_cast<float>(a[0].as_double(0.0));
+                m.em_params.tly = static_cast<float>(a[1].as_double(0.0));
+                m.em_params.tlz = static_cast<float>(a[2].as_double(0.0));
+            }
+            if (rp.has("terrain_scale") && rp.get("terrain_scale").as_array().size() >= 3) {
+                const auto& a = rp.get("terrain_scale").as_array();
+                m.em_params.tsx = static_cast<float>(a[0].as_double(1.0));
+                m.em_params.tsy = static_cast<float>(a[1].as_double(1.0));
+                m.em_params.tsz = static_cast<float>(a[2].as_double(1.0));
+            }
+            auto read_pb = [&](const char* key) {
+                if (rp.has(key) && rp.get(key).as_array().size() >= 4) {
+                    const auto& a = rp.get(key).as_array();
+                    m.em_params.has_pb = true;
+                    m.em_params.bx0 = static_cast<float>(a[0].as_double(0.0));
+                    m.em_params.bx1 = static_cast<float>(a[1].as_double(0.0));
+                    m.em_params.by0 = static_cast<float>(a[2].as_double(0.0));
+                    m.em_params.by1 = static_cast<float>(a[3].as_double(0.0));
+                }
+            };
+            read_pb("player_bounds_xy");
+            read_pb("pb_world_xy");
+            read_pb("player_bounds");
+            if (rp.has("bx0") && rp.has("bx1") && rp.has("by0") && rp.has("by1")) {
+                m.em_params.has_pb = true;
+                m.em_params.bx0 = static_cast<float>(rp.get("bx0").as_double(0.0));
+                m.em_params.bx1 = static_cast<float>(rp.get("bx1").as_double(0.0));
+                m.em_params.by0 = static_cast<float>(rp.get("by0").as_double(0.0));
+                m.em_params.by1 = static_cast<float>(rp.get("by1").as_double(0.0));
+            }
+        }
+        if (m.em_params.map_name.empty() && m.recipe == "gdt_edge_mirror") {
+            m.em_params.map_name = m.cache_relpath;
         }
         meshes.push_back(std::move(m));
     }
@@ -1104,11 +1177,21 @@ int wmain(int argc, wchar_t** argv) {
     });
 
     // Step 6: Parallel static mesh extraction (.gdt & .pmd -> SRM1 .srmesh)
-    // Index terrain material slot tables so gdt_edge_mirror maps SkirtMat_<K> to exact terrain border slots
-    std::unordered_map<std::string, std::vector<std::string>> terrain_mats_by_source;
+    // Index terrain mesh metadata (materials, recipe, world_scale) so gdt_edge_mirror matches exact .umap Terrain mesh
+    struct TerrainRef {
+        std::vector<std::string> materials;
+        std::string recipe = "gdt_terrain";
+        float world_scale = 1.5f;
+    };
+    std::unordered_map<std::string, TerrainRef> terrain_by_uepath;
+    std::unordered_map<std::string, TerrainRef> terrain_by_source;
     for (const auto& mt : mesh_tasks) {
-        if (mt.recipe == "gdt_terrain" && !mt.materials.empty()) {
-            terrain_mats_by_source[mt.retail_source] = mt.materials;
+        if (mt.recipe == "gdt_terrain" || mt.recipe == "gdt_caribic_nohull") {
+            TerrainRef tr{mt.materials, mt.recipe, mt.world_scale};
+            if (!mt.ue_path.empty()) terrain_by_uepath[mt.ue_path] = tr;
+            if (mt.recipe == "gdt_terrain" || !terrain_by_source.count(mt.retail_source)) {
+                terrain_by_source[mt.retail_source] = tr;
+            }
         }
     }
 
@@ -1118,15 +1201,25 @@ int wmain(int argc, wchar_t** argv) {
         try {
             shark::SrMeshData m;
             if (mt.recipe == "gdt_edge_mirror") {
-                std::vector<std::string> tmats;
-                auto it = terrain_mats_by_source.find(mt.retail_source);
-                if (it != terrain_mats_by_source.end()) tmats = it->second;
-                auto terr = shark::build_gdt_mesh(vfs, mt.retail_source, mt.world_scale, tmats, "gdt_terrain", false);
-                m = shark::build_edge_mirror_mesh(terr, mt.materials);
+                TerrainRef tref;
+                tref.world_scale = mt.world_scale;
+                if (!mt.em_params.terrain_mesh.empty() && terrain_by_uepath.count(mt.em_params.terrain_mesh)) {
+                    tref = terrain_by_uepath[mt.em_params.terrain_mesh];
+                } else if (terrain_by_source.count(mt.retail_source)) {
+                    tref = terrain_by_source[mt.retail_source];
+                }
+                auto terr = shark::build_gdt_mesh(vfs, mt.retail_source, tref.world_scale, tref.materials, tref.recipe, false);
+                m = shark::build_edge_mirror_mesh(terr, mt.materials, tref.materials, mt.em_params);
             } else if (mt.recipe == "gdt_skybox_face") {
                 m = shark::build_skybox_face_mesh(mt.sky_face);
             } else if (mt.recipe.rfind("gdt_", 0) == 0) {
                 m = shark::build_gdt_mesh(vfs, mt.retail_source, mt.world_scale, mt.materials, mt.recipe, mt.complex_collision);
+                if (mt.recipe == "gdt_caribic_hull" && !m.positions.empty()) {
+                    // Subdivide & Taubin-smooth breached CaribicWreck hull (SM_FidB5_Hull) for crisp silhouette
+                    shark::subdivide_mesh_midpoint(m, 1, true);
+                    m.normals = shark::compute_lh_normals(m.positions, m.indices);
+                    m.tangents = shark::compute_tangents(m.positions, m.normals, m.uv0, m.indices);
+                }
             } else {
                 bool smooth_cyl = (mt.recipe == "pmd_weapon_smooth_cylinder");
                 float pmd_scale = mt.world_scale;
@@ -1146,6 +1239,24 @@ int wmain(int argc, wchar_t** argv) {
                 if (is_jelly) pmd_scale *= 2.04f;
                 m = shark::build_pmd_static_mesh(vfs, mt.retail_source, pmd_scale, mt.materials,
                                                  smooth_cyl, mt.complex_collision, rot_z_neg90, is_jelly);
+
+                // High-detail organic foliage (s28v_dense2.py port: cupped/arched/twisted blades + Taubin coral/anemone)
+                std::string lo_src = shark::to_lower_ascii(mt.retail_source);
+                if (lo_src.rfind("models/plant/", 0) == 0 &&
+                    lo_src.find("echinus") == std::string::npos &&
+                    lo_src.find("flower_stone") == std::string::npos &&
+                    lo_src.find("flowerstone") == std::string::npos) {
+                    static const char* kVegKw[] = {"grass", "bush", "anemone", "coral", "palm", "flower", "kelp", "weed"};
+                    bool is_veg = false;
+                    for (const char* kw : kVegKw) {
+                        if (lo_src.find(kw) != std::string::npos) { is_veg = true; break; }
+                    }
+                    if (is_veg) {
+                        uint32_t vseed = shark::crc32_bytes(reinterpret_cast<const uint8_t*>(mt.cache_relpath.data()),
+                                                            mt.cache_relpath.size());
+                        shark::enhance_foliage_dense2(m, vseed);
+                    }
+                }
             }
             if (shark::write_srmesh_file(stage_dir / fs::path(mt.cache_relpath), m)) ok_mesh.fetch_add(1);
             else fail_mesh.fetch_add(1);

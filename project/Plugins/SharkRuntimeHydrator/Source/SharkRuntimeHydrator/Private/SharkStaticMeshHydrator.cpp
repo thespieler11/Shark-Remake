@@ -1,11 +1,14 @@
 #include "SharkStaticMeshHydrator.h"
 #include "SharkHydratorManifest.h"
 
+#include "Async/ParallelFor.h"
 #include "Chaos/TriangleMeshImplicitObject.h"
+#include "ComponentRecreateRenderStateContext.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "HAL/PlatformTime.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -106,10 +109,7 @@ namespace
 	}
 
 	// Build a synchronous, Shipping-safe Chaos BVH trimesh directly from hydrated LOD0 geometry.
-	// In UE 5.8 Shipping (WITH_EDITOR == 0), UBodySetup::CreatePhysicsMeshes() skips RuntimeCookPhysics_Chaos()
-	// because UStaticMesh::GetWorld() is null (IsRuntime() returns false in BodySetup.cpp:403-458).
-	// Building FTriangleMeshImplicitObject directly matches UStaticMesh::GetPhysicsTriMeshData (bFlipNormals=true)
-	// and Chaos::Cooking::BuildSingleTrimesh (ChaosCooking.cpp:41-163) + FinishCreatingPhysicsMeshes_Chaos (BodySetup.cpp:661-684).
+	// Safe to invoke concurrently on worker threads (same constructor used by UBodySetup::CreatePhysicsMeshesAsync).
 	Chaos::FTriangleMeshImplicitObjectPtr BuildRuntimeChaosTriMesh(
 		const TArray<FVector3f>& Positions,
 		const TArray<uint32>& Indices,
@@ -214,117 +214,121 @@ namespace
 			return BuildWithIndexType(LargeTris);
 		}
 	}
-}
 
-bool FSharkStaticMeshHydrator::HydrateStaticMesh(UStaticMesh* StaticMesh, const FSharkStaticMeshManifestEntry& Entry, const FString& RetailCacheDir)
-{
-	if (!IsValid(StaticMesh))
+	struct FSharkStaticMeshJob
 	{
-		return false;
-	}
+		UStaticMesh* StaticMesh = nullptr;
+		const FSharkStaticMeshManifestEntry* Entry = nullptr;
+		FString FullPath;
 
-	const FString FullPath = FPaths::Combine(RetailCacheDir, Entry.CacheRelPath);
-	TArray<uint8> FileBytes;
-	if (!FFileHelper::LoadFileToArray(FileBytes, *FullPath))
+		// Pre-captured on GameThread so worker threads never read UObject state.
+		int32 MaxMaterialSlot = 0;
+		bool bHasExistingCollisionFlag = false;
+		TEnumAsByte<ECollisionTraceFlag> ExistingCollisionFlag = CTF_UseDefault;
+
+		// Built completely off-thread in ParallelFor.
+		TUniquePtr<FStaticMeshRenderData> RenderData;
+		Chaos::FTriangleMeshImplicitObjectPtr RuntimeTriMesh;
+		bool bComplexCollisionFlag = false;
+		bool bSuccess = false;
+		FString ErrorMsg;
+	};
+
+	void PrepareStaticMeshJobOnWorker(FSharkStaticMeshJob& Job)
 	{
-		UE_LOG(LogSharkHydrator, Warning, TEXT("Missing cached .srmesh '%s' for '%s'"), *FullPath, *Entry.PackagePath.ToString());
-		return false;
-	}
+		TArray<uint8> FileBytes;
+		if (!FFileHelper::LoadFileToArray(FileBytes, *Job.FullPath))
+		{
+			Job.ErrorMsg = FString::Printf(TEXT("Missing cached .srmesh '%s'"), *Job.FullPath);
+			return;
+		}
 
-	FBinaryReader Reader(FileBytes.GetData(), FileBytes.Num());
-	FSrm1Header Header;
-	if (!Reader.Read(Header))
-	{
-		UE_LOG(LogSharkHydrator, Error, TEXT("Truncated SRM1 header in '%s'"), *FullPath);
-		return false;
-	}
+		FBinaryReader Reader(FileBytes.GetData(), FileBytes.Num());
+		FSrm1Header Header;
+		if (!Reader.Read(Header))
+		{
+			Job.ErrorMsg = FString::Printf(TEXT("Truncated SRM1 header in '%s'"), *Job.FullPath);
+			return;
+		}
 
-	constexpr uint32 SRM1_MAGIC = 0x314D5253u; // "SRM1" LE
-	if (Header.Magic != SRM1_MAGIC || Header.Version != 1u)
-	{
-		UE_LOG(LogSharkHydrator, Error, TEXT("Invalid SRM1 magic/version (0x%08X v%u) in '%s'"), Header.Magic, Header.Version, *FullPath);
-		return false;
-	}
+		constexpr uint32 SRM1_MAGIC = 0x314D5253u; // "SRM1" LE
+		if (Header.Magic != SRM1_MAGIC || Header.Version != 1u)
+		{
+			Job.ErrorMsg = FString::Printf(TEXT("Invalid SRM1 magic/version (0x%08X v%u) in '%s'"), Header.Magic, Header.Version, *Job.FullPath);
+			return;
+		}
 
-	if (Header.VertexCount == 0 || Header.IndexCount == 0 || Header.SectionCount == 0 || (Header.IndexCount % 3u) != 0)
-	{
-		UE_LOG(LogSharkHydrator, Error, TEXT("Invalid SRM1 counts (V=%u I=%u S=%u) in '%s'"),
-			Header.VertexCount, Header.IndexCount, Header.SectionCount, *FullPath);
-		return false;
-	}
+		if (Header.VertexCount == 0 || Header.IndexCount == 0 || Header.SectionCount == 0 || (Header.IndexCount % 3u) != 0)
+		{
+			Job.ErrorMsg = FString::Printf(TEXT("Invalid SRM1 counts (V=%u I=%u S=%u) in '%s'"),
+				Header.VertexCount, Header.IndexCount, Header.SectionCount, *Job.FullPath);
+			return;
+		}
 
-	const bool bHasUV1 = (Header.Flags & 1u) != 0;
-	const bool bHasColors = (Header.Flags & 2u) != 0;
-	const bool bComplexCollisionFlag = (Header.Flags & 4u) != 0;
+		const bool bHasUV1 = (Header.Flags & 1u) != 0;
+		const bool bHasColors = (Header.Flags & 2u) != 0;
+		Job.bComplexCollisionFlag = (Header.Flags & 4u) != 0;
 
-	TArray<FSrm1Section> Sections;
-	Sections.SetNumUninitialized(static_cast<int32>(Header.SectionCount));
-	if (!Reader.ReadBytes(Sections.GetData(), static_cast<int64>(Header.SectionCount) * sizeof(FSrm1Section)))
-	{
-		UE_LOG(LogSharkHydrator, Error, TEXT("Truncated SRM1 sections in '%s'"), *FullPath);
-		return false;
-	}
+		TArray<FSrm1Section> Sections;
+		Sections.SetNumUninitialized(static_cast<int32>(Header.SectionCount));
+		if (!Reader.ReadBytes(Sections.GetData(), static_cast<int64>(Header.SectionCount) * sizeof(FSrm1Section)))
+		{
+			Job.ErrorMsg = FString::Printf(TEXT("Truncated SRM1 sections in '%s'"), *Job.FullPath);
+			return;
+		}
 
-	TArray<FVector3f> Positions;
-	TArray<FVector3f> Normals;
-	TArray<FVector4f> Tangents;
-	TArray<FVector2f> UV0;
-	TArray<FVector2f> UV1;
-	TArray<FColor> Colors;
-	TArray<uint32> Indices;
+		TArray<FVector3f> Positions;
+		TArray<FVector3f> Normals;
+		TArray<FVector4f> Tangents;
+		TArray<FVector2f> UV0;
+		TArray<FVector2f> UV1;
+		TArray<FColor> Colors;
+		TArray<uint32> Indices;
 
-	Positions.SetNumUninitialized(static_cast<int32>(Header.VertexCount));
-	Normals.SetNumUninitialized(static_cast<int32>(Header.VertexCount));
-	Tangents.SetNumUninitialized(static_cast<int32>(Header.VertexCount));
-	UV0.SetNumUninitialized(static_cast<int32>(Header.VertexCount));
+		Positions.SetNumUninitialized(static_cast<int32>(Header.VertexCount));
+		Normals.SetNumUninitialized(static_cast<int32>(Header.VertexCount));
+		Tangents.SetNumUninitialized(static_cast<int32>(Header.VertexCount));
+		UV0.SetNumUninitialized(static_cast<int32>(Header.VertexCount));
 
-	bool bReadOk = Reader.ReadBytes(Positions.GetData(), static_cast<int64>(Header.VertexCount) * sizeof(FVector3f))
-		&& Reader.ReadBytes(Normals.GetData(), static_cast<int64>(Header.VertexCount) * sizeof(FVector3f))
-		&& Reader.ReadBytes(Tangents.GetData(), static_cast<int64>(Header.VertexCount) * sizeof(FVector4f))
-		&& Reader.ReadBytes(UV0.GetData(), static_cast<int64>(Header.VertexCount) * sizeof(FVector2f));
+		bool bReadOk = Reader.ReadBytes(Positions.GetData(), static_cast<int64>(Header.VertexCount) * sizeof(FVector3f))
+			&& Reader.ReadBytes(Normals.GetData(), static_cast<int64>(Header.VertexCount) * sizeof(FVector3f))
+			&& Reader.ReadBytes(Tangents.GetData(), static_cast<int64>(Header.VertexCount) * sizeof(FVector4f))
+			&& Reader.ReadBytes(UV0.GetData(), static_cast<int64>(Header.VertexCount) * sizeof(FVector2f));
 
-	if (bReadOk && bHasUV1)
-	{
-		UV1.SetNumUninitialized(static_cast<int32>(Header.VertexCount));
-		bReadOk = Reader.ReadBytes(UV1.GetData(), static_cast<int64>(Header.VertexCount) * sizeof(FVector2f));
-	}
-	if (bReadOk && bHasColors)
-	{
-		Colors.SetNumUninitialized(static_cast<int32>(Header.VertexCount));
-		bReadOk = Reader.ReadBytes(Colors.GetData(), static_cast<int64>(Header.VertexCount) * sizeof(FColor));
-	}
-	if (bReadOk)
-	{
-		Indices.SetNumUninitialized(static_cast<int32>(Header.IndexCount));
-		bReadOk = Reader.ReadBytes(Indices.GetData(), static_cast<int64>(Header.IndexCount) * sizeof(uint32));
-	}
+		if (bReadOk && bHasUV1)
+		{
+			UV1.SetNumUninitialized(static_cast<int32>(Header.VertexCount));
+			bReadOk = Reader.ReadBytes(UV1.GetData(), static_cast<int64>(Header.VertexCount) * sizeof(FVector2f));
+		}
+		if (bReadOk && bHasColors)
+		{
+			Colors.SetNumUninitialized(static_cast<int32>(Header.VertexCount));
+			bReadOk = Reader.ReadBytes(Colors.GetData(), static_cast<int64>(Header.VertexCount) * sizeof(FColor));
+		}
+		if (bReadOk)
+		{
+			Indices.SetNumUninitialized(static_cast<int32>(Header.IndexCount));
+			bReadOk = Reader.ReadBytes(Indices.GetData(), static_cast<int64>(Header.IndexCount) * sizeof(uint32));
+		}
 
-	if (!bReadOk)
-	{
-		UE_LOG(LogSharkHydrator, Error, TEXT("Truncated SRM1 vertex/index streams in '%s'"), *FullPath);
-		return false;
-	}
+		if (!bReadOk)
+		{
+			Job.ErrorMsg = FString::Printf(TEXT("Truncated SRM1 vertex/index streams in '%s'"), *Job.FullPath);
+			return;
+		}
 
-	// Compute exact bounding box from vertices (fallback/validation against header bounds).
-	FBox3d VertexBox(ForceInit);
-	for (uint32 v = 0; v < Header.VertexCount; ++v)
-	{
-		VertexBox += FVector(Positions[v]);
-	}
-	if (!VertexBox.IsValid)
-	{
-		VertexBox = FBox3d(
-			FVector(Header.BoundsMin[0], Header.BoundsMin[1], Header.BoundsMin[2]),
-			FVector(Header.BoundsMax[0], Header.BoundsMax[1], Header.BoundsMax[2]));
-	}
-	const FBoxSphereBounds Bounds(VertexBox);
-
-	// Detach render states of any components currently referencing this UStaticMesh.
-	{
-		FStaticMeshComponentRecreateRenderStateContext RecreateContext(StaticMesh, /*InUnbuildLighting=*/false, /*InRefreshBounds=*/true);
-
-		StaticMesh->ReleaseResources();
-		StaticMesh->ReleaseResourcesFence.Wait();
+		FBox3d VertexBox(ForceInit);
+		for (uint32 v = 0; v < Header.VertexCount; ++v)
+		{
+			VertexBox += FVector(Positions[v]);
+		}
+		if (!VertexBox.IsValid)
+		{
+			VertexBox = FBox3d(
+				FVector(Header.BoundsMin[0], Header.BoundsMin[1], Header.BoundsMin[2]),
+				FVector(Header.BoundsMax[0], Header.BoundsMax[1], Header.BoundsMax[2]));
+		}
+		const FBoxSphereBounds Bounds(VertexBox);
 
 		TUniquePtr<FStaticMeshRenderData> RenderData = MakeUnique<FStaticMeshRenderData>();
 		RenderData->AllocateLODResources(1);
@@ -338,10 +342,8 @@ bool FSharkStaticMeshHydrator::HydrateStaticMesh(UStaticMesh* StaticMesh, const 
 		LOD.bHasReversedDepthOnlyIndices = false;
 		LOD.bHasWireframeIndices = false;
 
-		// 1. Position buffer
 		LOD.VertexBuffers.PositionVertexBuffer.Init(Positions, /*bInNeedsCPUAccess=*/true);
 
-		// 2. Tangents + UV buffer
 		const uint32 NumTexCoords = bHasUV1 ? 2u : 1u;
 		LOD.VertexBuffers.StaticMeshVertexBuffer.SetUseFullPrecisionUVs(true);
 		LOD.VertexBuffers.StaticMeshVertexBuffer.SetUseHighPrecisionTangentBasis(false);
@@ -359,7 +361,6 @@ bool FSharkStaticMeshHydrator::HydrateStaticMesh(UStaticMesh* StaticMesh, const 
 			}
 		}
 
-		// 3. Optional Color buffer
 		if (bHasColors)
 		{
 			LOD.bHasColorVertexData = true;
@@ -370,12 +371,9 @@ bool FSharkStaticMeshHydrator::HydrateStaticMesh(UStaticMesh* StaticMesh, const 
 			LOD.bHasColorVertexData = false;
 		}
 
-		// 4. Index buffer (CPU access required in Shipping for GetPhysicsTriMeshDataCheckComplex)
 		LOD.IndexBuffer.TrySetAllowCPUAccess(true);
 		LOD.IndexBuffer.SetIndices(Indices, EIndexBufferStride::AutoDetect);
 
-		// 5. Sections
-		const int32 MaxMaterialSlot = FMath::Max(0, StaticMesh->GetStaticMaterials().Num() - 1);
 		LOD.Sections.Reset(Sections.Num());
 		for (const FSrm1Section& SrcSec : Sections)
 		{
@@ -384,7 +382,7 @@ bool FSharkStaticMeshHydrator::HydrateStaticMesh(UStaticMesh* StaticMesh, const 
 				continue;
 			}
 			FStaticMeshSection& DstSec = LOD.Sections.AddDefaulted_GetRef();
-			DstSec.MaterialIndex = FMath::Clamp<int32>(static_cast<int32>(SrcSec.MaterialIndex), 0, MaxMaterialSlot);
+			DstSec.MaterialIndex = FMath::Clamp<int32>(static_cast<int32>(SrcSec.MaterialIndex), 0, Job.MaxMaterialSlot);
 			DstSec.FirstIndex = SrcSec.FirstIndex;
 			DstSec.NumTriangles = SrcSec.NumTriangles;
 			DstSec.MinVertexIndex = FMath::Min(SrcSec.MinVertexIndex, Header.VertexCount - 1u);
@@ -426,20 +424,173 @@ bool FSharkStaticMeshHydrator::HydrateStaticMesh(UStaticMesh* StaticMesh, const 
 		RenderData->CurrentFirstLODIdx = 0;
 		RenderData->ScreenSize[0].Default = 1.0f;
 
+		// Determine effective collision trace flag and cook Chaos BVH trimesh right here on the worker thread!
+		TEnumAsByte<ECollisionTraceFlag> EffectiveFlag = Job.bHasExistingCollisionFlag
+			? Job.ExistingCollisionFlag
+			: TEnumAsByte<ECollisionTraceFlag>(CTF_UseDefault);
+		if (Job.Entry->bHasCollisionTraceFlag)
+		{
+			EffectiveFlag = Job.Entry->CollisionTraceFlag;
+		}
+		else if (Job.bComplexCollisionFlag)
+		{
+			EffectiveFlag = CTF_UseComplexAsSimple;
+		}
+
+		if (EffectiveFlag != CTF_UseSimpleAsComplex)
+		{
+			Job.RuntimeTriMesh = BuildRuntimeChaosTriMesh(Positions, Indices, LOD.Sections);
+		}
+
+		Job.RenderData = MoveTemp(RenderData);
+		Job.bSuccess = true;
+	}
+}
+
+bool FSharkStaticMeshHydrator::HydrateStaticMesh(UStaticMesh* StaticMesh, const FSharkStaticMeshManifestEntry& Entry, const FString& RetailCacheDir)
+{
+	if (!IsValid(StaticMesh))
+	{
+		return false;
+	}
+
+	TArray<TPair<UStaticMesh*, const FSharkStaticMeshManifestEntry*>> SingleItem;
+	SingleItem.Emplace(StaticMesh, &Entry);
+	TArray<UStaticMesh*> Succeeded;
+	TArray<UStaticMesh*> Failed;
+	return HydrateStaticMeshesBatch(SingleItem, RetailCacheDir, Succeeded, Failed) == 1;
+}
+
+int32 FSharkStaticMeshHydrator::HydrateStaticMeshesBatch(
+	const TArray<TPair<UStaticMesh*, const FSharkStaticMeshManifestEntry*>>& Items,
+	const FString& RetailCacheDir,
+	TArray<UStaticMesh*>& OutSucceeded,
+	TArray<UStaticMesh*>& OutFailed)
+{
+	OutSucceeded.Reset();
+	OutFailed.Reset();
+
+	if (Items.Num() == 0)
+	{
+		return 0;
+	}
+
+	const double StartTime = FPlatformTime::Seconds();
+
+	// 1. Pre-capture UObject metadata on GameThread.
+	TArray<FSharkStaticMeshJob> Jobs;
+	Jobs.SetNum(Items.Num());
+	for (int32 i = 0; i < Items.Num(); ++i)
+	{
+		UStaticMesh* Mesh = Items[i].Key;
+		const FSharkStaticMeshManifestEntry* Entry = Items[i].Value;
+		if (IsValid(Mesh) && Entry != nullptr)
+		{
+			Jobs[i].StaticMesh = Mesh;
+			Jobs[i].Entry = Entry;
+			Jobs[i].FullPath = FPaths::Combine(RetailCacheDir, Entry->CacheRelPath);
+			Jobs[i].MaxMaterialSlot = FMath::Max(0, Mesh->GetStaticMaterials().Num() - 1);
+			if (const UBodySetup* ExistingBody = Mesh->GetBodySetup())
+			{
+				Jobs[i].bHasExistingCollisionFlag = true;
+				Jobs[i].ExistingCollisionFlag = ExistingBody->CollisionTraceFlag;
+			}
+		}
+	}
+
+	// 2. Parse SRM1 streams, build render buffers, and cook Chaos BVH trimeshes in parallel!
+	if (Jobs.Num() == 1)
+	{
+		if (Jobs[0].StaticMesh && Jobs[0].Entry)
+		{
+			PrepareStaticMeshJobOnWorker(Jobs[0]);
+		}
+	}
+	else
+	{
+		ParallelFor(Jobs.Num(), [&Jobs](int32 Idx)
+		{
+			if (Jobs[Idx].StaticMesh && Jobs[Idx].Entry)
+			{
+				PrepareStaticMeshJobOnWorker(Jobs[Idx]);
+			}
+		});
+	}
+
+	// 3. Collect succeeded meshes into a set for ONE pass over UStaticMeshComponents.
+	TSet<UStaticMesh*> SucceededMeshSet;
+	SucceededMeshSet.Reserve(Jobs.Num());
+	for (const FSharkStaticMeshJob& Job : Jobs)
+	{
+		if (Job.bSuccess && Job.RenderData.IsValid() && IsValid(Job.StaticMesh))
+		{
+			SucceededMeshSet.Add(Job.StaticMesh);
+		}
+		else if (IsValid(Job.StaticMesh))
+		{
+			UE_LOG(LogSharkHydrator, Warning, TEXT("StaticMesh hydration failed for '%s': %s"),
+				Job.Entry ? *Job.Entry->PackagePath.ToString() : TEXT("?"), *Job.ErrorMsg);
+			OutFailed.Add(Job.StaticMesh);
+		}
+	}
+
+	if (SucceededMeshSet.Num() == 0)
+	{
+		return 0;
+	}
+
+	// 4. Detach render states on affected components & release placeholder GPU resources for ALL meshes in ONE batch!
+	TArray<UStaticMeshComponent*> AffectedComponents;
+	TArray<FComponentRecreateRenderStateContext> RecreateContexts;
+	for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+	{
+		UStaticMeshComponent* Comp = *It;
+		if (!IsValid(Comp) || Comp->IsTemplate() || !SucceededMeshSet.Contains(Comp->GetStaticMesh()))
+		{
+			continue;
+		}
+		if (Comp->IsRegistered() && Comp->IsRenderStateCreated())
+		{
+			RecreateContexts.Emplace(static_cast<UActorComponent*>(Comp));
+		}
+		AffectedComponents.Add(Comp);
+	}
+
+	for (UStaticMesh* Mesh : SucceededMeshSet)
+	{
+		Mesh->ReleaseResources();
+	}
+
+	// ONE single FlushRenderingCommands() completes all ReleaseResources fences and component detaches!
+	FlushRenderingCommands();
+
+	// 5. Commit RenderData + pre-cooked Chaos BVH trimeshes on GameThread.
+	OutSucceeded.Reserve(SucceededMeshSet.Num());
+	for (FSharkStaticMeshJob& Job : Jobs)
+	{
+		if (!Job.bSuccess || !Job.RenderData.IsValid() || !IsValid(Job.StaticMesh))
+		{
+			continue;
+		}
+
+		UStaticMesh* StaticMesh = Job.StaticMesh;
+		const FSharkStaticMeshManifestEntry& Entry = *Job.Entry;
+
+		// Instant no-op after FlushRenderingCommands(); keeps ReleaseResourcesFence state synchronized.
+		StaticMesh->ReleaseResourcesFence.Wait();
+
 #if RHI_RAYTRACING
 		if (StaticMesh->bSupportRayTracing)
 		{
-			RenderData->InitializeRayTracingRepresentationFromRenderingLODs();
+			Job.RenderData->InitializeRayTracingRepresentationFromRenderingLODs();
 		}
 #endif
 
-		// Mandatory in Shipping for complex trimesh collision generation (StaticMesh.cpp:9274).
 		StaticMesh->bAllowCPUAccess = true;
-		StaticMesh->SetRenderData(MoveTemp(RenderData));
+		StaticMesh->SetRenderData(MoveTemp(Job.RenderData));
 		StaticMesh->CalculateExtendedBounds();
 		StaticMesh->InitResources();
 
-		// Rebuild BodySetup collision from our hydrated geometry (Shipping-safe synchronous Chaos trimesh).
 		StaticMesh->CreateBodySetup();
 		if (UBodySetup* BodySetup = StaticMesh->GetBodySetup())
 		{
@@ -447,27 +598,17 @@ bool FSharkStaticMeshHydrator::HydrateStaticMesh(UStaticMesh* StaticMesh, const 
 			{
 				BodySetup->CollisionTraceFlag = Entry.CollisionTraceFlag;
 			}
-			else if (bComplexCollisionFlag)
+			else if (Job.bComplexCollisionFlag)
 			{
 				BodySetup->CollisionTraceFlag = CTF_UseComplexAsSimple;
 			}
 
 			BodySetup->InvalidatePhysicsData();
 
-			const bool bWantsComplexTriMesh = (BodySetup->GetCollisionTraceFlag() != CTF_UseSimpleAsComplex);
-			Chaos::FTriangleMeshImplicitObjectPtr RuntimeTriMesh;
-			if (bWantsComplexTriMesh && StaticMesh->GetRenderData() && StaticMesh->GetRenderData()->LODResources.Num() > 0)
-			{
-				RuntimeTriMesh = BuildRuntimeChaosTriMesh(
-					Positions,
-					Indices,
-					StaticMesh->GetRenderData()->LODResources[0].Sections);
-			}
-
-			if (RuntimeTriMesh.IsValid())
+			if (Job.RuntimeTriMesh.IsValid() && BodySetup->GetCollisionTraceFlag() != CTF_UseSimpleAsComplex)
 			{
 				BodySetup->TriMeshGeometries.Reset();
-				BodySetup->TriMeshGeometries.Add(MoveTemp(RuntimeTriMesh));
+				BodySetup->TriMeshGeometries.Add(MoveTemp(Job.RuntimeTriMesh));
 				for (FKConvexElem& Convex : BodySetup->AggGeom.ConvexElems)
 				{
 					Convex.ComputeChaosConvexIndices();
@@ -479,17 +620,18 @@ bool FSharkStaticMeshHydrator::HydrateStaticMesh(UStaticMesh* StaticMesh, const 
 				BodySetup->CreatePhysicsMeshes();
 			}
 		}
+
+		OutSucceeded.Add(StaticMesh);
 	}
 
-	// Refresh bounds, physics state, and HISM cluster trees on any already-instantiated components.
-	for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+	// 6. Recreate render states via RAII and refresh bounds, physics, and HISM cluster trees.
+	RecreateContexts.Reset();
+	for (UStaticMeshComponent* Comp : AffectedComponents)
 	{
-		UStaticMeshComponent* Comp = *It;
-		if (!IsValid(Comp) || Comp->IsTemplate() || Comp->GetStaticMesh() != StaticMesh)
+		if (!IsValid(Comp))
 		{
 			continue;
 		}
-
 		Comp->UpdateBounds();
 		if (Comp->IsRegistered())
 		{
@@ -502,7 +644,14 @@ bool FSharkStaticMeshHydrator::HydrateStaticMesh(UStaticMesh* StaticMesh, const 
 		}
 	}
 
-	return true;
+	const double ElapsedMs = (FPlatformTime::Seconds() - StartTime) * 1000.0;
+	if (Items.Num() > 1)
+	{
+		UE_LOG(LogSharkHydrator, Log, TEXT("Parallel static mesh batch hydrated %d/%d meshes (incl. Chaos BVH) in %.1f ms"),
+			OutSucceeded.Num(), Items.Num(), ElapsedMs);
+	}
+
+	return OutSucceeded.Num();
 }
 
 int32 FSharkStaticMeshHydrator::RefreshWorldMeshComponents(UWorld* World, const TSet<FName>& HydratedStaticMeshPackages)

@@ -27,8 +27,8 @@ try:
         cdo.set_editor_property('FreezeDistCm', float(ai.get('freeze_dist', 800.0)) * 1.5)
         if k in CAREER:
             n_, k_ = CAREER[k]; cdo.set_editor_property('MinSharks', n_); cdo.set_editor_property('MaxSharks', n_); cdo.set_editor_property('KillsRequired', k_)
-        elif k != 'map_ui':   # random hunt: floor(rand*3)+1 (FUN_1002e9b0)
-            cdo.set_editor_property('MinSharks', 1); cdo.set_editor_property('MaxSharks', 3)
+        elif k != 'map_ui':   # random hunt defaults: Min=2, Max=4
+            cdo.set_editor_property('MinSharks', 2); cdo.set_editor_property('MaxSharks', 4)
         ev = [n.get_name() for g in BEL.list_graphs(bp) for n in BGE.get_graph_editor(g).list_all_nodes() if 'Event' in n.get_class().get_name()]
         eal.save_loaded_asset(bp)
         L.append('%s types=%s flee=%s attack=%s sharks=%s-%s freeze=%s surf=%s events=%s' % (N, [d.get_name() for d in cdo.get_editor_property('SharkTypes')], cdo.get_editor_property('FleeTimeSec'),

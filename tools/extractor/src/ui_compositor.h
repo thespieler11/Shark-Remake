@@ -20,6 +20,7 @@ namespace shark {
 
 struct BitmapFont {
     ImageRGBA atlas;
+    ImageRGBA shadow_atlas;
     struct Glyph { int x0, y0, x1, y1; };
     std::map<int, Glyph> glyphs;
     int line_h = 32;
@@ -62,6 +63,11 @@ public:
                 auto bytes = vfs_.read_bytes(img_path);
                 decode_image_memory(bytes.data(), bytes.size(), ".png", bf.atlas);
             }
+            std::string shd_path = stem + "_shadow.png";
+            if (vfs_.exists(shd_path)) {
+                auto bytes = vfs_.read_bytes(shd_path);
+                decode_image_memory(bytes.data(), bytes.size(), ".png", bf.shadow_atlas);
+            }
             std::istringstream iss(vfs_.read_text(key));
             std::string line;
             while (std::getline(iss, line)) {
@@ -91,7 +97,7 @@ private:
     std::map<std::string, BitmapFont> fonts_;
 };
 
-// Porter-Duff source-over alpha blend with optional RGB tint
+// Porter-Duff source-over alpha blend with crisp 2D area-box downsampling / bilinear upsampling
 inline void blit_rgba(ImageRGBA& dst, const ImageRGBA& src,
                       int sx0, int sy0, int sw, int sh,
                       int dx0, int dy0, int dw, int dh,
@@ -99,28 +105,115 @@ inline void blit_rgba(ImageRGBA& dst, const ImageRGBA& src,
     if (dst.empty() || src.empty() || sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
     int cx0 = std::max(0, dx0), cy0 = std::max(0, dy0);
     int cx1 = std::min(int(dst.width), dx0 + dw), cy1 = std::min(int(dst.height), dy0 + dh);
-    for (int y = cy0; y < cy1; ++y) {
-        float fy = (float(y - dy0) + 0.5f) * float(sh) / float(dh) - 0.5f;
-        int iy = std::clamp(sy0 + static_cast<int>(std::floor(fy)), 0, int(src.height) - 1);
-        for (int x = cx0; x < cx1; ++x) {
-            float fx = (float(x - dx0) + 0.5f) * float(sw) / float(dw) - 0.5f;
-            int ix = std::clamp(sx0 + static_cast<int>(std::floor(fx)), 0, int(src.width) - 1);
-            const uint8_t* sp = &src.pixels[(size_t(iy) * src.width + ix) * 4];
-            float sa = (sp[3] / 255.0f) * ta;
-            if (sa <= 1e-4f) continue;
-            uint8_t* dp = &dst.pixels[(size_t(y) * dst.width + x) * 4];
-            float da = dp[3] / 255.0f;
-            float oa = sa + da * (1.0f - sa);
-            if (oa > 1e-4f) {
-                float sr = (sp[0] / 255.0f) * tr;
-                float sg = (sp[1] / 255.0f) * tg;
-                float sb = (sp[2] / 255.0f) * tb;
-                float dr = dp[0] / 255.0f, dg = dp[1] / 255.0f, db = dp[2] / 255.0f;
-                dp[0] = static_cast<uint8_t>(std::clamp(std::lround(((sr * sa + dr * da * (1.0f - sa)) / oa) * 255.0f), 0L, 255L));
-                dp[1] = static_cast<uint8_t>(std::clamp(std::lround(((sg * sa + dg * da * (1.0f - sa)) / oa) * 255.0f), 0L, 255L));
-                dp[2] = static_cast<uint8_t>(std::clamp(std::lround(((sb * sa + db * da * (1.0f - sa)) / oa) * 255.0f), 0L, 255L));
-                dp[3] = static_cast<uint8_t>(std::clamp(std::lround(oa * 255.0f), 0L, 255L));
+    const int src_w = int(src.width), src_h = int(src.height);
+    const int sub_x0 = std::clamp(sx0, 0, src_w - 1);
+    const int sub_y0 = std::clamp(sy0, 0, src_h - 1);
+    const int sub_x1 = std::clamp(sx0 + sw, sub_x0 + 1, src_w);
+    const int sub_y1 = std::clamp(sy0 + sh, sub_y0 + 1, src_h);
+
+    auto blend_pixel = [&](int x, int y, float sr, float sg, float sb, float sa) {
+        sa *= ta;
+        if (sa <= 1e-4f) return;
+        uint8_t* dp = &dst.pixels[(size_t(y) * dst.width + x) * 4];
+        float da = dp[3] / 255.0f;
+        float oa = sa + da * (1.0f - sa);
+        if (oa > 1e-4f) {
+            sr *= tr; sg *= tg; sb *= tb;
+            float dr = dp[0] / 255.0f, dg = dp[1] / 255.0f, db = dp[2] / 255.0f;
+            dp[0] = static_cast<uint8_t>(std::clamp(std::lround(((sr * sa + dr * da * (1.0f - sa)) / oa) * 255.0f), 0L, 255L));
+            dp[1] = static_cast<uint8_t>(std::clamp(std::lround(((sg * sa + dg * da * (1.0f - sa)) / oa) * 255.0f), 0L, 255L));
+            dp[2] = static_cast<uint8_t>(std::clamp(std::lround(((sb * sa + db * da * (1.0f - sa)) / oa) * 255.0f), 0L, 255L));
+            dp[3] = static_cast<uint8_t>(std::clamp(std::lround(oa * 255.0f), 0L, 255L));
+        }
+    };
+
+    if (sw == dw && sh == dh) {
+        // Fast exact 1:1 copy
+        for (int y = cy0; y < cy1; ++y) {
+            int iy = std::clamp(sy0 + (y - dy0), sub_y0, sub_y1 - 1);
+            for (int x = cx0; x < cx1; ++x) {
+                int ix = std::clamp(sx0 + (x - dx0), sub_x0, sub_x1 - 1);
+                const uint8_t* sp = &src.pixels[(size_t(iy) * src_w + ix) * 4];
+                blend_pixel(x, y, sp[0] / 255.0f, sp[1] / 255.0f, sp[2] / 255.0f, sp[3] / 255.0f);
             }
+        }
+        return;
+    }
+
+    const float scale_x = float(sw) / float(dw);
+    const float scale_y = float(sh) / float(dh);
+    const bool down_x = (scale_x > 1.0f);
+    const bool down_y = (scale_y > 1.0f);
+
+    if (down_x || down_y) {
+        // Crisp premultiplied 2D area-box filter for downscaling (matches Gold Master Pillow LANCZOS sharpness)
+        for (int y = cy0; y < cy1; ++y) {
+            float fy0 = float(sy0) + float(y - dy0) * scale_y;
+            float fy1 = float(sy0) + float(y - dy0 + 1) * scale_y;
+            if (!down_y) { float fc = 0.5f * (fy0 + fy1); fy0 = fc - 0.5f; fy1 = fc + 0.5f; }
+            int iy0 = std::max(sub_y0, int(std::floor(fy0)));
+            int iy1 = std::min(sub_y1 - 1, int(std::floor(fy1)));
+            for (int x = cx0; x < cx1; ++x) {
+                float fx0 = float(sx0) + float(x - dx0) * scale_x;
+                float fx1 = float(sx0) + float(x - dx0 + 1) * scale_x;
+                if (!down_x) { float fc = 0.5f * (fx0 + fx1); fx0 = fc - 0.5f; fx1 = fc + 0.5f; }
+                int ix0 = std::max(sub_x0, int(std::floor(fx0)));
+                int ix1 = std::min(sub_x1 - 1, int(std::floor(fx1)));
+
+                float pr = 0.0f, pg = 0.0f, pb = 0.0f, pa = 0.0f, wtot = 0.0f;
+                for (int iy = iy0; iy <= iy1; ++iy) {
+                    float wy = std::min(fy1, float(iy + 1)) - std::max(fy0, float(iy));
+                    if (wy <= 0.0f) continue;
+                    for (int ix = ix0; ix <= ix1; ++ix) {
+                        float wx = std::min(fx1, float(ix + 1)) - std::max(fx0, float(ix));
+                        if (wx <= 0.0f) continue;
+                        float w = wx * wy;
+                        const uint8_t* sp = &src.pixels[(size_t(iy) * src_w + ix) * 4];
+                        float a = sp[3] / 255.0f;
+                        pr += (sp[0] / 255.0f) * a * w;
+                        pg += (sp[1] / 255.0f) * a * w;
+                        pb += (sp[2] / 255.0f) * a * w;
+                        pa += a * w;
+                        wtot += w;
+                    }
+                }
+                if (wtot > 1e-6f && pa > 1e-6f) {
+                    float sa = std::clamp(pa / wtot, 0.0f, 1.0f);
+                    blend_pixel(x, y, pr / pa, pg / pa, pb / pa, sa);
+                }
+            }
+        }
+        return;
+    }
+
+    // Smooth premultiplied bilinear interpolation for upscaling
+    for (int y = cy0; y < cy1; ++y) {
+        float fy = float(sy0) + (float(y - dy0) + 0.5f) * scale_y - 0.5f;
+        int iy0 = std::clamp(int(std::floor(fy)), sub_y0, sub_y1 - 1);
+        int iy1 = std::clamp(iy0 + 1, sub_y0, sub_y1 - 1);
+        float ty = std::clamp(fy - float(iy0), 0.0f, 1.0f);
+        for (int x = cx0; x < cx1; ++x) {
+            float fx = float(sx0) + (float(x - dx0) + 0.5f) * scale_x - 0.5f;
+            int ix0 = std::clamp(int(std::floor(fx)), sub_x0, sub_x1 - 1);
+            int ix1 = std::clamp(ix0 + 1, sub_x0, sub_x1 - 1);
+            float tx = std::clamp(fx - float(ix0), 0.0f, 1.0f);
+
+            const uint8_t* p00 = &src.pixels[(size_t(iy0) * src_w + ix0) * 4];
+            const uint8_t* p10 = &src.pixels[(size_t(iy0) * src_w + ix1) * 4];
+            const uint8_t* p01 = &src.pixels[(size_t(iy1) * src_w + ix0) * 4];
+            const uint8_t* p11 = &src.pixels[(size_t(iy1) * src_w + ix1) * 4];
+            float w00 = (1.0f - tx) * (1.0f - ty);
+            float w10 = tx * (1.0f - ty);
+            float w01 = (1.0f - tx) * ty;
+            float w11 = tx * ty;
+
+            float a00 = p00[3] / 255.0f, a10 = p10[3] / 255.0f, a01 = p01[3] / 255.0f, a11 = p11[3] / 255.0f;
+            float sa = w00 * a00 + w10 * a10 + w01 * a01 + w11 * a11;
+            if (sa <= 1e-4f) continue;
+            float pr = (w00 * p00[0] * a00 + w10 * p10[0] * a10 + w01 * p01[0] * a01 + w11 * p11[0] * a11) / (255.0f * sa);
+            float pg = (w00 * p00[1] * a00 + w10 * p10[1] * a10 + w01 * p01[1] * a01 + w11 * p11[1] * a11) / (255.0f * sa);
+            float pb = (w00 * p00[2] * a00 + w10 * p10[2] * a10 + w01 * p01[2] * a01 + w11 * p11[2] * a11) / (255.0f * sa);
+            blend_pixel(x, y, pr, pg, pb, sa);
         }
     }
 }
@@ -336,7 +429,7 @@ inline void render_pml_into_rect(ImageRGBA& canvas, UiAssetCache& cache,
     for (const auto& layer : layers) {
         int off_x = 0, off_y = 0;
         int font_type = 0;
-        bool tint_gold = selected_tint;
+        bool tint_gold = false; // In Prism3D: \0 and \w are pure white; \y is yellow/gold (never auto-tint hovered buttons!)
 
         struct ImgDraw { std::string src; std::string xs, ys; };
         std::vector<ImgDraw> imgs;
@@ -365,9 +458,12 @@ inline void render_pml_into_rect(ImageRGBA& canvas, UiAssetCache& cache,
                     if (!hs.empty()) halign = hs;
                     if (!vs.empty()) valign = vs;
                 } else if (tag_up.rfind("OFFSET", 0) == 0) {
-                    std::string hx = get_attr("HSHIFT"), vy = get_attr("VSHIFT");
-                    if (!hx.empty()) { try { off_x = std::stoi(hx); } catch (...) {} }
-                    if (!vy.empty()) { try { off_y = std::stoi(vy); } catch (...) {} }
+                    // Only apply layer-level offset if no text has been emitted yet (ignore mid-word kerning tweaks)
+                    if (plain_text.empty()) {
+                        std::string hx = get_attr("HSHIFT"), vy = get_attr("VSHIFT");
+                        if (!hx.empty()) { try { off_x = std::stoi(hx); } catch (...) {} }
+                        if (!vy.empty()) { try { off_y = std::stoi(vy); } catch (...) {} }
+                    }
                 } else if (tag_up.rfind("FONT", 0) == 0) {
                     std::string fc = get_attr("FACE"); if (!fc.empty()) font_face = fc;
                     std::string xs = get_attr("XSCALE"); if (!xs.empty()) { try { xscale = std::stof(xs); } catch (...) {} }
@@ -386,8 +482,8 @@ inline void render_pml_into_rect(ImageRGBA& canvas, UiAssetCache& cache,
                 i = close + 1;
             } else if (layer[i] == '\\' && i + 1 < layer.size()) {
                 char nxt = layer[i + 1];
-                if (nxt == '0' || nxt == 'y') { tint_gold = true; i += 2; continue; }
-                if (nxt == 'w') { tint_gold = false; i += 2; continue; }
+                if (nxt == 'y') { tint_gold = true; i += 2; continue; }
+                if (nxt == '0' || nxt == 'w') { tint_gold = false; i += 2; continue; }
                 if (nxt == 'n') { plain_text.push_back('\n'); i += 2; continue; }
                 plain_text.push_back(nxt);
                 i += 2;
@@ -422,46 +518,93 @@ inline void render_pml_into_rect(ImageRGBA& canvas, UiAssetCache& cache,
             }
         }
 
-        // Draw bitmap text runs
+        // Draw bitmap text runs with exact Gold Master word-wrapping, colors, and shadow atlases
         if (!plain_text.empty()) {
             const BitmapFont* bf = cache.get_font(font_face);
             if (!bf) bf = cache.get_font("arial.font");
             if (bf) {
+                std::string face_lo = to_lower_ascii(font_face);
+                bool is_stencil = (face_lo.find("stencil") != std::string::npos);
+
+                // Uppercase lookup fallback for uppercase-only fonts (arial_bold, stencil)
+                auto find_glyph = [&](unsigned char c) -> const BitmapFont::Glyph* {
+                    auto it = bf->glyphs.find(int(c));
+                    if (it != bf->glyphs.end()) return &it->second;
+                    int up = std::toupper(c);
+                    it = bf->glyphs.find(up);
+                    return (it != bf->glyphs.end()) ? &it->second : nullptr;
+                };
+                auto measure_str = [&](const std::string& s) -> float {
+                    float w = 0.0f;
+                    for (unsigned char c : s) {
+                        const auto* g = find_glyph(c);
+                        int gw = g ? (g->x1 - g->x0) : 12;
+                        w += float(gw) * xscale + spacing;
+                    }
+                    return w;
+                };
+
+                // Word-wrap each explicit paragraph to rw (fixes ov_mrandom descriptions & mhelp paragraphs!)
                 std::vector<std::string> lines;
-                std::istringstream lss(plain_text);
-                std::string ln;
-                while (std::getline(lss, ln)) lines.push_back(ln);
+                size_t p_start = 0;
+                while (p_start <= plain_text.size()) {
+                    size_t nl = plain_text.find('\n', p_start);
+                    std::string para = (nl == std::string::npos) ? plain_text.substr(p_start)
+                                                                 : plain_text.substr(p_start, nl - p_start);
+                    // Trim leading/trailing spaces on paragraph; keep intentional blank lines (<BR> <BR>)
+                    size_t fnb = para.find_first_not_of(" \t\r");
+                    if (fnb == std::string::npos) {
+                        lines.push_back("");
+                    } else {
+                        std::istringstream wss(para);
+                        std::string word, cur;
+                        while (wss >> word) {
+                            std::string cand = cur.empty() ? word : (cur + " " + word);
+                            if (!cur.empty() && measure_str(cand) > float(rw)) {
+                                lines.push_back(cur);
+                                cur = word;
+                            } else {
+                                cur = cand;
+                            }
+                        }
+                        if (!cur.empty()) lines.push_back(cur);
+                    }
+                    if (nl == std::string::npos) break;
+                    p_start = nl + 1;
+                }
+
+                // Exact Prism3D TYPE color & shadow atlas mapping (verified against cand75 menus/*.png)
+                float tr = 1.00f, tg = 1.00f, tb = 1.00f, ta = 1.0f;
+                const ImageRGBA* use_atlas = &bf->atlas;
+                if (is_stencil && font_type == 3) {
+                    // Page title soft drop-shadow (stencil_shadow.png)
+                    if (!bf->shadow_atlas.empty()) use_atlas = &bf->shadow_atlas;
+                    tr = 0.08f; tg = 0.14f; tb = 0.24f; ta = 0.72f;
+                } else if (is_stencil && font_type == 4) {
+                    // Page title bright gold foreground (cand75 RGB 255,216,78)
+                    tr = 1.00f; tg = 0.847f; tb = 0.306f; ta = 1.0f;
+                } else if (font_type == 5) {
+                    // Subheader drop-shadow (arial_bold_shadow.png)
+                    if (!bf->shadow_atlas.empty()) use_atlas = &bf->shadow_atlas;
+                    tr = 0.05f; tg = 0.10f; tb = 0.18f; ta = 0.82f;
+                } else if (font_type == 3) {
+                    // Subheader bright gold foreground (cand75 RGB 251,218,29)
+                    tr = 0.984f; tg = 0.855f; tb = 0.114f; ta = 1.0f;
+                } else if (font_type == 1) {
+                    // Radio/tab hover highlight (cand75 mhelp_b30_s RGB 204,204,0)
+                    tr = 0.80f; tg = 0.80f; tb = 0.00f; ta = 1.0f;
+                } else if (tint_gold) {
+                    tr = 1.00f; tg = 0.855f; tb = 0.16f; ta = 1.0f;
+                }
+
                 int lh = std::max(8, int(std::lround(bf->line_h * yscale)));
                 int tot_h = int(lines.size()) * lh;
                 int cur_y = (valign == "CENTER") ? (ry0 + (rh - tot_h) / 2)
                           : ((valign == "BOTTOM") ? (ry0 + rh - tot_h) : ry0);
                 cur_y += off_y;
 
-                // Prism3D TYPE=5 -> drop shadow (black), TYPE=3 -> gold header, \0 -> bright gold highlight
-                float tr = 0.92f, tg = 0.97f, tb = 1.00f, ta = 1.0f;
-                if (font_type == 5) {
-                    tr = 0.04f; tg = 0.07f; tb = 0.12f; ta = 0.80f;
-                } else if (font_type == 3) {
-                    tr = 1.00f; tg = 0.82f; tb = 0.24f; ta = 1.0f;
-                } else if (tint_gold) {
-                    tr = 1.00f; tg = 0.92f; tb = 0.55f; ta = 1.0f;
-                }
-
                 for (const auto& s : lines) {
-                    // Uppercase lookup fallback for uppercase-only fonts (arial_bold, stencil)
-                    auto find_glyph = [&](unsigned char c) -> const BitmapFont::Glyph* {
-                        auto it = bf->glyphs.find(int(c));
-                        if (it != bf->glyphs.end()) return &it->second;
-                        int up = std::toupper(c);
-                        it = bf->glyphs.find(up);
-                        return (it != bf->glyphs.end()) ? &it->second : nullptr;
-                    };
-                    int lw = 0;
-                    for (unsigned char c : s) {
-                        const auto* g = find_glyph(c);
-                        int gw = g ? (g->x1 - g->x0) : 12;
-                        lw += int(std::lround(gw * xscale + spacing));
-                    }
+                    int lw = int(std::lround(measure_str(s)));
                     int cur_x = (halign == "CENTER") ? (rx0 + (rw - lw) / 2)
                               : ((halign == "RIGHT") ? (rx0 + rw - lw) : rx0);
                     cur_x += off_x;
@@ -471,10 +614,10 @@ inline void render_pml_into_rect(ImageRGBA& canvas, UiAssetCache& cache,
                             int gw = std::max(1, g->x1 - g->x0), gh = std::max(1, g->y1 - g->y0);
                             int dw = std::max(1, int(std::lround(gw * xscale)));
                             int dh = std::max(1, int(std::lround(gh * yscale)));
-                            blit_rgba(canvas, bf->atlas, g->x0, g->y0, gw, gh, cur_x, cur_y, dw, dh, tr, tg, tb, ta);
-                            cur_x += dw + int(std::lround(spacing));
+                            blit_rgba(canvas, *use_atlas, g->x0, g->y0, gw, gh, cur_x, cur_y, dw, dh, tr, tg, tb, ta);
+                            cur_x += int(std::lround(float(gw) * xscale + spacing));
                         } else {
-                            cur_x += int(std::lround(12 * xscale + spacing));
+                            cur_x += int(std::lround(12.0f * xscale + spacing));
                         }
                     }
                     cur_y += lh;
@@ -622,7 +765,71 @@ inline bool compose_ui_menu_texture(const VirtualFS& vfs,
         return true;
     }
 
-    // Overlay: ov_*
+    // Overlay: ov_mrandom & ov_mrandom_0..15 (Level Select preview icon + title + description from scripts/ui.def!)
+    if (element == "ov_mrandom" || element.rfind("ov_mrandom_", 0) == 0) {
+        static const char* kLevelKeys[16] = {
+            "tahiti_island", "hawaii_wreck", "rock_gate", "africa_reef",
+            "caribic_reef", "monterey_reef", "palau_reef", "crack_canyon",
+            "ajanta_temple", "australia_reef", "california_beach", "caribic_wreck",
+            "cuba_caves", "florida_platform", "mystery", "rhodos_temple"
+        };
+        int lv_idx = (overlay_index >= 0 && overlay_index < 16) ? overlay_index : 0;
+        std::string target_name = kLevelKeys[lv_idx];
+
+        // Parse scripts/ui.def for the matching def mapXX:(map_random|map_career) block
+        std::string uidef;
+        for (const char* cand : {"scripts/ui.def", "def/ui.def", "ui/ui.def", "ui.def"}) {
+            if (vfs.exists(cand)) { uidef = vfs.read_text(cand); break; }
+        }
+        std::string pml_icon = "<IMG SRC=shaders/map_icon/" + target_name + ".shd XSCALE=STRETCH YSCALE=STRETCH>";
+        std::string pml_miss, pml_desc;
+        if (!uidef.empty()) {
+            size_t pos = 0;
+            while ((pos = uidef.find("def map", pos)) != std::string::npos) {
+                size_t br0 = uidef.find('{', pos);
+                if (br0 == std::string::npos) break;
+                size_t br1 = uidef.find('}', br0);
+                if (br1 == std::string::npos) break;
+                std::string blk = uidef.substr(br0, br1 - br0);
+                pos = br1 + 1;
+
+                auto get_def_field = [&](const std::string& key) -> std::string {
+                    std::regex re(key + "\\s*:\\s*\"([^\"]*)\"", std::regex::icase);
+                    std::smatch m;
+                    return std::regex_search(blk, m, re) ? m[1].str() : std::string{};
+                };
+                if (to_lower_ascii(get_def_field("name")) == target_name) {
+                    std::string ic = get_def_field("icon");
+                    if (!ic.empty()) pml_icon = ic;
+                    pml_miss = get_def_field("miss");
+                    pml_desc = get_def_field("desc");
+                    // Fix original 2001 typo "AUSTRAILIA" -> "AUSTRALIA" matching s2_test.py
+                    size_t typ = pml_miss.find("AUSTRAILIA");
+                    if (typ != std::string::npos) pml_miss.replace(typ, 10, "AUSTRALIA");
+                    break;
+                }
+            }
+        }
+
+        // Composite into exact mrandom.scr placeholder rects: id=8 (icon), id=9 (title), id=10 (description)
+        for (const auto& n : nodes) {
+            if (n.kind != "ui_text") continue;
+            double sx = double(out_w) / n.cs_w, sy = double(out_h) / n.cs_h;
+            int rx0 = int(std::lround(n.x0 * sx)), ry0 = int(std::lround(n.y0 * sy));
+            int rw = std::max(1, int(std::lround((n.x1 - n.x0) * sx)));
+            int rh = std::max(1, int(std::lround((n.y1 - n.y0) * sy)));
+            if (n.id == 8 && !pml_icon.empty()) {
+                render_pml_into_rect(out_img, cache, pml_icon, rx0, ry0, rw, rh, false);
+            } else if (n.id == 9 && !pml_miss.empty()) {
+                render_pml_into_rect(out_img, cache, pml_miss, rx0, ry0, rw, rh, false);
+            } else if (n.id == 10 && !pml_desc.empty()) {
+                render_pml_into_rect(out_img, cache, pml_desc, rx0, ry0, rw, rh, false);
+            }
+        }
+        return true;
+    }
+
+    // Generic Overlay: ov_* (e.g. ov_mhelp_20..26, ov_gabandon_1)
     if (element.rfind("ov_", 0) == 0) {
         for (const auto& n : nodes) {
             bool match = (overlay_index >= 0) ? (n.id == overlay_index || n.group_id == overlay_index)

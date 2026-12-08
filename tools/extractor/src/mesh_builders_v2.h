@@ -14,9 +14,12 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <queue>
+#include <random>
 #include <set>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "prism3d_parsers.h"
@@ -507,11 +510,66 @@ inline SrMeshData build_skybox_face_mesh(const std::string& sky_face) {
 }
 
 // ---------------------------------------------------------------------------
-// Recipe: R32/R33 Watertight Zero-Seam Multi-Material EdgeMirror Skirt
-// Assigns each skirt quad to the nearest terrain border SkirtMat_<K> slot!
+// Recipe: R33 Watertight Zero-Seam Multi-Material EdgeMirror Skirt
+// Faithful C++ port of SharkRemake_GitHub/scripts/stage/r33/r33_polish_edge_seams.py:
+//   - Transforms terrain triangles into exact .umap WORLD SPACE (tlx,tly,tlz,tsx,tsy,tsz)
+//   - Filters upward-facing ground slots (nz_u > 0.25) & remaps blend tiles to solid base slots
+//   - Flood-fills exterior ocean grid (CELL=180, EXTEND=8500), 2-ring weld collar (-2/-24cm),
+//     Dijkstra exact nearest-boundary height mirroring + underwater gentle waves + 4-pass smooth!
 // ---------------------------------------------------------------------------
+struct EdgeMirrorParams {
+    std::string map_name; // e.g. "mystery", "caribic_wreck"
+    std::string terrain_mesh; // exact UE path of Terrain static mesh (e.g. SM_FidCW_TerrainNoHull)
+    float tlx = 0.0f, tly = 0.0f, tlz = 0.0f;
+    float tsx = 1.0f, tsy = 1.0f, tsz = 1.0f;
+    bool has_pb = false;
+    float bx0 = 0.0f, bx1 = 0.0f, by0 = 0.0f, by1 = 0.0f;
+    int32_t fallback_ground_slot = -1;
+    std::vector<uint8_t> slot_ground;
+    std::vector<int32_t> solid_remap;
+};
+
+inline bool em_is_ground_slot_name(const std::string& mat_name) {
+    std::string n = to_lower_ascii(mat_name);
+    static const char* kNonGround[] = {
+        "vol_light", "hull", "metal", "wood", "net", "fence", "plank",
+        "rope", "cloth", "window", "glass", "door", "sign", "ladder", "pipe", "cable"
+    };
+    for (const char* kw : kNonGround) {
+        if (n.find(kw) != std::string::npos) return false;
+    }
+    return true;
+}
+
+inline bool em_bary_tri_z(float px, float py,
+                          float ax, float ay, float az,
+                          float bx, float by, float bz,
+                          float cx, float cy, float cz,
+                          float& out_z) {
+    float v0x = cx - ax, v0y = cy - ay;
+    float v1x = bx - ax, v1y = by - ay;
+    float v2x = px - ax, v2y = py - ay;
+    float d00 = v0x * v0x + v0y * v0y;
+    float d01 = v0x * v1x + v0y * v1y;
+    float d02 = v0x * v2x + v0y * v2y;
+    float d11 = v1x * v1x + v1y * v1y;
+    float d12 = v1x * v2x + v1y * v2y;
+    float denom = d00 * d11 - d01 * d01;
+    if (std::fabs(denom) < 1e-9f) return false;
+    float inv = 1.0f / denom;
+    float u = (d11 * d02 - d01 * d12) * inv;
+    float v = (d00 * d12 - d01 * d02) * inv;
+    if (u >= -1e-4f && v >= -1e-4f && (u + v) <= 1.0f + 1e-4f) {
+        out_z = az * (1.0f - u - v) + cz * u + bz * v;
+        return true;
+    }
+    return false;
+}
+
 inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain,
-                                         const std::vector<std::string>& skirt_materials = {}) {
+                                         const std::vector<std::string>& skirt_materials = {},
+                                         const std::vector<std::string>& terrain_materials = {},
+                                         const EdgeMirrorParams& params = {}) {
     SrMeshData out;
     if (terrain.positions.empty() || terrain.indices.empty()) return out;
 
@@ -519,12 +577,7 @@ inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain,
     constexpr float CELL = 180.0f;
     constexpr float EXTEND = 8500.0f;
     constexpr float UV_SCALE = 0.0020f;
-
-    float min_x = 1e30f, max_x = -1e30f, min_y = 1e30f, max_y = -1e30f;
-    for (const auto& p : terrain.positions) {
-        min_x = std::min(min_x, p.x); max_x = std::max(max_x, p.x);
-        min_y = std::min(min_y, p.y); max_y = std::max(max_y, p.y);
-    }
+    constexpr float kUnset = -1e29f;
 
     // Parse "SkirtMat_<K>" -> map terrain material_index K to EdgeMirror slot index [0..N-1]
     std::unordered_map<uint32_t, uint32_t> terr_slot_to_skirt;
@@ -539,63 +592,295 @@ inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain,
         }
     }
 
-    // Tag each terrain vertex with its section material_index, then build border spatial samples
-    struct BorderSample { float x, y, z; uint32_t skirt_slot; };
-    std::vector<BorderSample> border_samples;
-    if (!terr_slot_to_skirt.empty() && !terrain.sections.empty()) {
-        std::vector<int32_t> v_skirt(terrain.positions.size(), -1);
-        for (const auto& sec : terrain.sections) {
-            auto it = terr_slot_to_skirt.find(sec.material_index);
-            if (it == terr_slot_to_skirt.end()) continue;
-            uint32_t end_idx = std::min<uint32_t>(sec.first_index + sec.num_triangles * 3,
-                                                  static_cast<uint32_t>(terrain.indices.size()));
-            for (uint32_t ii = sec.first_index; ii < end_idx; ++ii) {
-                uint32_t vi = terrain.indices[ii];
-                if (vi < v_skirt.size() && v_skirt[vi] < 0) v_skirt[vi] = static_cast<int32_t>(it->second);
-            }
+    uint32_t fallback_skirt_slot = 0;
+    if (params.fallback_ground_slot >= 0) {
+        if (auto it = terr_slot_to_skirt.find(uint32_t(params.fallback_ground_slot)); it != terr_slot_to_skirt.end()) {
+            fallback_skirt_slot = it->second;
         }
-        // Prioritize outer-perimeter terrain vertices (within 650 cm of terrain bbox edge) for zero-seam matching
-        std::vector<BorderSample> edge_only, all_mapped;
-        size_t stride = std::max<size_t>(1, terrain.positions.size() / 12000);
-        for (size_t i = 0; i < terrain.positions.size(); i += stride) {
-            if (v_skirt[i] < 0) continue;
-            const auto& p = terrain.positions[i];
-            BorderSample bs{p.x, p.y, p.z, static_cast<uint32_t>(v_skirt[i])};
-            all_mapped.push_back(bs);
-            float d_edge = std::min({p.x - min_x, max_x - p.x, p.y - min_y, max_y - p.y});
-            if (d_edge <= 650.0f) edge_only.push_back(bs);
+    }
+    std::vector<bool> slot_is_gnd(std::max<size_t>({terrain_materials.size(), params.slot_ground.size(), size_t(64)}), true);
+    if (!params.slot_ground.empty()) {
+        for (size_t i = 0; i < params.slot_ground.size(); ++i) slot_is_gnd[i] = (params.slot_ground[i] != 0);
+    } else {
+        for (size_t i = 0; i < terrain_materials.size(); ++i) {
+            slot_is_gnd[i] = em_is_ground_slot_name(terrain_materials[i]);
         }
-        border_samples = (edge_only.size() >= 32) ? std::move(edge_only) : std::move(all_mapped);
     }
 
-    auto sample_edge_z = [&](float x, float y) -> float {
-        float cx = std::clamp(x, min_x, max_x);
-        float cy = std::clamp(y, min_y, max_y);
-        float best_d2 = 1e30f;
-        float best_z = -400.0f;
-        size_t stride = std::max<size_t>(1, terrain.positions.size() / 4096);
-        for (size_t i = 0; i < terrain.positions.size(); i += stride) {
-            const auto& p = terrain.positions[i];
-            float dx = p.x - cx, dy = p.y - cy;
-            float d2 = dx * dx + dy * dy;
-            if (d2 < best_d2) { best_d2 = d2; best_z = p.z; }
-        }
-        return best_z;
+    // Collect world-space terrain triangles (matching r33_polish_edge_seams.py:372-417)
+    struct WTri {
+        uint32_t skirt_slot;
+        bool is_gnd;
+        float nz_u;
+        float ax, ay, az, bx, by, bz, cx, cy, cz;
+    };
+    std::vector<WTri> all_tris;
+    all_tris.reserve(terrain.indices.size() / 3);
+    float tx0 = 1e30f, tx1 = -1e30f, ty0 = 1e30f, ty1 = -1e30f;
+
+    auto xf_pt = [&](const Vec3f& p) -> Vec3f {
+        return { p.x * params.tsx + params.tlx, p.y * params.tsy + params.tly, p.z * params.tsz + params.tlz };
     };
 
-    auto sample_edge_slot = [&](float x, float y) -> uint32_t {
-        if (border_samples.empty()) return 0;
-        float cx = std::clamp(x, min_x, max_x);
-        float cy = std::clamp(y, min_y, max_y);
-        float best_d2 = 1e30f;
-        uint32_t best_slot = 0;
-        for (const auto& bs : border_samples) {
-            float dx = bs.x - cx, dy = bs.y - cy;
-            float d2 = dx * dx + dy * dy;
-            if (d2 < best_d2) { best_d2 = d2; best_slot = bs.skirt_slot; }
+    for (const auto& sec : terrain.sections) {
+        bool is_gnd = (sec.material_index < slot_is_gnd.size()) ? slot_is_gnd[sec.material_index] : true;
+        uint32_t clean_terr_slot = sec.material_index;
+        if (sec.material_index < params.solid_remap.size() && params.solid_remap[sec.material_index] >= 0) {
+            clean_terr_slot = uint32_t(params.solid_remap[sec.material_index]);
         }
-        return best_slot;
+        uint32_t sslot = fallback_skirt_slot;
+        if (auto it = terr_slot_to_skirt.find(clean_terr_slot); it != terr_slot_to_skirt.end()) {
+            sslot = it->second;
+        } else if (auto it2 = terr_slot_to_skirt.find(sec.material_index); it2 != terr_slot_to_skirt.end()) {
+            sslot = it2->second;
+        }
+        uint32_t end_i = std::min<uint32_t>(sec.first_index + sec.num_triangles * 3,
+                                            static_cast<uint32_t>(terrain.indices.size()));
+        for (uint32_t ii = sec.first_index; ii + 2 < end_i; ii += 3) {
+            uint32_t i0 = terrain.indices[ii], i1 = terrain.indices[ii + 1], i2 = terrain.indices[ii + 2];
+            if (i0 >= terrain.positions.size() || i1 >= terrain.positions.size() || i2 >= terrain.positions.size()) continue;
+            Vec3f a = xf_pt(terrain.positions[i0]);
+            Vec3f b = xf_pt(terrain.positions[i1]);
+            Vec3f c = xf_pt(terrain.positions[i2]);
+            Vec3f n = v3_cross(v3_sub(b, a), v3_sub(c, a));
+            float nl = std::sqrt(v3_dot(n, n));
+            if (nl < 1e-4f || !std::isfinite(nl)) continue;
+            float nz_u = std::fabs(n.z) / nl;
+            all_tris.push_back({sslot, is_gnd, nz_u, a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z});
+            tx0 = std::min({tx0, a.x, b.x, c.x}); tx1 = std::max({tx1, a.x, b.x, c.x});
+            ty0 = std::min({ty0, a.y, b.y, c.y}); ty1 = std::max({ty1, a.y, b.y, c.y});
+        }
+    }
+    if (all_tris.empty()) return out;
+
+    float bx0 = params.has_pb ? params.bx0 : tx0;
+    float bx1 = params.has_pb ? params.bx1 : tx1;
+    float by0 = params.has_pb ? params.by0 : ty0;
+    float by1 = params.has_pb ? params.by1 : ty1;
+
+    float gx_min = std::floor((std::min(tx0, bx0) - EXTEND) / CELL) * CELL;
+    float gy_min = std::floor((std::min(ty0, by0) - EXTEND) / CELL) * CELL;
+    float gx_max = std::ceil((std::max(tx1, bx1) + EXTEND) / CELL) * CELL;
+    float gy_max = std::ceil((std::max(ty1, by1) + EXTEND) / CELL) * CELL;
+
+    int W = std::clamp(int(std::lround((gx_max - gx_min) / CELL)) + 1, 16, 420);
+    int H = std::clamp(int(std::lround((gy_max - gy_min) / CELL)) + 1, 16, 420);
+    float cell_x = (gx_max - gx_min) / float(W - 1);
+    float cell_y = (gy_max - gy_min) / float(H - 1);
+    const size_t N = size_t(W) * H;
+
+    std::vector<uint8_t> occ(N, 0);
+    std::vector<float> h_gnd(N, kUnset);
+    std::vector<float> h_any(N, kUnset);
+    std::vector<int32_t> mat_gnd(N, -1);
+    std::vector<float> gnd_nz(N, -1.0f);
+
+    for (const auto& t : all_tris) {
+        int ix0 = std::max(0, int(std::floor((std::min({t.ax, t.bx, t.cx}) - gx_min) / cell_x)));
+        int ix1 = std::min(W - 1, int(std::ceil((std::max({t.ax, t.bx, t.cx}) - gx_min) / cell_x)));
+        int iy0 = std::max(0, int(std::floor((std::min({t.ay, t.by, t.cy}) - gy_min) / cell_y)));
+        int iy1 = std::min(H - 1, int(std::ceil((std::max({t.ay, t.by, t.cy}) - gy_min) / cell_y)));
+        for (int iy = iy0; iy <= iy1; ++iy) {
+            float vy = gy_min + iy * cell_y;
+            size_t row = size_t(iy) * W;
+            for (int ix = ix0; ix <= ix1; ++ix) {
+                float vx = gx_min + ix * cell_x;
+                float z_hit = 0.0f;
+                if (em_bary_tri_z(vx, vy, t.ax, t.ay, t.az, t.bx, t.by, t.bz, t.cx, t.cy, t.cz, z_hit)) {
+                    size_t idx = row + ix;
+                    occ[idx] = 1;
+                    if (h_any[idx] <= kUnset * 0.5f || z_hit > h_any[idx]) h_any[idx] = z_hit;
+                    if (t.is_gnd) {
+                        bool unset = (h_gnd[idx] <= kUnset * 0.5f);
+                        if (unset || (t.nz_u > 0.25f && gnd_nz[idx] <= 0.25f) ||
+                            ((t.nz_u > 0.25f) == (gnd_nz[idx] > 0.25f) && z_hit > h_gnd[idx])) {
+                            h_gnd[idx] = z_hit;
+                            gnd_nz[idx] = t.nz_u;
+                            mat_gnd[idx] = int32_t(t.skirt_slot);
+                        }
+                    }
+                }
+            }
+        }
+        // Edge rasterization so thin border faces never drop out
+        const float edges[3][6] = {
+            {t.ax, t.ay, t.az, t.bx, t.by, t.bz},
+            {t.bx, t.by, t.bz, t.cx, t.cy, t.cz},
+            {t.cx, t.cy, t.cz, t.ax, t.ay, t.az}
+        };
+        for (int e = 0; e < 3; ++e) {
+            float elen = std::hypot(edges[e][3] - edges[e][0], edges[e][4] - edges[e][1]);
+            int steps = std::max(1, int(std::ceil(elen / (0.45f * CELL))));
+            for (int s = 0; s <= steps; ++s) {
+                float u = float(s) / float(steps);
+                float sx_ = edges[e][0] + (edges[e][3] - edges[e][0]) * u;
+                float sy_ = edges[e][1] + (edges[e][4] - edges[e][1]) * u;
+                float sz_ = edges[e][2] + (edges[e][5] - edges[e][2]) * u;
+                int ix = int(std::lround((sx_ - gx_min) / cell_x));
+                int iy = int(std::lround((sy_ - gy_min) / cell_y));
+                if (ix >= 0 && ix < W && iy >= 0 && iy < H) {
+                    size_t idx = size_t(iy) * W + ix;
+                    occ[idx] = 1;
+                    if (h_any[idx] <= kUnset * 0.5f || sz_ > h_any[idx]) h_any[idx] = sz_;
+                    if (t.is_gnd && h_gnd[idx] <= kUnset * 0.5f) {
+                        h_gnd[idx] = sz_;
+                        mat_gnd[idx] = int32_t(t.skirt_slot);
+                    }
+                }
+            }
+        }
+    }
+
+    std::vector<float> h_orig(N, kUnset);
+    for (size_t i = 0; i < N; ++i) {
+        if (occ[i] == 1) h_orig[i] = (h_gnd[i] > kUnset * 0.5f) ? h_gnd[i] : h_any[i];
+    }
+
+    std::string lo_map = to_lower_ascii(params.map_name);
+    bool is_abyss_map = (lo_map.find("mystery") != std::string::npos);
+
+    // Block flood-fill from leaking into interior play area (r33_polish_edge_seams.py:481-491)
+    if (params.has_pb && !is_abyss_map) {
+        constexpr float m_pb = 300.0f;
+        int p_ix0 = std::max(1, int(std::ceil((bx0 + m_pb - gx_min) / cell_x)));
+        int p_ix1 = std::min(W - 2, int(std::floor((bx1 - m_pb - gx_min) / cell_x)));
+        int p_iy0 = std::max(1, int(std::ceil((by0 + m_pb - gy_min) / cell_y)));
+        int p_iy1 = std::min(H - 2, int(std::floor((by1 - m_pb - gy_min) / cell_y)));
+        for (int iy = p_iy0; iy <= p_iy1; ++iy) {
+            size_t row = size_t(iy) * W;
+            for (int ix = p_ix0; ix <= p_ix1; ++ix) {
+                if (occ[row + ix] == 0) occ[row + ix] = 3;
+            }
+        }
+    }
+
+    // BFS flood-fill exterior ocean cells (occ == 2) from outer grid frame
+    std::queue<std::pair<int, int>> q;
+    for (int ix = 0; ix < W; ++ix) {
+        for (int iy : {0, H - 1}) {
+            size_t idx = size_t(iy) * W + ix;
+            if (occ[idx] == 0) { occ[idx] = 2; q.push({ix, iy}); }
+        }
+    }
+    for (int iy = 1; iy < H - 1; ++iy) {
+        for (int ix : {0, W - 1}) {
+            size_t idx = size_t(iy) * W + ix;
+            if (occ[idx] == 0) { occ[idx] = 2; q.push({ix, iy}); }
+        }
+    }
+    static const int kD4[4][2] = {{1,0},{-1,0},{0,1},{0,-1}};
+    while (!q.empty()) {
+        auto [cx_i, cy_i] = q.front(); q.pop();
+        for (const auto& d : kD4) {
+            int nx_i = cx_i + d[0], ny_i = cy_i + d[1];
+            if (nx_i >= 0 && nx_i < W && ny_i >= 0 && ny_i < H) {
+                size_t nidx = size_t(ny_i) * W + nx_i;
+                if (occ[nidx] == 0) { occ[nidx] = 2; q.push({nx_i, ny_i}); }
+            }
+        }
+    }
+
+    // Identify 2-ring collar on terrain perimeter
+    struct BCell { int ix, iy; size_t idx; };
+    std::vector<BCell> boundary_cells;
+    std::vector<uint8_t> collar_ring(N, 0);
+    for (int iy = 1; iy < H - 1; ++iy) {
+        size_t row = size_t(iy) * W;
+        for (int ix = 1; ix < W - 1; ++ix) {
+            size_t idx = row + ix;
+            if (occ[idx] != 1) continue;
+            bool adj_ext = false;
+            for (int dy = -1; dy <= 1 && !adj_ext; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    if (dx == 0 && dy == 0) continue;
+                    if (occ[size_t(iy + dy) * W + (ix + dx)] == 2) { adj_ext = true; break; }
+                }
+            }
+            if (adj_ext) {
+                collar_ring[idx] = 1;
+                boundary_cells.push_back({ix, iy, idx});
+            }
+        }
+    }
+    for (int iy = 1; iy < H - 1; ++iy) {
+        size_t row = size_t(iy) * W;
+        for (int ix = 1; ix < W - 1; ++ix) {
+            size_t idx = row + ix;
+            if (occ[idx] != 1 || collar_ring[idx] != 0) continue;
+            for (int dy = -1; dy <= 1 && collar_ring[idx] == 0; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) {
+                    if (collar_ring[size_t(iy + dy) * W + (ix + dx)] == 1) { collar_ring[idx] = 2; break; }
+                }
+            }
+        }
+    }
+
+    // Fill any missing mat_gnd on boundary ring from nearest neighbors
+    for (const auto& bc : boundary_cells) {
+        if (mat_gnd[bc.idx] < 0) {
+            int32_t found_m = -1;
+            for (int r = 1; r <= 4 && found_m < 0; ++r) {
+                for (int dy = -r; dy <= r && found_m < 0; ++dy) {
+                    for (int dx = -r; dx <= r; ++dx) {
+                        int nx_i = bc.ix + dx, ny_i = bc.iy + dy;
+                        if (nx_i >= 0 && nx_i < W && ny_i >= 0 && ny_i < H) {
+                            int32_t mc = mat_gnd[size_t(ny_i) * W + nx_i];
+                            if (mc >= 0) { found_m = mc; break; }
+                        }
+                    }
+                }
+            }
+            mat_gnd[bc.idx] = (found_m >= 0) ? found_m : int32_t(fallback_skirt_slot);
+        }
+    }
+
+    // Multi-source Dijkstra for exact Euclidean nearest boundary cell
+    std::vector<int32_t> nearest_b(N, -1);
+    std::vector<float> dist_sq(N, 1e18f);
+    struct PqNode {
+        float d2; int cx, cy, bx, by; int32_t b_idx;
+        bool operator>(const PqNode& o) const { return d2 > o.d2; }
     };
+    std::priority_queue<PqNode, std::vector<PqNode>, std::greater<PqNode>> pq;
+    for (const auto& bc : boundary_cells) {
+        nearest_b[bc.idx] = int32_t(bc.idx);
+        dist_sq[bc.idx] = 0.0f;
+        pq.push({0.0f, bc.ix, bc.iy, bc.ix, bc.iy, int32_t(bc.idx)});
+    }
+    static const int kD8[8][2] = {{1,0},{-1,0},{0,1},{0,-1},{1,1},{-1,1},{1,-1},{-1,-1}};
+    while (!pq.empty()) {
+        auto cur = pq.top(); pq.pop();
+        size_t c_idx = size_t(cur.cy) * W + cur.cx;
+        if (cur.d2 > dist_sq[c_idx] + 1e-6f) continue;
+        for (const auto& d : kD8) {
+            int nx_i = cur.cx + d[0], ny_i = cur.cy + d[1];
+            if (nx_i >= 0 && nx_i < W && ny_i >= 0 && ny_i < H) {
+                size_t nidx = size_t(ny_i) * W + nx_i;
+                if (occ[nidx] != 2) continue;
+                float dx_ = float(nx_i - cur.bx), dy_ = float(ny_i - cur.by);
+                float nd2 = dx_ * dx_ + dy_ * dy_;
+                if (nd2 < dist_sq[nidx] - 1e-6f) {
+                    dist_sq[nidx] = nd2;
+                    nearest_b[nidx] = cur.b_idx;
+                    pq.push({nd2, nx_i, ny_i, cur.bx, cur.by, cur.b_idx});
+                }
+            }
+        }
+    }
+    for (int iy = 1; iy < H - 1; ++iy) {
+        size_t row = size_t(iy) * W;
+        for (int ix = 1; ix < W - 1; ++ix) {
+            size_t idx = row + ix;
+            if (collar_ring[idx] == 2) {
+                for (int dy = -1; dy <= 1 && nearest_b[idx] < 0; ++dy) {
+                    for (int dx = -1; dx <= 1; ++dx) {
+                        size_t nidx = size_t(iy + dy) * W + (ix + dx);
+                        if (collar_ring[nidx] == 1) { nearest_b[idx] = int32_t(nidx); break; }
+                    }
+                }
+            }
+        }
+    }
 
     auto smoothstep = [](float e0, float e1, float x) -> float {
         float t = std::clamp((x - e0) / std::max(e1 - e0, 1e-6f), 0.0f, 1.0f);
@@ -605,53 +890,122 @@ inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain,
         float knee = WATER_Z - 140.0f;
         return (z <= knee) ? z : (knee + 45.0f * std::tanh((z - knee) / 140.0f));
     };
-
-    float gx0 = min_x - EXTEND, gx1 = max_x + EXTEND;
-    float gy0 = min_y - EXTEND, gy1 = max_y + EXTEND;
-    int nx = std::clamp(static_cast<int>(std::ceil((gx1 - gx0) / CELL)), 16, 180);
-    int ny = std::clamp(static_cast<int>(std::ceil((gy1 - gy0) / CELL)), 16, 180);
-    float dx = (gx1 - gx0) / float(nx);
-    float dy = (gy1 - gy0) / float(ny);
-
-    std::vector<int32_t> grid_vid((nx + 1) * (ny + 1), -1);
-    auto inside_core = [&](float x, float y) -> bool {
-        return (x > min_x + 24.0f && x < max_x - 24.0f && y > min_y + 24.0f && y < max_y - 24.0f);
+    auto sample_h_orig = [&](float wx, float wy, float fallback_z) -> float {
+        float fx = (wx - gx_min) / cell_x, fy = (wy - gy_min) / cell_y;
+        int ix0 = int(std::floor(fx)), iy0 = int(std::floor(fy));
+        float tx = fx - ix0, ty = fy - iy0;
+        float vals = 0.0f, wts = 0.0f;
+        for (int dx = 0; dx <= 1; ++dx) {
+            float wx_ = dx ? tx : (1.0f - tx);
+            for (int dy = 0; dy <= 1; ++dy) {
+                float wy_ = dy ? ty : (1.0f - ty);
+                int ix = ix0 + dx, iy = iy0 + dy;
+                if (ix >= 0 && ix < W && iy >= 0 && iy < H) {
+                    float h = h_orig[size_t(iy) * W + ix];
+                    if (h > kUnset * 0.5f) { float w = wx_ * wy_; vals += h * w; wts += w; }
+                }
+            }
+        }
+        return (wts > 0.1f) ? (vals / wts) : fallback_z;
     };
 
-    for (int iy = 0; iy <= ny; ++iy) {
-        float y = gy0 + iy * dy;
-        for (int ix = 0; ix <= nx; ++ix) {
-            float x = gx0 + ix * dx;
-            if (inside_core(x, y)) continue;
-            float ox = (x < min_x) ? (min_x - x) : ((x > max_x) ? (x - max_x) : 0.0f);
-            float oy = (y < min_y) ? (min_y - y) : ((y > max_y) ? (y - max_y) : 0.0f);
-            float dw = std::sqrt(ox * ox + oy * oy);
-            float bz = sample_edge_z(x, y);
-            float z_cap = cap_uw_z(bz);
-            float blend = smoothstep(550.0f, 2200.0f, dw);
-            float z = bz * (1.0f - blend) + z_cap * blend;
-            if (dw < 1.0f) z -= 2.0f;
-            else if (dw > 300.0f) z -= smoothstep(300.0f, EXTEND, dw) * 260.0f;
+    std::vector<float> z_grid(N, kUnset);
+    for (int iy = 0; iy < H; ++iy) {
+        float vy = gy_min + iy * cell_y;
+        size_t row = size_t(iy) * W;
+        for (int ix = 0; ix < W; ++ix) {
+            size_t idx = row + ix;
+            if (collar_ring[idx] == 1) {
+                z_grid[idx] = (h_orig[idx] > kUnset * 0.5f) ? (h_orig[idx] - 2.0f) : -400.0f;
+            } else if (collar_ring[idx] == 2) {
+                z_grid[idx] = (h_orig[idx] > kUnset * 0.5f) ? (h_orig[idx] - 24.0f) : -424.0f;
+            } else if (occ[idx] == 2) {
+                int32_t b_idx = nearest_b[idx];
+                if (b_idx < 0) continue;
+                int bx_i = b_idx % W, by_i = b_idx / W;
+                float bx = gx_min + bx_i * cell_x, by = gy_min + by_i * cell_y;
+                float bz = (h_orig[b_idx] > kUnset * 0.5f) ? h_orig[b_idx] : -400.0f;
+                float vx = gx_min + ix * cell_x;
+                float d_w = std::hypot(vx - bx, vy - by);
+                float ux = (vx - bx) / std::max(d_w, 1.0f);
+                float uy = (vy - by) / std::max(d_w, 1.0f);
 
-            int32_t vid = static_cast<int32_t>(out.positions.size());
-            grid_vid[iy * (nx + 1) + ix] = vid;
-            out.positions.push_back({x, y, z});
+                float d_ref = std::min(d_w, 2400.0f);
+                float h_in = sample_h_orig(bx - ux * d_ref, by - uy * d_ref, bz);
+                float raw_delta = h_in - bz;
+                float delta_mir = (is_abyss_map && bz < -900.0f)
+                    ? std::clamp(raw_delta, -450.0f, 0.0f)
+                    : std::clamp(raw_delta, -320.0f, 140.0f);
+                float w_mir = std::exp(-std::pow(d_w / 3200.0f, 2.0f)) * smoothstep(180.0f, 650.0f, d_w);
+                float wave = (16.0f * std::sin(vx / 820.0f + 0.6f) * std::cos(vy / 770.0f - 0.35f) +
+                              9.0f * std::sin((vx + vy) / 1350.0f + 1.2f)) * smoothstep(450.0f, 2000.0f, d_w);
+                float d_roll = std::max(0.0f, d_w - 300.0f);
+
+                float z_raw;
+                if (is_abyss_map && bz < -900.0f) {
+                    z_raw = bz + delta_mir * w_mir - 0.135f * d_roll + wave * 0.5f;
+                } else if (bz < WATER_Z - 15.0f) {
+                    float z_uncapped = bz + delta_mir * w_mir - 0.048f * d_roll + wave;
+                    float w_cap = smoothstep(550.0f, 2200.0f, d_w);
+                    z_raw = z_uncapped * (1.0f - w_cap) + cap_uw_z(z_uncapped) * w_cap;
+                } else {
+                    z_raw = bz + std::min(delta_mir, 55.0f) * w_mir * 0.45f - 0.025f * d_roll + wave * 0.4f;
+                }
+                z_grid[idx] = z_raw;
+            }
+        }
+    }
+
+    // 4-pass Laplacian smoothing on exterior skirt (pinned at collar!)
+    for (int pass = 0; pass < 4; ++pass) {
+        std::vector<float> z_next = z_grid;
+        for (int iy = 1; iy < H - 1; ++iy) {
+            size_t row = size_t(iy) * W;
+            for (int ix = 1; ix < W - 1; ++ix) {
+                size_t idx = row + ix;
+                if (occ[idx] != 2 || z_grid[idx] <= kUnset * 0.5f) continue;
+                float d_w = std::sqrt(dist_sq[idx]) * CELL;
+                float alpha = 0.45f * smoothstep(350.0f, 950.0f, d_w);
+                if (alpha < 1e-3f) continue;
+                float s_z = 0.0f; int cnt = 0;
+                for (size_t nidx : {idx - 1, idx + 1, idx - W, idx + W}) {
+                    if (z_grid[nidx] > kUnset * 0.5f) { s_z += z_grid[nidx]; ++cnt; }
+                }
+                if (cnt >= 2) z_next[idx] = z_grid[idx] * (1.0f - alpha) + (s_z / float(cnt)) * alpha;
+            }
+        }
+        z_grid = std::move(z_next);
+    }
+
+    // Emit vertices & triangles grouped by nearest boundary SkirtMat_<K> slot
+    std::vector<int32_t> grid_vid(N, -1);
+    for (int iy = 0; iy < H; ++iy) {
+        float y = gy_min + iy * cell_y;
+        size_t row = size_t(iy) * W;
+        for (int ix = 0; ix < W; ++ix) {
+            size_t idx = row + ix;
+            if (z_grid[idx] <= kUnset * 0.5f) continue;
+            float x = gx_min + ix * cell_x;
+            grid_vid[idx] = static_cast<int32_t>(out.positions.size());
+            out.positions.push_back({x, y, z_grid[idx]});
             out.uv0.push_back({x * UV_SCALE, y * UV_SCALE});
         }
     }
 
-    // Group skirt triangles by nearest terrain border SkirtMat_<K> slot
     std::map<uint32_t, std::vector<uint32_t>> slot_indices;
-    for (int iy = 0; iy < ny; ++iy) {
-        for (int ix = 0; ix < nx; ++ix) {
-            int32_t v00 = grid_vid[iy * (nx + 1) + ix];
-            int32_t v10 = grid_vid[iy * (nx + 1) + (ix + 1)];
-            int32_t v01 = grid_vid[(iy + 1) * (nx + 1) + ix];
-            int32_t v11 = grid_vid[(iy + 1) * (nx + 1) + (ix + 1)];
+    for (int iy = 0; iy < H - 1; ++iy) {
+        for (int ix = 0; ix < W - 1; ++ix) {
+            size_t i00 = size_t(iy) * W + ix;
+            size_t i10 = i00 + 1;
+            size_t i01 = i00 + W;
+            size_t i11 = i01 + 1;
+            int32_t v00 = grid_vid[i00], v10 = grid_vid[i10], v01 = grid_vid[i01], v11 = grid_vid[i11];
             if (v00 >= 0 && v10 >= 0 && v01 >= 0 && v11 >= 0) {
-                float qx = 0.25f * (out.positions[v00].x + out.positions[v10].x + out.positions[v01].x + out.positions[v11].x);
-                float qy = 0.25f * (out.positions[v00].y + out.positions[v10].y + out.positions[v01].y + out.positions[v11].y);
-                uint32_t slot = sample_edge_slot(qx, qy);
+                int32_t b_ref = nearest_b[i00];
+                if (b_ref < 0) b_ref = nearest_b[i10];
+                if (b_ref < 0) b_ref = nearest_b[i01];
+                if (b_ref < 0) b_ref = nearest_b[i11];
+                uint32_t slot = (b_ref >= 0 && mat_gnd[b_ref] >= 0) ? uint32_t(mat_gnd[b_ref]) : fallback_skirt_slot;
                 auto& dst_idx = slot_indices[slot];
                 // Upward-facing UE5 LH CW winding: Cross(v2-v0, v1-v0) = +Z!
                 dst_idx.push_back(v00); dst_idx.push_back(v01); dst_idx.push_back(v11);
@@ -679,7 +1033,83 @@ inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain,
     return out;
 }
 
-inline void subdivide_mesh_midpoint(SrMeshData& mesh, int passes) {
+// Welded Taubin smoothing (zero shrinkage, preserves open boundary edges)
+inline void taubin_smooth_positions(std::vector<Vec3f>& pos, const std::vector<uint32_t>& idx,
+                                    int iters = 3, float lam = 0.50f, float mu = -0.53f,
+                                    bool pin_borders = true) {
+    if (pos.empty() || idx.size() < 3) return;
+    const size_t nv = pos.size();
+    // Weld spatially coincident vertices (so UV seams stay watertight during smoothing!)
+    struct PosKey {
+        int64_t x, y, z;
+        bool operator==(const PosKey& o) const { return x == o.x && y == o.y && z == o.z; }
+    };
+    struct PosKeyHash {
+        size_t operator()(const PosKey& k) const {
+            size_t h = std::hash<int64_t>{}(k.x);
+            h ^= std::hash<int64_t>{}(k.y) + 0x9e3779b9 + (h << 6) + (h >> 2);
+            h ^= std::hash<int64_t>{}(k.z) + 0x9e3779b9 + (h << 6) + (h >> 2);
+            return h;
+        }
+    };
+    std::unordered_map<PosKey, uint32_t, PosKeyHash> weld_map;
+    std::vector<uint32_t> canon(nv);
+    std::vector<Vec3f> wpos;
+    for (size_t i = 0; i < nv; ++i) {
+        PosKey k{int64_t(std::llround(pos[i].x * 100.0)),
+                 int64_t(std::llround(pos[i].y * 100.0)),
+                 int64_t(std::llround(pos[i].z * 100.0))};
+        auto it = weld_map.find(k);
+        if (it != weld_map.end()) {
+            canon[i] = it->second;
+        } else {
+            uint32_t cid = static_cast<uint32_t>(wpos.size());
+            weld_map[k] = cid;
+            canon[i] = cid;
+            wpos.push_back(pos[i]);
+        }
+    }
+    const size_t nw = wpos.size();
+    std::vector<std::vector<uint32_t>> adj(nw);
+    std::unordered_map<uint64_t, uint32_t> edge_cnt;
+    auto add_edge = [&](uint32_t a, uint32_t b) {
+        if (a == b) return;
+        adj[a].push_back(b); adj[b].push_back(a);
+        uint64_t ek = (uint64_t(std::min(a, b)) << 32) | std::max(a, b);
+        edge_cnt[ek]++;
+    };
+    for (size_t i = 0; i + 2 < idx.size(); i += 3) {
+        uint32_t a = canon[idx[i]], b = canon[idx[i + 1]], c = canon[idx[i + 2]];
+        add_edge(a, b); add_edge(b, c); add_edge(c, a);
+    }
+    for (auto& nb : adj) {
+        std::sort(nb.begin(), nb.end());
+        nb.erase(std::unique(nb.begin(), nb.end()), nb.end());
+    }
+    std::vector<uint8_t> is_border(nw, 0);
+    if (pin_borders) {
+        for (const auto& [ek, c] : edge_cnt) {
+            if (c == 1) { is_border[ek >> 32] = 1; is_border[ek & 0xFFFFFFFFu] = 1; }
+        }
+    }
+    std::vector<Vec3f> next_w(nw);
+    for (int it = 0; it < iters; ++it) {
+        for (float factor : {lam, mu}) {
+            next_w = wpos;
+            for (size_t i = 0; i < nw; ++i) {
+                if ((pin_borders && is_border[i]) || adj[i].empty()) continue;
+                Vec3f avg{0, 0, 0};
+                for (uint32_t nb : adj[i]) avg = v3_add(avg, wpos[nb]);
+                avg = v3_mul(avg, 1.0f / float(adj[i].size()));
+                next_w[i] = v3_add(wpos[i], v3_mul(v3_sub(avg, wpos[i]), factor));
+            }
+            wpos.swap(next_w);
+        }
+    }
+    for (size_t i = 0; i < nv; ++i) pos[i] = wpos[canon[i]];
+}
+
+inline void subdivide_mesh_midpoint(SrMeshData& mesh, int passes, bool relax = true) {
     for (int pass = 0; pass < passes; ++pass) {
         if (mesh.positions.empty() || mesh.indices.empty()) return;
         std::vector<Vec3f> new_pos = mesh.positions;
@@ -724,26 +1154,188 @@ inline void subdivide_mesh_midpoint(SrMeshData& mesh, int passes) {
                 new_secs.push_back({sec.material_index, first_idx, added / 3, min_v, max_v});
             }
         }
-        // Light Laplacian relaxation (20%) to smooth faceted silhouettes
-        std::vector<Vec3f> acc(new_pos.size(), {0, 0, 0});
-        std::vector<uint32_t> cnt(new_pos.size(), 0);
-        for (size_t i = 0; i + 2 < new_idx.size(); i += 3) {
-            uint32_t a = new_idx[i], b = new_idx[i + 1], c = new_idx[i + 2];
-            acc[a] = v3_add(acc[a], v3_add(new_pos[b], new_pos[c])); cnt[a] += 2;
-            acc[b] = v3_add(acc[b], v3_add(new_pos[a], new_pos[c])); cnt[b] += 2;
-            acc[c] = v3_add(acc[c], v3_add(new_pos[a], new_pos[b])); cnt[c] += 2;
-        }
-        for (size_t i = 0; i < new_pos.size(); ++i) {
-            if (cnt[i] > 0) {
-                Vec3f avg = v3_mul(acc[i], 1.0f / float(cnt[i]));
-                new_pos[i] = v3_add(v3_mul(new_pos[i], 0.80f), v3_mul(avg, 0.20f));
-            }
+        if (relax) {
+            taubin_smooth_positions(new_pos, new_idx, 1, 0.40f, -0.42f, true);
         }
         mesh.positions = std::move(new_pos);
         mesh.uv0 = std::move(new_uv);
         mesh.indices = std::move(new_idx);
         mesh.sections = std::move(new_secs);
     }
+}
+
+// Faithful C++ port of cand75/stage/cb/s28v_dense2.py:
+// High-detail organic foliage (blades: cupped/arched/twisted/rippled; bulky coral/anemone: welded Taubin smooth)
+inline void enhance_foliage_dense2(SrMeshData& mesh, uint32_t seed) {
+    if (mesh.positions.empty() || mesh.indices.size() < 3) return;
+    size_t orig_tris = mesh.indices.size() / 3;
+    // Match s28v_dense2.py triangle targets (8->512, 13->832, 20->1280, 70->1120, 171->2736)
+    int passes = (orig_tris <= 32) ? 3 : ((orig_tris <= 320) ? 2 : 1);
+    subdivide_mesh_midpoint(mesh, passes, false);
+
+    const size_t nv = mesh.positions.size();
+    // Connected islands via triangle connectivity + coincident vertex welding
+    std::vector<uint32_t> par(nv);
+    for (size_t i = 0; i < nv; ++i) par[i] = uint32_t(i);
+    auto uf_find = [&](uint32_t i) {
+        while (par[i] != i) { par[i] = par[par[i]]; i = par[i]; }
+        return i;
+    };
+    auto uf_union = [&](uint32_t a, uint32_t b) {
+        a = uf_find(a); b = uf_find(b);
+        if (a != b) par[a] = b;
+    };
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        uf_union(mesh.indices[i], mesh.indices[i + 1]);
+        uf_union(mesh.indices[i + 1], mesh.indices[i + 2]);
+    }
+    struct PKey { int64_t x, y, z; bool operator==(const PKey& o) const { return x==o.x && y==o.y && z==o.z; } };
+    struct PKeyH { size_t operator()(const PKey& k) const { return size_t(k.x * 73856093LL ^ k.y * 19349663LL ^ k.z * 83492791LL); } };
+    std::unordered_map<PKey, uint32_t, PKeyH> weld;
+    for (size_t i = 0; i < nv; ++i) {
+        PKey k{int64_t(std::llround(mesh.positions[i].x * 100.0)),
+               int64_t(std::llround(mesh.positions[i].y * 100.0)),
+               int64_t(std::llround(mesh.positions[i].z * 100.0))};
+        auto it = weld.find(k);
+        if (it != weld.end()) uf_union(uint32_t(i), it->second);
+        else weld[k] = uint32_t(i);
+    }
+    std::unordered_map<uint32_t, std::vector<uint32_t>> groups;
+    for (size_t i = 0; i < nv; ++i) groups[uf_find(uint32_t(i))].push_back(uint32_t(i));
+
+    // Precompute adjacency + border flags for bulky islands
+    std::vector<std::vector<uint32_t>> adj(nv);
+    std::unordered_map<uint64_t, uint32_t> ecnt;
+    for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        uint32_t t[3] = {mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]};
+        for (int e = 0; e < 3; ++e) {
+            uint32_t a = t[e], b = t[(e + 1) % 3];
+            adj[a].push_back(b); adj[b].push_back(a);
+            ecnt[(uint64_t(std::min(a, b)) << 32) | std::max(a, b)]++;
+        }
+    }
+    std::vector<uint8_t> border(nv, 0);
+    for (const auto& [ek, c] : ecnt) {
+        if (c == 1) { border[ek >> 32] = 1; border[ek & 0xFFFFFFFFu] = 1; }
+    }
+
+    std::mt19937 rng(seed ? seed : 1337u);
+    auto uni = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(rng); };
+    auto sgn = [&]() { return (rng() & 1) ? 1.0f : -1.0f; };
+
+    for (const auto& [root, isl] : groups) {
+        if (isl.size() < 6) continue;
+        Vec3f c{0, 0, 0};
+        for (uint32_t vi : isl) c = v3_add(c, mesh.positions[vi]);
+        c = v3_mul(c, 1.0f / float(isl.size()));
+
+        // 3x3 covariance + power iteration PCA (e1, e2, e3)
+        float cov[3][3] = {};
+        for (uint32_t vi : isl) {
+            Vec3f d = v3_sub(mesh.positions[vi], c);
+            float dv[3] = {d.x, d.y, d.z};
+            for (int r = 0; r < 3; ++r) for (int col = 0; col < 3; ++col) cov[r][col] += dv[r] * dv[col];
+        }
+        auto mul_cov = [&](Vec3f v) -> Vec3f {
+            return {cov[0][0]*v.x + cov[0][1]*v.y + cov[0][2]*v.z,
+                    cov[1][0]*v.x + cov[1][1]*v.y + cov[1][2]*v.z,
+                    cov[2][0]*v.x + cov[2][1]*v.y + cov[2][2]*v.z};
+        };
+        Vec3f e1 = v3_norm({1.0f, 0.7f, 0.3f});
+        for (int it = 0; it < 40; ++it) e1 = v3_norm(mul_cov(e1), e1);
+        Vec3f e2 = v3_norm({0.3f, 1.0f, -0.5f});
+        for (int it = 0; it < 40; ++it) {
+            e2 = v3_sub(e2, v3_mul(e1, v3_dot(e2, e1)));
+            e2 = v3_norm(mul_cov(e2), e2);
+        }
+        e2 = v3_norm(v3_sub(e2, v3_mul(e1, v3_dot(e2, e1))), {0, 1, 0});
+        Vec3f e3 = v3_norm(v3_cross(e1, e2), {0, 0, 1});
+
+        std::vector<float> t1(isl.size()), t2(isl.size()), t3(isl.size());
+        float mn1 = 1e30f, mx1 = -1e30f, mn2 = 1e30f, mx2 = -1e30f, mn3 = 1e30f, mx3 = -1e30f;
+        for (size_t k = 0; k < isl.size(); ++k) {
+            Vec3f d = v3_sub(mesh.positions[isl[k]], c);
+            t1[k] = v3_dot(d, e1); t2[k] = v3_dot(d, e2); t3[k] = v3_dot(d, e3);
+            mn1 = std::min(mn1, t1[k]); mx1 = std::max(mx1, t1[k]);
+            mn2 = std::min(mn2, t2[k]); mx2 = std::max(mx2, t2[k]);
+            mn3 = std::min(mn3, t3[k]); mx3 = std::max(mx3, t3[k]);
+        }
+        float L1 = mx1 - mn1, Wd = mx2 - mn2, Th = mx3 - mn3;
+        if (L1 < 1e-3f) continue;
+
+        if (Th < 0.30f * Wd || Th < 0.06f * L1) {
+            // Flat blade / leaf / frond: cupped cross-section + arch + twist + edge ripple
+            float up = (std::fabs(e1.z) > 0.3f) ? e1.z : v3_dot(v3_norm({c.x, c.y, 0.001f}), e1);
+            float sg = (up >= 0.0f) ? 1.0f : -1.0f;
+            float tmin = (sg > 0.0f) ? mn1 : -mx1;
+            float tmax = (sg > 0.0f) ? mx1 : -mn1;
+            float wmid = 0.5f * (mx2 + mn2), hw = std::max(Wd * 0.5f, 1e-3f);
+            float cup = uni(0.22f, 0.34f) * sgn();
+            float arch = uni(0.06f, 0.14f) * sgn();
+            float tw = uni(18.0f, 40.0f) * (3.14159265f / 180.0f) * sgn();
+            float rf = uni(2.5f, 4.0f), ph = uni(0.0f, 6.283185f);
+            for (size_t k = 0; k < isl.size(); ++k) {
+                float s = (sg * t1[k] - tmin) / std::max(tmax - tmin, 1e-3f);
+                float uu = (t2[k] - wmid) / hw;
+                float off = cup * Wd * std::min(uu * uu, 1.0f) * std::min(s * 4.0f, 1.0f)
+                          + arch * L1 * s * s
+                          + 0.07f * Wd * std::pow(std::fabs(uu), 1.5f) * std::sin(6.283185f * rf * s + ph) * s;
+                float w2 = t2[k] - wmid, n3 = t3[k] + off;
+                float th = tw * s, cth = std::cos(th), sth = std::sin(th);
+                float w2r = w2 * cth - n3 * sth, n3r = w2 * sth + n3 * cth;
+                mesh.positions[isl[k]] = v3_add(c, v3_add(v3_mul(e1, t1[k]),
+                                                v3_add(v3_mul(e2, w2r + wmid), v3_mul(e3, n3r))));
+            }
+        } else {
+            // Bulky coral / anemone / bush: 4-iteration welded Taubin smoothing + crossed-card bend fallback
+            std::vector<Vec3f> orig_p(isl.size());
+            for (size_t k = 0; k < isl.size(); ++k) orig_p[k] = mesh.positions[isl[k]];
+            std::unordered_set<uint32_t> S(isl.begin(), isl.end());
+            for (int it = 0; it < 4; ++it) {
+                for (float lam : {0.50f, -0.53f}) {
+                    std::vector<std::pair<uint32_t, Vec3f>> upd;
+                    upd.reserve(isl.size());
+                    for (uint32_t vi : isl) {
+                        if (border[vi] || adj[vi].empty()) continue;
+                        Vec3f m{0, 0, 0}; int cnt = 0;
+                        for (uint32_t nb : adj[vi]) { if (S.count(nb)) { m = v3_add(m, mesh.positions[nb]); ++cnt; } }
+                        if (cnt > 0) {
+                            m = v3_mul(m, 1.0f / float(cnt));
+                            upd.push_back({vi, v3_add(mesh.positions[vi], v3_mul(v3_sub(m, mesh.positions[vi]), lam))});
+                        }
+                    }
+                    for (const auto& [vi, np] : upd) mesh.positions[vi] = np;
+                }
+            }
+            float mv = 0.0f;
+            for (size_t k = 0; k < isl.size(); ++k) {
+                Vec3f d = v3_sub(mesh.positions[isl[k]], orig_p[k]);
+                mv = std::max(mv, std::sqrt(v3_dot(d, d)));
+            }
+            if (mv < 0.005f * std::max(L1, 1e-3f)) {
+                // Crossed flat cards cluster: organic twist + arch + subtle ripple
+                float z0 = 1e30f, z1 = -1e30f;
+                for (uint32_t vi : isl) { z0 = std::min(z0, mesh.positions[vi].z); z1 = std::max(z1, mesh.positions[vi].z); }
+                float Hh = std::max(z1 - z0, 1e-3f);
+                float tw = uni(25.0f, 45.0f) * (3.14159265f / 180.0f) * sgn();
+                float ba = uni(0.0f, 6.283185f), arch = uni(0.08f, 0.16f), ph = uni(0.0f, 6.283185f);
+                for (uint32_t vi : isl) {
+                    Vec3f& p = mesh.positions[vi];
+                    float s_ = (Hh < 0.25f * L1)
+                        ? (std::hypot(p.x - c.x, p.y - c.y) / std::max(L1 * 0.5f, 1e-3f))
+                        : ((p.z - z0) / Hh);
+                    s_ = std::clamp(s_, 0.0f, 1.0f);
+                    float th = tw * s_, dx = p.x - c.x, dy = p.y - c.y;
+                    float nx_ = c.x + dx * std::cos(th) - dy * std::sin(th);
+                    float ny_ = c.y + dx * std::sin(th) + dy * std::cos(th);
+                    float rip = 0.030f * L1 * std::sin(6.283185f * 3.0f * s_ + ph) * s_;
+                    p = {nx_ + std::cos(ba) * arch * L1 * s_ * s_, ny_ + std::sin(ba) * arch * L1 * s_ * s_, p.z + rip};
+                }
+            }
+        }
+    }
+    mesh.normals = compute_lh_normals(mesh.positions, mesh.indices);
+    mesh.tangents = compute_tangents(mesh.positions, mesh.normals, mesh.uv0, mesh.indices);
 }
 
 // ---------------------------------------------------------------------------
@@ -886,15 +1478,41 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
     struct VertRef { uint32_t part; uint32_t local_v; };
     std::vector<VertRef> vrefs;
 
-    auto find_slot = [&](const char* kw, uint32_t def) -> uint32_t {
+    auto find_slot_opt = [&](const char* kw) -> int32_t {
         for (uint32_t i = 0; i < material_slots.size(); ++i) {
-            if (to_lower_ascii(material_slots[i]).find(kw) != std::string::npos) return i;
+            if (to_lower_ascii(material_slots[i]).find(kw) != std::string::npos) return int32_t(i);
         }
+        return -1;
+    };
+    auto find_slot = [&](const char* kw, uint32_t def) -> uint32_t {
+        int32_t r = find_slot_opt(kw);
+        if (r >= 0) return uint32_t(r);
         return material_slots.empty() ? def : (def % static_cast<uint32_t>(material_slots.size()));
     };
     uint32_t slot_body  = find_slot("main0", find_slot("body", 0));
     uint32_t slot_head  = find_slot("head", slot_body);
     uint32_t slot_teeth = find_slot("teeth", slot_body);
+    int32_t slot_mouth_opt = find_slot_opt("mouth");
+    int32_t slot_gum_opt   = find_slot_opt("gum");
+    int32_t slot_eye_opt   = find_slot_opt("eyer");
+    if (slot_eye_opt < 0) slot_eye_opt = find_slot_opt("eye");
+
+    // Pre-find attack animation mid-frame so we can subdivide BOTH base_pos and atk_pos coherently!
+    uint32_t atk_mid_frame = base_frame;
+    bool has_atk_frame = false;
+    if (is_shark_rig) {
+        const PmdAnim* atk = nullptr;
+        for (const auto& a : m.anims) {
+            if ((a.name == "s~a" || a.name == "a" || a.name.find("~a") != std::string::npos) && a.num_frames > 0) {
+                atk = &a; break;
+            }
+        }
+        if (atk && !atk->frame_index.empty()) {
+            atk_mid_frame = std::min<uint32_t>(atk->frame_index[atk->frame_index.size() / 2], m.num_frames - 1);
+            has_atk_frame = true;
+        }
+    }
+    std::vector<Vec3f> atk_positions;
 
     for (uint32_t pi = 0; pi < m.parts.size(); ++pi) {
         const auto& part = m.parts[pi];
@@ -904,6 +1522,9 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
 
         for (uint32_t vi = 0; vi < part.verts; ++vi) {
             out.positions.push_back(prism_to_ue(part.frame_pos[base_frame][vi], world_scale));
+            if (is_shark_rig) {
+                atk_positions.push_back(prism_to_ue(part.frame_pos[atk_mid_frame][vi], world_scale));
+            }
             out.uv0.push_back(part.uv[vi]);
             vrefs.push_back({pi, vi});
         }
@@ -934,16 +1555,63 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
     }
 
     if (out.positions.empty()) return out;
-    out.normals = compute_lh_normals(out.positions, out.indices);
-    out.tangents = compute_tangents(out.positions, out.normals, out.uv0, out.indices);
 
     if (is_shark_rig) {
-        out.bone_names = {
-            "spine_01", "neck", "head",
-            "spine_02", "spine_03", "spine_04", "spine_05", "spine_06",
-            "spine_07", "spine_08", "spine_09", "spine_10", "caudal",
-            "pec_l", "pec_r", "dorsal"
-        };
+        // 1. 2-pass midpoint subdivision + welded Taubin smoothing (850 -> ~14k smooth verts, zero shrinkage!)
+        // Subdivide BOTH base positions and attack-frame positions coherently so JawOpen stays silky-smooth!
+        for (int pass = 0; pass < 2; ++pass) {
+            std::vector<Vec3f> new_pos = out.positions;
+            std::vector<Vec3f> new_atk = atk_positions;
+            std::vector<Vec2f> new_uv = out.uv0;
+            std::vector<uint32_t> new_idx;
+            std::vector<SrSkelSection> new_secs;
+            new_idx.reserve(out.indices.size() * 4);
+
+            std::unordered_map<uint64_t, uint32_t> mid_cache;
+            auto get_mid = [&](uint32_t a, uint32_t b) -> uint32_t {
+                uint64_t k = (uint64_t(std::min(a, b)) << 32) | std::max(a, b);
+                auto it = mid_cache.find(k);
+                if (it != mid_cache.end()) return it->second;
+                uint32_t id = static_cast<uint32_t>(new_pos.size());
+                new_pos.push_back(v3_mul(v3_add(new_pos[a], new_pos[b]), 0.5f));
+                new_atk.push_back(v3_mul(v3_add(new_atk[a], new_atk[b]), 0.5f));
+                new_uv.push_back({0.5f * (new_uv[a].x + new_uv[b].x), 0.5f * (new_uv[a].y + new_uv[b].y)});
+                mid_cache[k] = id;
+                return id;
+            };
+
+            for (const auto& sec : out.sections) {
+                uint32_t first_idx = static_cast<uint32_t>(new_idx.size());
+                uint32_t min_v = UINT32_MAX, max_v = 0;
+                uint32_t end_i = std::min<uint32_t>(sec.first_index + sec.num_triangles * 3,
+                                                    static_cast<uint32_t>(out.indices.size()));
+                for (uint32_t i = sec.first_index; i + 2 < end_i; i += 3) {
+                    uint32_t v0 = out.indices[i], v1 = out.indices[i + 1], v2 = out.indices[i + 2];
+                    uint32_t m01 = get_mid(v0, v1), m12 = get_mid(v1, v2), m20 = get_mid(v2, v0);
+                    uint32_t tris[12] = {v0, m01, m20,  m01, v1, m12,  m20, m12, v2,  m01, m12, m20};
+                    for (uint32_t vi : tris) {
+                        min_v = std::min(min_v, vi);
+                        max_v = std::max(max_v, vi);
+                        new_idx.push_back(vi);
+                    }
+                }
+                uint32_t added = static_cast<uint32_t>(new_idx.size()) - first_idx;
+                if (added >= 3) {
+                    new_secs.push_back({sec.material_index, first_idx, added / 3, min_v, max_v - min_v + 1});
+                }
+            }
+            taubin_smooth_positions(new_pos, new_idx, 2, 0.45f, -0.48f, true);
+            if (has_atk_frame) {
+                taubin_smooth_positions(new_atk, new_idx, 2, 0.45f, -0.48f, true);
+            }
+            out.positions = std::move(new_pos);
+            atk_positions = std::move(new_atk);
+            out.uv0 = std::move(new_uv);
+            out.indices = std::move(new_idx);
+            out.sections = std::move(new_secs);
+        }
+
+        // Compute subdivided shark bounding box & longitudinal axis
         Vec3f bmin{1e30f, 1e30f, 1e30f}, bmax{-1e30f, -1e30f, -1e30f};
         for (const auto& p : out.positions) {
             bmin.x = std::min(bmin.x, p.x); bmin.y = std::min(bmin.y, p.y); bmin.z = std::min(bmin.z, p.z);
@@ -958,6 +1626,247 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
         float h_span = std::max(1e-3f, bmax.z - bmin.z);
         float cx = 0.5f * (bmin.x + bmax.x);
         float cy = 0.5f * (bmin.y + bmax.y);
+
+        // Helper: map shark-local (t along snout->tail [0..1], lat_cm, z_cm) -> UE Vec3f
+        auto to_shark_pos = [&](float t_long, float lat, float z_pos) -> Vec3f {
+            float lcoord = lmax - t_long * llen;
+            return along_y ? Vec3f{cx + lat, lcoord, z_pos} : Vec3f{lcoord, cy + lat, z_pos};
+        };
+
+        // 2. Procedural interior Mouth Bag, Upper/Lower Gums, 3D Serrated Teeth Rows & Glossy Eyes
+        //    mapped directly to the cooked material slots (M_MouthBag, M_Gum, M_Teeth, MI_*_EyeR)!
+        auto add_proc_section = [&](uint32_t mat_idx,
+                                    const std::vector<Vec3f>& p_verts,
+                                    const std::vector<Vec3f>& p_atk,
+                                    const std::vector<Vec2f>& p_uvs,
+                                    const std::vector<uint32_t>& p_tris) {
+            if (p_verts.empty() || p_tris.size() < 3) return;
+            uint32_t vbase = static_cast<uint32_t>(out.positions.size());
+            uint32_t first_idx = static_cast<uint32_t>(out.indices.size());
+            for (size_t i = 0; i < p_verts.size(); ++i) {
+                out.positions.push_back(p_verts[i]);
+                atk_positions.push_back(p_atk[i]);
+                out.uv0.push_back(p_uvs[i]);
+            }
+            for (uint32_t ti : p_tris) out.indices.push_back(vbase + ti);
+            out.sections.push_back({mat_idx, first_idx, static_cast<uint32_t>(p_tris.size() / 3),
+                                    vbase, static_cast<uint32_t>(p_verts.size())});
+        };
+
+        const float mouth_z_mid = bmin.z + 0.34f * h_span;
+        const float jaw_drop = 0.11f * h_span;
+        const float jaw_w = 0.13f * w_span;
+        const float jaw_t0 = 0.055f, jaw_t1 = 0.165f;
+
+        // 2a. Recessed concave Mouth Bag (M_MouthBag)
+        if (slot_mouth_opt >= 0) {
+            std::vector<Vec3f> vp, va; std::vector<Vec2f> vu; std::vector<uint32_t> vi;
+            constexpr int NR = 10, NC = 12;
+            for (int r = 0; r <= NR; ++r) {
+                float vr = float(r) / float(NR);
+                float t_pos = jaw_t0 + 0.015f + vr * (jaw_t1 - jaw_t0 + 0.04f);
+                float rad_scale = std::sin(std::clamp(vr * 0.92f + 0.08f, 0.0f, 1.0f) * 3.14159265f);
+                for (int c = 0; c <= NC; ++c) {
+                    float ang = float(c) / float(NC) * 6.2831853f;
+                    float lat = std::cos(ang) * jaw_w * 0.82f * (0.35f + 0.65f * rad_scale);
+                    float dz  = std::sin(ang) * 0.055f * h_span * (0.35f + 0.65f * rad_scale);
+                    Vec3f bp = to_shark_pos(t_pos, lat, mouth_z_mid + dz);
+                    float drop = (std::sin(ang) < 0.0f) ? (-jaw_drop * (1.0f - vr * 0.7f) * (-std::sin(ang))) : 0.0f;
+                    Vec3f ap = {bp.x, bp.y, bp.z + drop};
+                    vp.push_back(bp); va.push_back(ap); vu.push_back({float(c) / NC, vr});
+                }
+            }
+            for (int r = 0; r < NR; ++r) {
+                for (int c = 0; c < NC; ++c) {
+                    uint32_t a = r * (NC + 1) + c, b = a + 1, d = a + (NC + 1), e = d + 1;
+                    // Inward-facing cavity normals
+                    vi.push_back(a); vi.push_back(b); vi.push_back(e);
+                    vi.push_back(a); vi.push_back(e); vi.push_back(d);
+                }
+            }
+            add_proc_section(uint32_t(slot_mouth_opt), vp, va, vu, vi);
+        }
+
+        // 2b. Upper & Lower Gum Arches (M_Gum)
+        if (slot_gum_opt >= 0) {
+            std::vector<Vec3f> vp, va; std::vector<Vec2f> vu; std::vector<uint32_t> vi;
+            auto add_gum_arch = [&](bool is_lower) {
+                uint32_t base_v = uint32_t(vp.size());
+                constexpr int NA = 16, NT = 6;
+                float z_off = is_lower ? (-0.022f * h_span) : (0.024f * h_span);
+                float tube_r = 0.014f * h_span;
+                for (int a = 0; a <= NA; ++a) {
+                    float u = float(a) / float(NA);
+                    float ang = (u - 0.5f) * 3.14159265f; // -pi/2 .. +pi/2 horseshoe arch
+                    float t_pos = jaw_t0 + (1.0f - std::cos(ang)) * (jaw_t1 - jaw_t0);
+                    float lat_c = std::sin(ang) * jaw_w * (is_lower ? 0.88f : 0.96f);
+                    float drop_z = is_lower ? (-jaw_drop * (0.45f + 0.55f * std::cos(ang))) : 0.0f;
+                    for (int k = 0; k <= NT; ++k) {
+                        float phi = float(k) / float(NT) * 6.2831853f;
+                        float dl = std::cos(phi) * tube_r;
+                        float dz = std::sin(phi) * tube_r;
+                        Vec3f bp = to_shark_pos(t_pos, lat_c + dl * std::sin(ang), mouth_z_mid + z_off + dz);
+                        Vec3f ap = {bp.x, bp.y, bp.z + drop_z};
+                        vp.push_back(bp); va.push_back(ap); vu.push_back({u, float(k) / NT});
+                    }
+                }
+                for (int a = 0; a < NA; ++a) {
+                    for (int k = 0; k < NT; ++k) {
+                        uint32_t i00 = base_v + a * (NT + 1) + k, i10 = i00 + (NT + 1);
+                        vi.push_back(i00); vi.push_back(i00 + 1); vi.push_back(i10 + 1);
+                        vi.push_back(i00); vi.push_back(i10 + 1); vi.push_back(i10);
+                    }
+                }
+            };
+            add_gum_arch(false);
+            add_gum_arch(true);
+            add_proc_section(uint32_t(slot_gum_opt), vp, va, vu, vi);
+        }
+
+        // 2c. 3D Triangular-Prism Serrated Teeth Rows (M_Teeth: 18 upper + 16 lower fangs)
+        {
+            std::vector<Vec3f> vp, va; std::vector<Vec2f> vu; std::vector<uint32_t> vi;
+            auto add_teeth_row = [&](bool is_lower, int n_teeth) {
+                float z_root = mouth_z_mid + (is_lower ? (-0.018f * h_span) : (0.020f * h_span));
+                float dir_z = is_lower ? 1.0f : -1.0f;
+                for (int ti = 0; ti < n_teeth; ++ti) {
+                    float u = (float(ti) + 0.5f) / float(n_teeth);
+                    float ang = (u - 0.5f) * 2.85f;
+                    float frontness = std::max(0.25f, std::cos(ang));
+                    float t_pos = jaw_t0 + 0.004f + (1.0f - std::cos(ang)) * (jaw_t1 - jaw_t0) * 0.94f;
+                    float lat_c = std::sin(ang) * jaw_w * (is_lower ? 0.84f : 0.93f);
+                    float th = (is_lower ? 0.024f : 0.032f) * h_span * (0.55f + 0.45f * frontness);
+                    float tw = 0.011f * w_span * (0.60f + 0.40f * frontness);
+                    float td = 0.005f;
+                    float drop_z = is_lower ? (-jaw_drop * (0.45f + 0.55f * frontness)) : 0.0f;
+
+                    uint32_t b0 = uint32_t(vp.size());
+                    Vec3f p_l = to_shark_pos(t_pos, lat_c - tw * std::cos(ang), z_root);
+                    Vec3f p_r = to_shark_pos(t_pos, lat_c + tw * std::cos(ang), z_root);
+                    Vec3f p_b = to_shark_pos(t_pos + td, lat_c, z_root);
+                    Vec3f p_tip = to_shark_pos(t_pos + td * 0.45f, lat_c * 0.95f, z_root + dir_z * th);
+                    Vec3f pts[4] = {p_l, p_r, p_b, p_tip};
+                    Vec2f uvs[4] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.5f, 0.0f}, {0.5f, 1.0f}};
+                    for (int k = 0; k < 4; ++k) {
+                        vp.push_back(pts[k]);
+                        va.push_back({pts[k].x, pts[k].y, pts[k].z + drop_z});
+                        vu.push_back(uvs[k]);
+                    }
+                    // 4 faces of triangular fang pyramid
+                    uint32_t f[12] = {b0+0, b0+1, b0+3,  b0+1, b0+2, b0+3,  b0+2, b0+0, b0+3,  b0+0, b0+2, b0+1};
+                    for (uint32_t fi : f) vi.push_back(fi);
+                }
+            };
+            add_teeth_row(false, 18);
+            add_teeth_row(true, 16);
+            add_proc_section(slot_teeth, vp, va, vu, vi);
+        }
+
+        // 2d. Twin glossy Eye Spheres (when dedicated Eye material slot exists, e.g. MI_MegaShark_EyeR)
+        if (slot_eye_opt >= 0) {
+            std::vector<Vec3f> vp, va; std::vector<Vec2f> vu; std::vector<uint32_t> vi;
+            float eye_r = 0.022f * h_span;
+            float eye_t = 0.090f;
+            float eye_z = bmin.z + 0.55f * h_span;
+            float eye_lat = 0.165f * w_span;
+            for (float side : {-1.0f, 1.0f}) {
+                uint32_t base_v = uint32_t(vp.size());
+                Vec3f ec = to_shark_pos(eye_t, side * eye_lat, eye_z);
+                constexpr int NR = 8, NC = 10;
+                for (int r = 0; r <= NR; ++r) {
+                    float theta = float(r) / float(NR) * 3.14159265f;
+                    for (int c = 0; c <= NC; ++c) {
+                        float phi = float(c) / float(NC) * 6.2831853f;
+                        Vec3f d{eye_r * std::sin(theta) * std::cos(phi),
+                                eye_r * std::sin(theta) * std::sin(phi),
+                                eye_r * std::cos(theta)};
+                        Vec3f bp = v3_add(ec, d);
+                        vp.push_back(bp); va.push_back(bp); vu.push_back({float(c) / NC, float(r) / NR});
+                    }
+                }
+                for (int r = 0; r < NR; ++r) {
+                    for (int c = 0; c < NC; ++c) {
+                        uint32_t i00 = base_v + r * (NC + 1) + c, i10 = i00 + (NC + 1);
+                        vi.push_back(i00); vi.push_back(i10 + 1); vi.push_back(i00 + 1);
+                        vi.push_back(i00); vi.push_back(i10); vi.push_back(i10 + 1);
+                    }
+                }
+            }
+            add_proc_section(uint32_t(slot_eye_opt), vp, va, vu, vi);
+        }
+
+        // Recompute smooth LH normals & tangents over the welded high-poly shark mesh first
+        // (so body/head seam normals stay seamless), then compact vertices per material section
+        // so every UE5 FSkelMeshRenderSection owns a strictly disjoint, contiguous vertex slice!
+        out.normals = compute_lh_normals(out.positions, out.indices);
+        out.tangents = compute_tangents(out.positions, out.normals, out.uv0, out.indices);
+
+        {
+            std::map<uint32_t, std::vector<uint32_t>> mat_tris;
+            for (const auto& sec : out.sections) {
+                uint32_t end_i = std::min<uint32_t>(sec.first_index + sec.num_triangles * 3,
+                                                    static_cast<uint32_t>(out.indices.size()));
+                auto& dst = mat_tris[sec.material_index];
+                for (uint32_t i = sec.first_index; i + 2 < end_i; i += 3) {
+                    dst.push_back(out.indices[i]);
+                    dst.push_back(out.indices[i + 1]);
+                    dst.push_back(out.indices[i + 2]);
+                }
+            }
+            std::vector<Vec3f> c_pos, c_atk, c_nrm;
+            std::vector<Vec2f> c_uv;
+            std::vector<Vec4f> c_tan;
+            std::vector<uint32_t> c_idx;
+            std::vector<SrSkelSection> c_secs;
+            c_pos.reserve(out.positions.size() + 256);
+            c_atk.reserve(atk_positions.size() + 256);
+            c_nrm.reserve(out.normals.size() + 256);
+            c_uv.reserve(out.uv0.size() + 256);
+            c_tan.reserve(out.tangents.size() + 256);
+            c_idx.reserve(out.indices.size());
+
+            for (const auto& kv : mat_tris) {
+                if (kv.second.size() < 3) continue;
+                uint32_t sec_vbase = static_cast<uint32_t>(c_pos.size());
+                uint32_t sec_first_idx = static_cast<uint32_t>(c_idx.size());
+                std::unordered_map<uint32_t, uint32_t> vmap;
+                vmap.reserve(kv.second.size() / 2 + 16);
+                for (uint32_t old_vi : kv.second) {
+                    auto it = vmap.find(old_vi);
+                    uint32_t new_vi;
+                    if (it != vmap.end()) {
+                        new_vi = it->second;
+                    } else {
+                        new_vi = static_cast<uint32_t>(c_pos.size());
+                        vmap.emplace(old_vi, new_vi);
+                        c_pos.push_back(out.positions[old_vi]);
+                        c_atk.push_back(old_vi < atk_positions.size() ? atk_positions[old_vi] : out.positions[old_vi]);
+                        c_nrm.push_back(out.normals[old_vi]);
+                        c_uv.push_back(out.uv0[old_vi]);
+                        c_tan.push_back(out.tangents[old_vi]);
+                    }
+                    c_idx.push_back(new_vi);
+                }
+                uint32_t sec_nverts = static_cast<uint32_t>(c_pos.size()) - sec_vbase;
+                c_secs.push_back({kv.first, sec_first_idx, static_cast<uint32_t>(kv.second.size() / 3),
+                                  sec_vbase, sec_nverts});
+            }
+            out.positions = std::move(c_pos);
+            atk_positions = std::move(c_atk);
+            out.normals = std::move(c_nrm);
+            out.uv0 = std::move(c_uv);
+            out.tangents = std::move(c_tan);
+            out.indices = std::move(c_idx);
+            out.sections = std::move(c_secs);
+        }
+
+        // 3. 16-bone procedural spine + pectoral/dorsal fin skinning over all ~14k verts
+        out.bone_names = {
+            "spine_01", "neck", "head",
+            "spine_02", "spine_03", "spine_04", "spine_05", "spine_06",
+            "spine_07", "spine_08", "spine_09", "spine_10", "caudal",
+            "pec_l", "pec_r", "dorsal"
+        };
 
         static const uint8_t chain[13] = {2, 1, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
         out.bone_indices.resize(out.positions.size());
@@ -996,19 +1905,12 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
             out.bone_weights[i] = {static_cast<uint8_t>(iw0), static_cast<uint8_t>(iw1), static_cast<uint8_t>(iw2), 0};
         }
 
-        const PmdAnim* atk = nullptr;
-        for (const auto& a : m.anims) {
-            if ((a.name == "s~a" || a.name == "a" || a.name.find("~a") != std::string::npos) && a.num_frames > 0) {
-                atk = &a; break;
-            }
-        }
-        if (atk && !atk->frame_index.empty()) {
-            uint32_t mid_f = std::min<uint32_t>(atk->frame_index[atk->frame_index.size() / 2], m.num_frames - 1);
+        // 4. Coherent high-poly JawOpen morph target across all subdivided body + mouth/gum/teeth verts
+        if (has_atk_frame && atk_positions.size() == out.positions.size()) {
             SrMorphTarget mt_jaw; mt_jaw.name = "JawOpen";
-            for (uint32_t vi = 0; vi < vrefs.size(); ++vi) {
+            for (uint32_t vi = 0; vi < out.positions.size(); ++vi) {
                 Vec3f p0 = out.positions[vi];
-                Vec3f p1 = prism_to_ue(m.parts[vrefs[vi].part].frame_pos[mid_f][vrefs[vi].local_v], world_scale);
-                Vec3f dp = v3_sub(p1, p0);
+                Vec3f dp = v3_sub(atk_positions[vi], p0);
                 float coord = along_y ? p0.y : p0.x;
                 float t = std::clamp((lmax - coord) / llen, 0.0f, 1.0f);
                 if (t < 0.32f && v3_dot(dp, dp) > 1e-4f) {
@@ -1019,7 +1921,7 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
             if (!mt_jaw.deltas.empty()) out.morphs.push_back(std::move(mt_jaw));
         }
 
-        // BiteLift morph target: lifts upper snout/rostrum cleanly during shark bite animations
+        // 5. BiteLift morph target: lifts upper snout/rostrum cleanly during shark bite animations
         {
             SrMorphTarget mt_lift; mt_lift.name = "BiteLift";
             float z_mid = bmin.z + 0.42f * h_span;
@@ -1042,6 +1944,8 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
             if (!mt_lift.deltas.empty()) out.morphs.push_back(std::move(mt_lift));
         }
     } else {
+        out.normals = compute_lh_normals(out.positions, out.indices);
+        out.tangents = compute_tangents(out.positions, out.normals, out.uv0, out.indices);
         out.bone_names = {"root"};
         out.bone_indices.assign(out.positions.size(), {0, 0, 0, 0});
         out.bone_weights.assign(out.positions.size(), {255, 0, 0, 0});

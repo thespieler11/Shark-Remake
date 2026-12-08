@@ -50,9 +50,9 @@
     ]
   },
   "defaults": {
-    "random_mode": 0,
-    "count_min": 1,
-    "count_max": 3,
+    "random_mode": 1,
+    "count_min": 2,
+    "count_max": 4,
     "count_clamp": [
       1,
       8
@@ -63,7 +63,7 @@
       "hammer": true,
       "lemon": true,
       "mako": true,
-      "megalodon": false,
+      "megalodon": true,
       "tiger": true,
       "white": true,
       "wtip": true

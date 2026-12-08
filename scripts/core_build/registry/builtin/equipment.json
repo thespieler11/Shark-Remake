@@ -1,0 +1,164 @@
+[
+ {
+  "id": "DA_W_weapon00_co2stick",
+  "category": "weapon",
+  "icon": "co2stick",
+  "oxygen_seconds": 0,
+  "o2_modif": 0.0,
+  "speed_modif": 0.0,
+  "desc": "Short range weapon which injects pressurized carbon dioxide under the shark's skin through its sharp needle tip.  It is fairly effective, however risk is high as you have to get very close to your target."
+ },
+ {
+  "id": "DA_W_weapon01_bangstick",
+  "category": "weapon",
+  "icon": "bangstick",
+  "oxygen_seconds": 0,
+  "o2_modif": 0.0,
+  "speed_modif": 0.0,
+  "desc": "Point-blank range weapon based on standard shotgun cartridges.  Very effective if you hit the animal in the critical zones, but having to get very close to the shark puts your life at great risk."
+ },
+ {
+  "id": "DA_W_weapon02_bangstick2",
+  "category": "weapon",
+  "icon": "bangstick2",
+  "oxygen_seconds": 0,
+  "o2_modif": 0.0,
+  "speed_modif": 0.0,
+  "desc": "Point-blank weapon based on magnum shotgun cartridges, further improvement is shorter reload times.  Extremely effective if you hit the in the critical spots, but having to get very close to the shark puts your life at great risk."
+ },
+ {
+  "id": "DA_W_weapon03_bandspear",
+  "category": "weapon",
+  "icon": "bandspear",
+  "oxygen_seconds": 0,
+  "o2_modif": 0.0,
+  "speed_modif": 0.0,
+  "desc": "Spear-throwing weapon, the shaft is propelled by stretched rubber band.  Speed at which the projectile is released not affected by depth.  Poisoned arrow."
+ },
+ {
+  "id": "DA_W_weapon04_bandspear2",
+  "category": "weapon",
+  "icon": "bandspear2",
+  "oxygen_seconds": 0,
+  "o2_modif": 0.0,
+  "speed_modif": 0.0,
+  "desc": "Rubber band based spear-throwing weapon with more power and longer range.  The poisoned arrows make it very effective."
+ },
+ {
+  "id": "DA_W_weapon05_bandspear3",
+  "category": "weapon",
+  "icon": "bandspear3",
+  "oxygen_seconds": 0,
+  "o2_modif": 0.0,
+  "speed_modif": 0.0,
+  "desc": "The Ultimate weapon - throwing spears with heavily explosive tips.  The projectiles weigh more and thus the effective range is shorter than for other spear guns.  Very deadly weapon."
+ },
+ {
+  "id": "DA_W_weapon06_pistspear",
+  "category": "weapon",
+  "icon": "pistspear",
+  "oxygen_seconds": 0,
+  "o2_modif": 0.0,
+  "speed_modif": 0.0,
+  "desc": "Piston based spear throwing weapon, the speed of the projectile is affected by depth.  Its poisoned arrow is strong enough for most medium sized sharks."
+ },
+ {
+  "id": "DA_W_weapon07_pneuspear",
+  "category": "weapon",
+  "icon": "pneuspear",
+  "oxygen_seconds": 0,
+  "o2_modif": 0.0,
+  "speed_modif": 0.0,
+  "desc": "Pneumatic spear-throwing weapon.  Projectile power is affected by water pressure rising with depth.  The arrows with very strong poison make it suitable even against large sharks."
+ },
+ {
+  "id": "DA_W_weapon08_pneuspear2",
+  "category": "weapon",
+  "icon": "pneuspear2",
+  "oxygen_seconds": 0,
+  "o2_modif": 0.0,
+  "speed_modif": 0.0,
+  "desc": "Pneumatic spear-throwing weapon with extra power for longer effective range, even though the arrow release speed is slowed down by pressure at bigger depths.  Deadly explosive tip arrow effective against even the largest sharks."
+ },
+ {
+  "id": "Standard Tank",
+  "category": "tank",
+  "icon": "tank1",
+  "oxygen_seconds": 480,
+  "o2_modif": 0.0,
+  "speed_modif": 0.0,
+  "desc": "Standard issue oxygen tank with 8 minutes of breathing time worth of oxygen"
+ },
+ {
+  "id": "Improved Tank",
+  "category": "tank",
+  "icon": "tank2",
+  "oxygen_seconds": 600,
+  "o2_modif": 0.0,
+  "speed_modif": 0.0,
+  "desc": "Extra amount of oxygen for 10 minutes underwater, but this heavier tank slows down movement a little"
+ },
+ {
+  "id": "Hightech Tank",
+  "category": "tank",
+  "icon": "tank3",
+  "oxygen_seconds": 720,
+  "o2_modif": 0.0,
+  "speed_modif": 0.0,
+  "desc": "Advanced materials allow for a total of 12 minutes spent underwater while bearing less weight - lets you swim faster"
+ },
+ {
+  "id": "Standard Wetsuit",
+  "category": "suit",
+  "icon": "wetsuit1",
+  "oxygen_seconds": 0,
+  "o2_modif": 0.0,
+  "speed_modif": 0.0,
+  "desc": "Suitable for diving in relatively shallow and warmer waters"
+ },
+ {
+  "id": "Improved Wetsuit",
+  "category": "suit",
+  "icon": "wetsuit2",
+  "oxygen_seconds": 0,
+  "o2_modif": -0.1,
+  "speed_modif": 0.1,
+  "desc": "More body cover means better thermal protection and reduced oxygen consumption, but slightly slower swimming"
+ },
+ {
+  "id": "Drysuit",
+  "category": "suit",
+  "icon": "drysuit",
+  "oxygen_seconds": 0,
+  "o2_modif": 0.2,
+  "speed_modif": 0.0,
+  "desc": "Full body cover, suitable for diving in deeper and colder areas"
+ },
+ {
+  "id": "Standard Fins",
+  "category": "fins",
+  "icon": "fins1",
+  "oxygen_seconds": 0,
+  "o2_modif": 0.0,
+  "speed_modif": 0.0,
+  "desc": "Normal quality durable diver fins"
+ },
+ {
+  "id": "Improved Fins",
+  "category": "fins",
+  "icon": "fins2",
+  "oxygen_seconds": 0,
+  "o2_modif": -0.1,
+  "speed_modif": 0.1,
+  "desc": "Better shape of these fins allows for faster swimming, but you burn oxygen faster too!"
+ },
+ {
+  "id": "Hightech Fins",
+  "category": "fins",
+  "icon": "fins3",
+  "oxygen_seconds": 0,
+  "o2_modif": 0.05,
+  "speed_modif": 0.15,
+  "desc": "Manufactured with special technology, these fins are the ultimate choice - you can swim faster with less effort"
+ }
+]

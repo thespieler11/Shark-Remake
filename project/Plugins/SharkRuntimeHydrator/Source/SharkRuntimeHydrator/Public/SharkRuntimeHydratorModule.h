@@ -8,6 +8,9 @@
 
 class UWorld;
 class UObject;
+class UTexture2D;
+class UStaticMesh;
+class USkeletalMesh;
 class FSharkHydratorManifest;
 class FSharkAudioDecoderOverride;
 class FSharkTextHydrator;
@@ -39,9 +42,13 @@ public:
 private:
 	void TryInitializeRuntime();
 	void HandleHotfixableAssetLoaded(UObject* LoadedObject);
+	void HandlePreLoadMap(const FString& MapName);
 	void HandlePostLoadMapWithWorld(UWorld* LoadedWorld);
 	void HandlePostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS);
 	void HandleActorSpawned(AActor* SpawnedActor);
+	void FlushPendingTextureBatch(bool bIncludeAllLoadedTextures = false);
+	void FlushPendingStaticMeshBatch(bool bIncludeAllLoadedMeshes = false);
+	void FlushPendingSkeletalMeshBatch(bool bIncludeAllLoadedMeshes = false);
 	void RegisterHotfixClasses();
 	void UnregisterHotfixClasses();
 	void EnsureScreenshotHotkeyRegistered();
@@ -51,6 +58,7 @@ private:
 	bool bCacheReady = false;
 	bool bHotfixClassesRegistered = false;
 	bool bIsHydrating = false;
+	bool bDeferringTextureBatch = false;
 
 	FString RetailCacheDir;
 	FString ManifestFilePath;
@@ -66,10 +74,15 @@ private:
 	TSet<FObjectKey> BoundWorlds;
 	// Deferred queue for any asset loaded re-entrantly while HydrateObjectIfNeeded is active.
 	TArray<TWeakObjectPtr<UObject>> PendingReentrantObjects;
+	// Batched asset queues collected during PreLoadMap -> OnWorldReady for ParallelFor hydration.
+	TArray<TWeakObjectPtr<UTexture2D>> PendingBatchTextures;
+	TArray<TWeakObjectPtr<UStaticMesh>> PendingBatchStaticMeshes;
+	TArray<TWeakObjectPtr<USkeletalMesh>> PendingBatchSkeletalMeshes;
 
 	FSharkHydratorStats Stats;
 
 	FDelegateHandle OnHotfixableAssetLoadedHandle;
+	FDelegateHandle PreLoadMapHandle;
 	FDelegateHandle PostLoadMapHandle;
 	FDelegateHandle PostWorldInitHandle;
 	FDelegateHandle OnViewportRenderedHandle;

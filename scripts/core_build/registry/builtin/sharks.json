@@ -1,0 +1,78 @@
+[
+ {
+  "id": "blue_shark",
+  "asset": "/Game/Shark/Core/Data/DA_S_blue_shark"
+ },
+ {
+  "id": "blue_shark2",
+  "asset": "/Game/Shark/Core/Data/DA_S_blue_shark2"
+ },
+ {
+  "id": "blue_var",
+  "asset": "/Game/Shark/Core/Data/DA_S_blue_var"
+ },
+ {
+  "id": "bull_shark",
+  "asset": "/Game/Shark/Core/Data/DA_S_bull_shark"
+ },
+ {
+  "id": "bull_var",
+  "asset": "/Game/Shark/Core/Data/DA_S_bull_var"
+ },
+ {
+  "id": "hammer_shark",
+  "asset": "/Game/Shark/Core/Data/DA_S_hammer_shark"
+ },
+ {
+  "id": "hammer_var",
+  "asset": "/Game/Shark/Core/Data/DA_S_hammer_var"
+ },
+ {
+  "id": "lemon_shark",
+  "asset": "/Game/Shark/Core/Data/DA_S_lemon_shark"
+ },
+ {
+  "id": "lemon_var",
+  "asset": "/Game/Shark/Core/Data/DA_S_lemon_var"
+ },
+ {
+  "id": "mako_shark",
+  "asset": "/Game/Shark/Core/Data/DA_S_mako_shark"
+ },
+ {
+  "id": "mako_var",
+  "asset": "/Game/Shark/Core/Data/DA_S_mako_var"
+ },
+ {
+  "id": "megalodon",
+  "asset": "/Game/Shark/Core/Data/DA_S_megalodon"
+ },
+ {
+  "id": "tiger_shark",
+  "asset": "/Game/Shark/Core/Data/DA_S_tiger_shark"
+ },
+ {
+  "id": "tiger_var",
+  "asset": "/Game/Shark/Core/Data/DA_S_tiger_var"
+ },
+ {
+  "id": "white_shark",
+  "asset": "/Game/Shark/Core/Data/DA_S_white_shark"
+ },
+ {
+  "id": "white_shark2",
+  "asset": "/Game/Shark/Core/Data/DA_S_white_shark2"
+ },
+ {
+  "id": "white_var",
+  "asset": "/Game/Shark/Core/Data/DA_S_white_var"
+ },
+ {
+  "id": "wtip",
+  "asset": "/Game/Shark/Core/Data/DA_S_wtip"
+ },
+ {
+  "id": "wtip_var",
+  "asset": "/Game/Shark/Core/Data/DA_S_wtip_var"
+ }
+]

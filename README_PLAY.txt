@@ -1,5 +1,5 @@
 ========================================================================
-SHARK! HUNTING THE GREAT WHITE - REMASTERED (Clean-Room Windows x64)
+SHARK! HUNTING THE GREAT WHITE - REMASTERED v1.0.4 (Clean-Room Win64)
 ========================================================================
 
 EFFORTLESS SETUP — PASTE Shark!.iso -> PLAY! (Zero UE5 / Zero Python)
@@ -15,21 +15,21 @@ OPTION A — STANDALONE PORTABLE (1-Step Paste & Play):
      directly onto Setup_and_Play.bat!
   3. Double-click Setup_and_Play.bat!
      (If you haven't pasted a file yet, it opens a Windows file picker.)
-     First-time setup extracts your 2001 assets in ~10 seconds into
-     .\retail_cache\ and immediately launches the game.
+     First-time setup extracts your 2001 assets locally into
+     .\data\retail_cache\ and immediately launches the game.
      Every launch after that starts instantly!
 
 OPTION B — RECOMPLAUNCHER (One-Click Easy Setup):
-  1. Add Shark-Remake-v1.0.3-Windows-x64.zip in RecompLauncher.
-  2. Point Easy Setup at your Shark!.ISO (CRC32 108c75eb), shark_base.zipfs
-     (CRC32 1df904cf), .zip, or 2001 install folder.
+  1. Add Shark-Remake-v1.0.4-Windows-x64.zip in RecompLauncher.
+  2. Point Easy Setup at your Shark!.iso, shark_base.zipfs, .zip, or
+     2001 install folder.
   3. Click Play! Saves, logs, and F3 screenshots stay inside {data}\Saved\.
 
 SYSTEM REQUIREMENTS
 -------------------
 - Windows 10 or Windows 11 (64-bit)
 - DirectX 12 capable GPU (SM6)
-- ~1.3 GB free disk space (runtime + local retail_cache)
+- ~1.5 GB free disk space (runtime + local retail_cache)
 - ZERO Unreal Engine and ZERO Python required!
 
 CONTROLS (KEYBOARD & MOUSE)
@@ -67,17 +67,19 @@ GAMEPLAY TIPS
   (or {data}\Saved\Screenshots\Windows\ in RecompLauncher).
 - RESUPPLY BOAT: Swim up to your surface boat to refill Air, Ammo, and Tools.
   (The boat does NOT heal health — watch your HP!)
-- AMBUSH GRABS: Large sharks (Great White, Megalodon, Tiger, Hammerhead) can
-  ambush-grab you from behind. Immediately strike back with Fire (LMB / RT)
-  or Knife (RMB / Y) to break free early and cut grab damage!
+- AMBUSH GRABS: Large sharks can ambush-grab you from behind. Immediately
+  strike back with Fire (LMB / RT) or Knife (RMB / Y) to break free early
+  and cut grab damage!
 - CUSTOMIZE SHARKS: In Random Mission select, click CUSTOMIZE SHARKS to pick
-  global Min/Max shark counts, toggle any of the 9 species ON/OFF, or pin
-  exact per-species counts.
+  global Min/Max shark counts (defaults to 2-4 with all species enabled),
+  toggle species ON/OFF, or pin exact counts — your changes save across
+  sessions!
 - DIFFICULTY: Choose EASY, MEDIUM, or HARD in both Career and Random Mission
   select to scale shark lethality and bite damage.
 - DEV STUDIO (Optional): Enable "Developer Settings [F8]" in
-  Settings -> Performance to tune real-time water & lighting underwater
-  (F9 saves your custom preset for the current map).
+  Settings -> Performance to tune real-time water & lighting, brightness,
+  shark spawning, teeth preview, and HUD toggle underwater (F9 saves your
+  custom preset for the current map).
 
 ========================================================================
 Enjoy the dive!

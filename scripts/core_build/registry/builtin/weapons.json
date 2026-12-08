@@ -1,0 +1,62 @@
+[
+ {
+  "id": "knife",
+  "name": "Diving Knife",
+  "short_name": "Knife",
+  "asset": "/Game/Shark/Core/Data/DA_W_knife"
+ },
+ {
+  "id": "weapon00_co2stick",
+  "name": "CO2 Bangstick",
+  "short_name": "CO2 Bangstick",
+  "asset": "/Game/Shark/Core/Data/DA_W_weapon00_co2stick"
+ },
+ {
+  "id": "weapon01_bangstick",
+  "name": "Shotgun Bangstick",
+  "short_name": "Shotgun Bangstick",
+  "asset": "/Game/Shark/Core/Data/DA_W_weapon01_bangstick"
+ },
+ {
+  "id": "weapon02_bangstick2",
+  "name": "Improved Bangstick",
+  "short_name": "Improved Bangstick",
+  "asset": "/Game/Shark/Core/Data/DA_W_weapon02_bangstick2"
+ },
+ {
+  "id": "weapon03_bandspear",
+  "name": "Band Speargun",
+  "short_name": "Band Speargun",
+  "asset": "/Game/Shark/Core/Data/DA_W_weapon03_bandspear"
+ },
+ {
+  "id": "weapon04_bandspear2",
+  "name": "Improved Band Speargun",
+  "short_name": "Improved Speargun",
+  "asset": "/Game/Shark/Core/Data/DA_W_weapon04_bandspear2"
+ },
+ {
+  "id": "weapon05_bandspear3",
+  "name": "Hightech Band Speargun",
+  "short_name": "Hightech Speargun",
+  "asset": "/Game/Shark/Core/Data/DA_W_weapon05_bandspear3"
+ },
+ {
+  "id": "weapon06_pistspear",
+  "name": "Piston Speargun",
+  "short_name": "Piston Speargun",
+  "asset": "/Game/Shark/Core/Data/DA_W_weapon06_pistspear"
+ },
+ {
+  "id": "weapon07_pneuspear",
+  "name": "Pneumatic Speargun",
+  "short_name": "Pneumatic Speargun",
+  "asset": "/Game/Shark/Core/Data/DA_W_weapon07_pneuspear"
+ },
+ {
+  "id": "weapon08_pneuspear2",
+  "name": "Heavy Pneumatic Speargun",
+  "short_name": "Heavy Speargun",
+  "asset": "/Game/Shark/Core/Data/DA_W_weapon08_pneuspear2"
+ }
+]

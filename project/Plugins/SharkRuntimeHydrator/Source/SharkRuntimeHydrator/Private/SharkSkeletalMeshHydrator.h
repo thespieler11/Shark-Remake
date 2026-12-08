@@ -15,4 +15,15 @@ public:
 	 * and refreshes all live USkinnedMeshComponents.
 	 */
 	static bool HydrateSkeletalMesh(USkeletalMesh* SkelMesh, const FSharkSkeletalMeshManifestEntry& Entry, const FString& RetailCacheDir);
+
+	/**
+	 * Hydrates a batch of USkeletalMesh assets in parallel across all CPU cores (ParallelFor),
+	 * parsing SRS1 streams, remapping bone indices, and computing tangents & skin weights off
+	 * the Game Thread, followed by a single batched FlushRenderingCommands() GPU swap.
+	 */
+	static int32 HydrateSkeletalMeshesBatch(
+		const TArray<TPair<USkeletalMesh*, const FSharkSkeletalMeshManifestEntry*>>& Items,
+		const FString& RetailCacheDir,
+		TArray<USkeletalMesh*>& OutSucceeded,
+		TArray<USkeletalMesh*>& OutFailed);
 };

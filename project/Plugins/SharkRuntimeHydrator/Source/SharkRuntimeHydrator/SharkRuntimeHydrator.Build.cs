@@ -29,5 +29,10 @@ public class SharkRuntimeHydrator : ModuleRules
 			"Slate",
 			"SlateCore"
 		});
+
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			PublicSystemLibraries.Add("windowscodecs.lib");
+		}
 	}
 }
