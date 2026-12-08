@@ -36,15 +36,15 @@ A public, clean-room **Unreal Engine 5.8** remaster & automated recompiler for t
 
 ## Effortless Play — Paste `Shark!.iso` -> Play! (Zero UE5 / Zero Python)
 
-Want to play immediately **without installing Unreal Engine 5.8 or Python**? Download **`Shark-Remake-v1.0.5-Windows-x64.zip`** (~379 MB — contains ZERO copyrighted 2001 retail assets) from [**GitHub Releases**](https://github.com/thespieler11/Shark-Remake/releases):
+Want to play immediately **without installing Unreal Engine 5.8 or Python**? Download **`Shark-Remake-v1.0.6-Windows-x64.zip`** (~379 MB — contains ZERO copyrighted 2001 retail assets) from [**GitHub Releases**](https://github.com/thespieler11/Shark-Remake/releases):
 
 ### Option A — Standalone Portable (Paste `Shark!.iso` -> Double-Click `Setup_and_Play.bat`)
-1. Extract **`Shark-Remake-v1.0.5-Windows-x64.zip`** anywhere on your PC.
+1. Extract **`Shark-Remake-v1.0.6-Windows-x64.zip`** anywhere on your PC.
 2. Paste your legally owned 2001 **`Shark!.iso`** CD image (or `shark_base.zipfs` / `.zip` / install folder) right into the extracted folder — **or drag-and-drop it onto `Setup_and_Play.bat`**!
 3. Double-click **`Setup_and_Play.bat`** (if nothing is pasted yet, it opens a native Windows file picker). First-time setup runs our native C++20 `shark_extract.exe` (zero Python) and launches `SharkRemake.exe` immediately! Every launch after that starts instantly.
 
 ### Option B — [RecompLauncher](https://recomplauncher.com) One-Click Easy Setup
-1. Add **`Shark-Remake-v1.0.5-Windows-x64.zip`** in RecompLauncher.
+1. Add **`Shark-Remake-v1.0.6-Windows-x64.zip`** in RecompLauncher.
 2. Point Easy Setup at your 2001 **`Shark!.iso`**, `shark_base.zipfs` (`107.7 MB`, CRC32 `1df904cf`), `.zip`, or 2001 install folder.
 3. Click **Play**! Saves, logs, and `F3` instant screenshots stay cleanly inside `{data}\Saved\`.
 

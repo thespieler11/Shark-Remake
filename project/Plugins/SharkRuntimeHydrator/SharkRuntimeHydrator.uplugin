@@ -12,6 +12,11 @@
 	"Installed": false,
 	"Modules": [
 		{
+			"Name": "SharkSplashScreen",
+			"Type": "Runtime",
+			"LoadingPhase": "PreLoadingScreen"
+		},
+		{
 			"Name": "SharkRuntimeHydrator",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"

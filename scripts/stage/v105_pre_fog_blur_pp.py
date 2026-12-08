@@ -49,7 +49,7 @@ CANONICAL_FOG_END_M = {
     "CubaCaves":       25.3000,
     "FloridaPlatform": 11.9667,
     "HawaiiWreck":     23.1667,
-    "MontereyReef":    50.0000,
+    "MontereyReef":    47.3000,
     "Mystery":         22.7250,
     "PalauReef":       24.3667,
     "RhodosTemple":    22.2333,

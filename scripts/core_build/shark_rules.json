@@ -63,7 +63,7 @@
       "hammer": true,
       "lemon": true,
       "mako": true,
-      "megalodon": true,
+      "megalodon": false,
       "tiger": true,
       "white": true,
       "wtip": true

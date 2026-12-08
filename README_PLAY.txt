@@ -1,5 +1,5 @@
 ========================================================================
-SHARK! HUNTING THE GREAT WHITE - REMASTERED v1.0.5 (Clean-Room Win64)
+SHARK! HUNTING THE GREAT WHITE - REMASTERED v1.0.6 (Clean-Room Win64)
 ========================================================================
 
 EFFORTLESS SETUP — PASTE Shark!.iso -> PLAY! (Zero UE5 / Zero Python)
@@ -20,7 +20,7 @@ OPTION A — STANDALONE PORTABLE (1-Step Paste & Play):
      Every launch after that starts instantly!
 
 OPTION B — RECOMPLAUNCHER (One-Click Easy Setup):
-  1. Add Shark-Remake-v1.0.5-Windows-x64.zip in RecompLauncher.
+  1. Add Shark-Remake-v1.0.6-Windows-x64.zip in RecompLauncher.
   2. Point Easy Setup at your Shark!.iso, shark_base.zipfs, .zip, or
      2001 install folder.
   3. Click Play! Saves, logs, and F3 screenshots stay inside {data}\Saved\.
@@ -71,9 +71,9 @@ GAMEPLAY TIPS
   strike back with Fire (LMB / RT) or Knife (RMB / Y) to break free early
   and cut grab damage!
 - CUSTOMIZE SHARKS: In Random Mission select, click CUSTOMIZE SHARKS to pick
-  global Min/Max shark counts (defaults to 2-4 with all species enabled),
-  toggle species ON/OFF, or pin exact counts — your changes save across
-  sessions!
+  global Min/Max shark counts (defaults to 2-4, with Megalodon roaming deep
+  open-water maps), toggle species ON/OFF, or pin exact counts — your changes
+  save across sessions!
 - DIFFICULTY: Choose EASY, MEDIUM, or HARD in both Career and Random Mission
   select to scale shark lethality and bite damage.
 - DEV STUDIO (Optional): Enable "Developer Settings [F8]" in

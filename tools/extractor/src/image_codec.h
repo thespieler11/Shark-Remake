@@ -445,7 +445,7 @@ inline float lanczos3_weight(float x) {
     return (std::sin(pix) / pix) * (std::sin(pix / 3.0f) / (pix / 3.0f));
 }
 
-inline ImageRGBA resize_lanczos3(const ImageRGBA& src, uint32_t dst_w, uint32_t dst_h) {
+inline ImageRGBA resize_lanczos3(const ImageRGBA& src, uint32_t dst_w, uint32_t dst_h, bool tile_wrap = false) {
     if (src.width == dst_w && src.height == dst_h) return src;
     ImageRGBA tmp;
     tmp.width = dst_w;
@@ -475,7 +475,9 @@ inline ImageRGBA resize_lanczos3(const ImageRGBA& src, uint32_t dst_w, uint32_t 
         for (uint32_t y = 0; y < src.height; ++y) {
             float acc[4] = {0, 0, 0, 0};
             for (int sx = left; sx <= right; ++sx) {
-                int cx = std::clamp(sx, 0, int(src.width) - 1);
+                int cx = tile_wrap
+                    ? (((sx % int(src.width)) + int(src.width)) % int(src.width))
+                    : std::clamp(sx, 0, int(src.width) - 1);
                 float w = wts[sx - left];
                 const uint8_t* p = &src.pixels[(size_t(y) * src.width + cx) * 4];
                 acc[0] += p[0] * w; acc[1] += p[1] * w; acc[2] += p[2] * w; acc[3] += p[3] * w;
@@ -512,7 +514,9 @@ inline ImageRGBA resize_lanczos3(const ImageRGBA& src, uint32_t dst_w, uint32_t 
         for (uint32_t dx = 0; dx < dst_w; ++dx) {
             float acc[4] = {0, 0, 0, 0};
             for (int sy = top; sy <= bot; ++sy) {
-                int cy = std::clamp(sy, 0, int(src.height) - 1);
+                int cy = tile_wrap
+                    ? (((sy % int(src.height)) + int(src.height)) % int(src.height))
+                    : std::clamp(sy, 0, int(src.height) - 1);
                 float w = wts[sy - top];
                 const float* p = &hbuf[(size_t(cy) * dst_w + dx) * 4];
                 acc[0] += p[0] * w; acc[1] += p[1] * w; acc[2] += p[2] * w; acc[3] += p[3] * w;
@@ -571,17 +575,17 @@ inline void bleed_alpha_edges(ImageRGBA& img, int passes = 4) {
     }
 }
 
-// Crisp edge recovery (unsharp mask on RGB only, preserves alpha)
-inline void apply_unsharp_mask(ImageRGBA& img, float amount = 0.45f) {
+// Crisp edge recovery (unsharp mask on RGB only, preserves alpha; optional periodic tile wrap)
+inline void apply_unsharp_mask(ImageRGBA& img, float amount = 0.45f, bool tile_wrap = false) {
     if (img.empty() || amount <= 0.0f) return;
     const uint32_t w = img.width, h = img.height;
     std::vector<uint8_t> orig = img.pixels;
     for (uint32_t y = 0; y < h; ++y) {
-        uint32_t ym = (y > 0) ? y - 1 : 0;
-        uint32_t yp = (y + 1 < h) ? y + 1 : h - 1;
+        uint32_t ym = (y > 0) ? (y - 1) : (tile_wrap ? (h - 1) : 0);
+        uint32_t yp = (y + 1 < h) ? (y + 1) : (tile_wrap ? 0 : (h - 1));
         for (uint32_t x = 0; x < w; ++x) {
-            uint32_t xm = (x > 0) ? x - 1 : 0;
-            uint32_t xp = (x + 1 < w) ? x + 1 : w - 1;
+            uint32_t xm = (x > 0) ? (x - 1) : (tile_wrap ? (w - 1) : 0);
+            uint32_t xp = (x + 1 < w) ? (x + 1) : (tile_wrap ? 0 : (w - 1));
             const uint8_t* c  = &orig[(size_t(y) * w + x) * 4];
             const uint8_t* n1 = &orig[(size_t(ym) * w + x) * 4];
             const uint8_t* n2 = &orig[(size_t(yp) * w + x) * 4];

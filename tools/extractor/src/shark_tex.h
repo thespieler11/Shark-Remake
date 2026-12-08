@@ -410,7 +410,7 @@ inline void flip_image_horizontal(ImageRGBA& img, bool invert_normal_r = false) 
 }
 
 // High-acutance edge-directed sign sharpening (2-scale unsharp mask for crisp readable text on signs/billboards!)
-inline void sharpen_sign_texture(ImageRGBA& img) {
+inline void sharpen_sign_texture(ImageRGBA& img, float hi_k = 1.15f, float md_k = 0.45f) {
     if (img.empty()) return;
     const int W = int(img.width), H = int(img.height);
     const size_t N = size_t(W) * H;
@@ -423,10 +423,37 @@ inline void sharpen_sign_texture(ImageRGBA& img) {
             float hi = ch[i] - b1[i];
             float md = b1[i] - b2[i];
             // Soft-clamp overshoot so text letters stay razor-crisp without ringing halos
-            float v = ch[i] + std::clamp(hi * 1.15f + md * 0.45f, -0.28f, 0.28f);
+            float v = ch[i] + std::clamp(hi * hi_k + md * md_k, -0.32f, 0.32f);
             img.pixels[i * 4 + c] = static_cast<uint8_t>(std::clamp(int(std::lround(v * 255.0f)), 0, 255));
         }
     }
+}
+
+// Anti-glare exposure balance + vivid contrast/saturation for bright coastal billboards (`T_bilboard1` [12]):
+// Keeps "AMITY ISLAND WELCOMES / ANNUAL REGATTA JULY" crisp & readable under L_CaliforniaBeach SunBri=6.6!
+inline void enhance_billboard_texture(ImageRGBA& img) {
+    if (img.empty()) return;
+    const size_t N = size_t(img.width) * img.height;
+    for (size_t i = 0; i < N; ++i) {
+        float r = img.pixels[i * 4 + 0] / 255.0f;
+        float g = img.pixels[i * 4 + 1] / 255.0f;
+        float b = img.pixels[i * 4 + 2] / 255.0f;
+        // 1. S-curve contrast around mid-high pastel range + ~0.68x exposure pull-down so bright sky never clips white
+        auto curve = [](float v) {
+            float c = std::clamp((v - 0.50f) * 1.28f + 0.48f, 0.0f, 1.0f);
+            return std::pow(c, 1.32f) * 0.78f;
+        };
+        r = curve(r); g = curve(g); b = curve(b);
+        // 2. Gentle saturation lift (+28%) so navy lettering, sun, terracotta banner & surf pop crisply
+        float lum = 0.299f * r + 0.587f * g + 0.114f * b;
+        r = std::clamp(lum + (r - lum) * 1.28f, 0.0f, 1.0f);
+        g = std::clamp(lum + (g - lum) * 1.28f, 0.0f, 1.0f);
+        b = std::clamp(lum + (b - lum) * 1.28f, 0.0f, 1.0f);
+        img.pixels[i * 4 + 0] = static_cast<uint8_t>(std::lround(r * 255.0f));
+        img.pixels[i * 4 + 1] = static_cast<uint8_t>(std::lround(g * 255.0f));
+        img.pixels[i * 4 + 2] = static_cast<uint8_t>(std::lround(b * 255.0f));
+    }
+    sharpen_sign_texture(img, 1.45f, 0.65f);
 }
 
 } // namespace shark

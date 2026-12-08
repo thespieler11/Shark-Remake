@@ -545,7 +545,8 @@ inline bool em_is_ground_slot_name(const std::string& mat_name) {
     std::string n = to_lower_ascii(mat_name);
     static const char* kNonGround[] = {
         "vol_light", "hull", "metal", "wood", "net", "fence", "plank",
-        "rope", "cloth", "window", "glass", "door", "sign", "ladder", "pipe", "cable"
+        "rope", "cloth", "window", "glass", "door", "sign", "ladder", "pipe", "cable",
+        "tree", "bilboard", "billboard", "caution"
     };
     for (const char* kw : kNonGround) {
         if (n.find(kw) != std::string::npos) return false;
@@ -688,6 +689,9 @@ inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain,
     std::vector<float> gnd_nz(N, -1.0f);
 
     for (const auto& t : all_tris) {
+        // [04]/[13]/[15]: Non-ground cards/props (trees2, trees2a, properties_stone2, nets, signs)
+        // must NEVER populate occ/h_any or EdgeMirror shoots 22m straight up over coastal cliffs!
+        if (!t.is_gnd) continue;
         int ix0 = std::max(0, int(std::floor((std::min({t.ax, t.bx, t.cx}) - gx_min) / cell_x)));
         int ix1 = std::min(W - 1, int(std::ceil((std::max({t.ax, t.bx, t.cx}) - gx_min) / cell_x)));
         int iy0 = std::max(0, int(std::floor((std::min({t.ay, t.by, t.cy}) - gy_min) / cell_y)));
@@ -1519,7 +1523,29 @@ inline SrMeshData build_pmd_static_mesh(const VirtualFS& vfs,
 
         uint32_t added_idx = static_cast<uint32_t>(out.indices.size()) - first_idx;
         if (added_idx >= 3) {
+            // [17]/[18] Authoritative 2001 world.scr `model_skins:` part->slot mapping for multi-mat PMDs
+            // (fixes SM_SubPlatform cone02 opaque metal protrusion AND SM_Treasure swapped part1/part3!)
+            std::string pmd_lo = to_lower_ascii(pmd_relpath);
+            std::string part_lo = to_lower_ascii(part.name);
             uint32_t slot = match_material_slot(part.name, static_materials, pi);
+            if (!static_materials.empty()) {
+                uint32_t nslots = static_cast<uint32_t>(static_materials.size());
+                if (pmd_lo.find("sub_platform") != std::string::npos && nslots >= 2) {
+                    // parts: [cone03, cone02, cone01, Torus01, cone] -> [0, 0, 0, 1, 0]
+                    // (slot 0 = M_VolLightBeam volumetric cone, slot 1 = T_sub_platform metal housing!)
+                    if (part_lo.find("cone") != std::string::npos)       slot = 0;
+                    else if (part_lo.find("torus") != std::string::npos) slot = 1;
+                    else                                                 slot = (pi == 3) ? 1u : 0u;
+                } else if (pmd_lo.find("treasure") != std::string::npos && nslots >= 3) {
+                    // cuba_caves/world.scr model_skins: [0, 2, 2, 1]
+                    static const uint32_t kTreasMap[4] = {0, 2, 2, 1};
+                    slot = (pi < 4) ? kTreasMap[pi] : (pi % nslots);
+                } else if (pmd_lo.find("mini_sub") != std::string::npos && nslots >= 2) {
+                    slot = std::min(pi, nslots - 1);
+                } else if (pmd_lo.find("deathdiver") != std::string::npos && nslots >= 3) {
+                    slot = std::min(pi, nslots - 1);
+                }
+            }
             out.sections.push_back({slot, first_idx, added_idx / 3,
                                     vbase, static_cast<uint32_t>(out.positions.size() - 1)});
         }
@@ -1642,12 +1668,24 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
         }
     }
     std::vector<Vec3f> atk_positions;
+    struct PmdTeethSample { Vec3f base; Vec3f atk; };
+    std::vector<PmdTeethSample> pmd_teeth;
 
     for (uint32_t pi = 0; pi < m.parts.size(); ++pi) {
         const auto& part = m.parts[pi];
         if (part.verts == 0 || part.tris == 0) continue;
-        // S1a: Skip legacy 2001 flat tooth cards on rigged sharks so they NEVER double-up with 3D fangs!
-        if (is_shark_rig && to_lower_ascii(part.name).find("teeth") != std::string::npos) continue;
+        // S1a + v1.0.6: Capture each species' exact 2001 PMD `teeth` vertices (base & atk poses)
+        // BEFORE skipping legacy flat tooth cards so procedural gums/teeth/mouth-bag anchor 1:1
+        // to every species' true jaw anatomy (White, Bull, Hammer, Lemon, Mako, Mega, Tiger, Blue, Wtip)!
+        if (is_shark_rig && to_lower_ascii(part.name).find("teeth") != std::string::npos) {
+            pmd_teeth.reserve(pmd_teeth.size() + part.verts);
+            for (uint32_t vi = 0; vi < part.verts; ++vi) {
+                Vec3f bp = prism_to_ue(part.frame_pos[base_frame][vi], world_scale);
+                Vec3f ap = has_atk_frame ? prism_to_ue(part.frame_pos[atk_mid_frame][vi], world_scale) : bp;
+                pmd_teeth.push_back({bp, ap});
+            }
+            continue;
+        }
         uint32_t vbase = static_cast<uint32_t>(out.positions.size());
         uint32_t first_idx = static_cast<uint32_t>(out.indices.size());
 
@@ -1836,11 +1874,11 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
         // Snapshot subdivided body/head vertex count BEFORE appending procedural interior mouth/gums/teeth/eyes
         const size_t body_vert_count = out.positions.size();
 
-        // Compute LOCAL head-slice cross-section bounds (t in [0.05, 0.18], EXCLUDING dorsal/caudal/pectoral fins!)
+        // Compute LOCAL head-slice cross-section bounds (t in [0.045, 0.185], EXCLUDING dorsal/caudal/pectoral fins!)
         float head_zmin = 1e30f, head_zmax = -1e30f, head_latmax = 0.0f;
         std::vector<uint32_t> upper_head_verts, lower_jaw_verts;
-        float jaw_t_min = 1.0f, jaw_t_max = 0.0f, jaw_z_sum = 0.0f;
-        int jaw_v_cnt = 0;
+        float jaw_t_min_fb = 1.0f, jaw_t_max_fb = 0.0f, jaw_z_sum_fb = 0.0f;
+        int jaw_v_cnt_fb = 0;
         for (size_t i = 0; i < body_vert_count; ++i) {
             const auto& p = out.positions[i];
             float t = std::clamp((lmax - (along_y ? p.y : p.x)) / llen, 0.0f, 1.0f);
@@ -1851,42 +1889,92 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
                 if (has_atk_frame && i < atk_positions.size()) {
                     Vec3f dp = v3_sub(atk_positions[i], p);
                     if (dp.z < -2.0f) {
-                        jaw_t_min = std::min(jaw_t_min, t);
-                        jaw_t_max = std::max(jaw_t_max, t);
-                        jaw_z_sum += p.z;
-                        ++jaw_v_cnt;
+                        jaw_t_min_fb = std::min(jaw_t_min_fb, t);
+                        jaw_t_max_fb = std::max(jaw_t_max_fb, t);
+                        jaw_z_sum_fb += p.z;
+                        ++jaw_v_cnt_fb;
                     }
                 }
             }
         }
         if (head_zmin > head_zmax) { head_zmin = bmin.z; head_zmax = bmax.z; head_latmax = 0.25f * w_span; }
         const float head_h = std::max(5.0f, head_zmax - head_zmin);
-        const float head_w = std::max(5.0f, head_latmax); // half-width of head (excluding pectoral fins!)
+        const float head_w = std::max(5.0f, head_latmax);
 
-        // Clamp jaw longitudinal span to anatomically realistic head bounds (works on White, Mega, Hammer, Tiger, etc.)
-        const float jaw_t0 = (jaw_v_cnt >= 6) ? std::clamp(jaw_t_min, 0.045f, 0.095f) : 0.060f;
-        const float jaw_t1 = (jaw_v_cnt >= 6) ? std::clamp(jaw_t_max, jaw_t0 + 0.065f, 0.185f) : 0.155f;
-        const float mouth_z_mid = (jaw_v_cnt >= 6)
-            ? std::clamp((jaw_z_sum / float(jaw_v_cnt)) + 0.06f * head_h, head_zmin + 0.14f * head_h, head_zmin + 0.44f * head_h)
+        // v1.0.6 Universal 9-Species PMD-`teeth`-Anchored Jaw Anatomy & Rigid 1:1 Rim Delta Transfer:
+        // Measures exact jaw depth, width, lateral center, vertical lip height, and open-jaw deltas
+        // directly from each species' own 2001 PMD `teeth` part (fixes Hammerhead [01], Megalodon [07]/[08],
+        // and aligns all 9/9 species flush along upper & lower jaw rims from JawOpen=0..1!).
+        struct RimPt {
+            float t, lat, z, ang;
+            Vec3f dp;
+        };
+        std::vector<RimPt> up_rim, lo_rim;
+        float jaw_t0 = (jaw_v_cnt_fb >= 6) ? std::clamp(jaw_t_min_fb, 0.045f, 0.095f) : 0.060f;
+        float jaw_t1 = (jaw_v_cnt_fb >= 6) ? std::clamp(jaw_t_max_fb, jaw_t0 + 0.040f, 0.165f) : 0.140f;
+        float jaw_lat_c = 0.0f;
+        float jaw_w = std::clamp(head_w * 0.45f, 3.0f, head_w * 0.72f);
+        float mouth_z_mid = (jaw_v_cnt_fb >= 6)
+            ? std::clamp((jaw_z_sum_fb / float(jaw_v_cnt_fb)) + 0.06f * head_h, head_zmin + 0.14f * head_h, head_zmin + 0.44f * head_h)
             : (head_zmin + 0.26f * head_h);
+        float mouth_z_span = std::max(3.0f, 0.14f * head_h);
+        bool has_pmd_rims = false;
 
-        // Compute local jaw-zone width strictly near mouth Z (so wide Hammerhead cephalofoil eyes don't widen the jaw!)
-        float jaw_lat_local = 0.0f;
+        if (pmd_teeth.size() >= 12) {
+            float t0 = 1e30f, t1 = -1e30f;
+            float l0 = 1e30f, l1 = -1e30f;
+            float bz0 = 1e30f, bz1 = -1e30f;
+            float az0 = 1e30f, az1 = -1e30f;
+            for (const auto& s : pmd_teeth) {
+                float t = (lmax - (along_y ? s.base.y : s.base.x)) / llen;
+                float lat = along_y ? (s.base.x - cx) : (s.base.y - cy);
+                t0 = std::min(t0, t); t1 = std::max(t1, t);
+                l0 = std::min(l0, lat); l1 = std::max(l1, lat);
+                bz0 = std::min(bz0, s.base.z); bz1 = std::max(bz1, s.base.z);
+                az0 = std::min(az0, s.atk.z);  az1 = std::max(az1, s.atk.z);
+            }
+            jaw_t0 = std::clamp(t0, 0.020f, 0.200f);
+            jaw_t1 = std::clamp(std::max(t1, jaw_t0 + 0.015f), jaw_t0 + 0.015f, 0.250f);
+            jaw_lat_c = 0.5f * (l0 + l1);
+            jaw_w = std::max(2.5f, 0.5f * (l1 - l0));
+            mouth_z_span = std::max(2.5f, bz1 - bz0);
+            float az_mid = 0.5f * (az0 + az1);
+            float bz_mid = 0.5f * (bz0 + bz1);
+            bool split_by_atk = has_atk_frame && ((az1 - az0) > 2.0f);
+
+            float t_span = std::max(jaw_t1 - jaw_t0, 1e-4f);
+            for (const auto& s : pmd_teeth) {
+                float t = (lmax - (along_y ? s.base.y : s.base.x)) / llen;
+                float lat = along_y ? (s.base.x - cx) : (s.base.y - cy);
+                float u_lat = (lat - jaw_lat_c) / std::max(jaw_w, 1.0f);
+                float u_fwd = std::max(0.02f, (jaw_t1 - t) / t_span);
+                float ang = std::atan2(u_lat, u_fwd);
+                Vec3f dp = v3_sub(s.atk, s.base);
+                RimPt rp{t, lat, s.base.z, ang, dp};
+                bool is_up = split_by_atk ? (s.atk.z >= az_mid) : (s.base.z >= bz_mid);
+                if (is_up) up_rim.push_back(rp);
+                else       lo_rim.push_back(rp);
+            }
+            if (up_rim.size() >= 4 && lo_rim.size() >= 4) {
+                float up_z_sum = 0.0f, lo_z_sum = 0.0f;
+                for (const auto& r : up_rim) up_z_sum += r.z;
+                for (const auto& r : lo_rim) lo_z_sum += r.z;
+                mouth_z_mid = 0.5f * (up_z_sum / float(up_rim.size()) + lo_z_sum / float(lo_rim.size()));
+                has_pmd_rims = true;
+            }
+        }
+
+        // Populate body head-vert pools (used for eye delta & fallback when PMD has no teeth part)
         for (size_t i = 0; i < body_vert_count; ++i) {
             const auto& p = out.positions[i];
             float t = std::clamp((lmax - (along_y ? p.y : p.x)) / llen, 0.0f, 1.0f);
-            if (t >= jaw_t0 && t <= jaw_t1 && std::fabs(p.z - mouth_z_mid) < 0.28f * head_h) {
-                float lat = std::fabs(along_y ? (p.x - cx) : (p.y - cy));
-                jaw_lat_local = std::max(jaw_lat_local, lat);
+            if (t >= std::max(0.02f, jaw_t0 - 0.02f) && t <= std::min(0.24f, jaw_t1 + 0.04f)) {
                 if (p.z >= mouth_z_mid) upper_head_verts.push_back(uint32_t(i));
                 else                    lower_jaw_verts.push_back(uint32_t(i));
             }
         }
-        const float jaw_w = std::clamp((jaw_lat_local > 2.0f ? jaw_lat_local : head_w) * 0.62f, 3.0f, head_w * 0.75f);
 
-        // Exact coherent jaw-delta transfer: every procedural mouth/gum/tooth/eye vertex inherits its JawOpen
-        // displacement directly from the nearest actual upper-head or lower-jaw body vertices (ZERO jaw doubling!)
-        auto sample_jaw_delta = [&](const Vec3f& pt, bool use_lower) -> Vec3f {
+        auto sample_body_jaw_delta = [&](const Vec3f& pt, bool use_lower) -> Vec3f {
             if (!has_atk_frame) return {0.0f, 0.0f, 0.0f};
             const auto& pool = (use_lower && !lower_jaw_verts.empty()) ? lower_jaw_verts
                              : (!upper_head_verts.empty() ? upper_head_verts : lower_jaw_verts);
@@ -1903,6 +1991,60 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
                 wsum += w;
             }
             return (wsum > 1e-9f) ? v3_mul(acc, 1.0f / wsum) : Vec3f{0.0f, 0.0f, 0.0f};
+        };
+
+        // Exact angular Gaussian sampler over real PMD upper/lower teeth rims (ZERO cheek dilution,
+        // 100% locked inside real closed-mouth envelope & 100% rigid jaw travel at JawOpen=1.0!)
+        struct EvalRim {
+            float t;
+            float lat;
+            float z_root;
+            Vec3f pos;
+            Vec3f dp;
+        };
+        auto eval_jaw_rim = [&](bool is_lower, float ang) -> EvalRim {
+            if (!has_pmd_rims) {
+                float t_pos = jaw_t0 + 0.008f + (1.0f - std::cos(ang)) * (jaw_t1 - jaw_t0) * 0.86f;
+                float lat_c = jaw_lat_c + std::sin(ang) * jaw_w * (is_lower ? 0.84f : 0.92f);
+                float z_r = mouth_z_mid + (is_lower ? (-0.38f * mouth_z_span) : (0.38f * mouth_z_span));
+                Vec3f bp = to_shark_pos(t_pos, lat_c, z_r);
+                return {t_pos, lat_c, z_r, bp, sample_body_jaw_delta(bp, is_lower)};
+            }
+            const auto& rim = is_lower ? lo_rim : up_rim;
+            constexpr float inv_2sig2 = 1.0f / (2.0f * 0.34f * 0.34f);
+            float wsum = 0.0f, acc_t = 0.0f, acc_lat = 0.0f, acc_z = 0.0f;
+            Vec3f acc_dp{0, 0, 0};
+            for (const auto& rp : rim) {
+                float d = rp.ang - ang;
+                float w = std::exp(-d * d * inv_2sig2) + 1e-5f;
+                acc_t   += rp.t * w;
+                acc_lat += rp.lat * w;
+                acc_z   += rp.z * w;
+                acc_dp   = v3_add(acc_dp, v3_mul(rp.dp, w));
+                wsum    += w;
+            }
+            float wt = acc_t / wsum;
+            float wlat = acc_lat / wsum;
+            float wz_mean = acc_z / wsum;
+            Vec3f wdp = v3_mul(acc_dp, 1.0f / wsum);
+
+            // Second pass: bias Z toward the gum-root side (upper half of upper teeth, lower half of lower teeth)
+            float zsum = 0.0f, zwsum = 0.0f;
+            for (const auto& rp : rim) {
+                float d = rp.ang - ang;
+                float w = std::exp(-d * d * inv_2sig2) + 1e-5f;
+                bool is_root_side = is_lower ? (rp.z <= wz_mean) : (rp.z >= wz_mean);
+                float gw = w * (is_root_side ? 2.2f : 0.35f);
+                zsum += rp.z * gw;
+                zwsum += gw;
+            }
+            float z_root = zsum / std::max(zwsum, 1e-6f);
+
+            // Gentle inward lip tuck (5% width, 4% depth) so procedural gum tube NEVER pokes out of skin!
+            float t_tucked = wt + 0.04f * (jaw_t1 - jaw_t0);
+            float lat_tucked = jaw_lat_c + (wlat - jaw_lat_c) * (is_lower ? 0.92f : 0.95f);
+            Vec3f bp = to_shark_pos(t_tucked, lat_tucked, z_root);
+            return {t_tucked, lat_tucked, z_root, bp, wdp};
         };
 
         // 2. Procedural interior Mouth Bag, Upper/Lower Gums, 3D Serrated Teeth Rows & Flush Socketed Eyes
@@ -1924,24 +2066,36 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
                                     vbase, static_cast<uint32_t>(p_verts.size())});
         };
 
-        // 2a. Recessed concave Mouth Bag (M_MouthBag) — sized to local head_h & jaw_w (never protrudes!)
+        // 2a. Recessed concave Mouth Bag (M_MouthBag) — seamlessly sealed behind upper/lower rims!
         if (slot_mouth_opt >= 0) {
             std::vector<Vec3f> vp, va; std::vector<Vec2f> vu; std::vector<uint32_t> vi;
-            constexpr int NR = 10, NC = 12;
+            constexpr int NR = 10, NC = 16;
+            const float t_throat = std::min(jaw_t1 + std::max(0.025f, 0.55f * (jaw_t1 - jaw_t0)), 0.24f);
             for (int r = 0; r <= NR; ++r) {
                 float vr = float(r) / float(NR);
-                float t_pos = jaw_t0 + 0.012f + vr * (jaw_t1 - jaw_t0 + 0.03f);
-                float rad_scale = std::sin(std::clamp(vr * 0.90f + 0.10f, 0.0f, 1.0f) * 3.14159265f);
+                float taper = 1.0f - 0.65f * vr * vr;
                 for (int c = 0; c <= NC; ++c) {
-                    float ang = float(c) / float(NC) * 6.2831853f;
-                    float sa = std::sin(ang);
-                    float lat = std::cos(ang) * jaw_w * 0.84f * (0.30f + 0.70f * rad_scale);
-                    float dz  = sa * 0.14f * head_h * (0.30f + 0.70f * rad_scale);
-                    Vec3f bp = to_shark_pos(t_pos, lat, mouth_z_mid + dz);
-                    Vec3f d_up = sample_jaw_delta(bp, false);
-                    Vec3f d_lo = sample_jaw_delta(bp, true);
-                    float lo_w = std::clamp(-sa, 0.0f, 1.0f) * (1.0f - 0.65f * vr);
-                    Vec3f dp = v3_add(v3_mul(d_up, 1.0f - lo_w), v3_mul(d_lo, lo_w));
+                    float phi = float(c) / float(NC) * 6.2831853f;
+                    float ca = std::cos(phi);
+                    float sa = std::sin(phi);
+                    float arch_ang = ca * 1.42f;
+                    EvalRim eu = eval_jaw_rim(false, arch_ang);
+                    EvalRim el = eval_jaw_rim(true,  arch_ang);
+
+                    float up_blend = 0.5f + 0.5f * sa;
+                    float t_front = std::max(eu.t, el.t) + 0.006f;
+                    float lat_front = jaw_lat_c + ((eu.lat * up_blend + el.lat * (1.0f - up_blend)) - jaw_lat_c) * 0.88f;
+                    float z_front = el.z_root + (eu.z_root - el.z_root) * (0.5f + 0.46f * sa);
+
+                    float t_pos = t_front + (t_throat - t_front) * vr;
+                    float lat_pos = jaw_lat_c + (lat_front - jaw_lat_c) * taper;
+                    float z_back = mouth_z_mid + sa * 0.22f * mouth_z_span;
+                    float z_pos = z_front * (1.0f - vr) + z_back * vr;
+
+                    Vec3f bp = to_shark_pos(t_pos, lat_pos, z_pos);
+                    Vec3f dp_front = v3_add(v3_mul(eu.dp, up_blend), v3_mul(el.dp, 1.0f - up_blend));
+                    Vec3f dp_back  = v3_mul(v3_add(eu.dp, el.dp), 0.18f);
+                    Vec3f dp = v3_add(v3_mul(dp_front, 1.0f - vr), v3_mul(dp_back, vr));
                     vp.push_back(bp); va.push_back(v3_add(bp, dp)); vu.push_back({float(c) / NC, vr});
                 }
             }
@@ -1955,27 +2109,25 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
             add_proc_section(uint32_t(slot_mouth_opt), vp, va, vu, vi);
         }
 
-        // 2b. Single Continuous Upper & Lower Gum Arches (M_Gum) — locked 1:1 to outer jaw lip!
+        // 2b. Single Continuous Upper & Lower Gum Arches (M_Gum) — locked 1:1 to PMD jaw rim!
         if (slot_gum_opt >= 0) {
             std::vector<Vec3f> vp, va; std::vector<Vec2f> vu; std::vector<uint32_t> vi;
             auto add_gum_arch = [&](bool is_lower) {
                 uint32_t base_v = uint32_t(vp.size());
-                constexpr int NA = 16, NT = 6;
-                float z_off = is_lower ? (-0.055f * head_h) : (0.062f * head_h);
-                float tube_r = 0.032f * head_h;
+                constexpr int NA = 18, NT = 6;
+                float tube_r = std::clamp(mouth_z_span * 0.14f, 0.45f, 0.030f * head_h);
                 for (int a = 0; a <= NA; ++a) {
                     float u = float(a) / float(NA);
-                    float ang = (u - 0.5f) * 3.05f;
-                    float t_pos = jaw_t0 + 0.008f + (1.0f - std::cos(ang)) * (jaw_t1 - jaw_t0) * 0.88f;
-                    float lat_c = std::sin(ang) * jaw_w * (is_lower ? 0.84f : 0.92f);
-                    Vec3f center_bp = to_shark_pos(t_pos, lat_c, mouth_z_mid + z_off);
-                    Vec3f dp = sample_jaw_delta(center_bp, is_lower);
+                    float ang = (u - 0.5f) * 2.84f;
+                    EvalRim er = eval_jaw_rim(is_lower, ang);
+                    float corner_fade = 0.60f + 0.40f * std::max(0.0f, std::cos(ang));
+                    float tr = tube_r * corner_fade;
                     for (int k = 0; k <= NT; ++k) {
                         float phi = float(k) / float(NT) * 6.2831853f;
-                        float dl = std::cos(phi) * tube_r;
-                        float dz = std::sin(phi) * tube_r;
-                        Vec3f bp = to_shark_pos(t_pos, lat_c + dl * std::sin(ang), mouth_z_mid + z_off + dz);
-                        vp.push_back(bp); va.push_back(v3_add(bp, dp)); vu.push_back({u, float(k) / NT});
+                        float dl = std::cos(phi) * tr;
+                        float dz = std::sin(phi) * tr;
+                        Vec3f bp = to_shark_pos(er.t, er.lat + dl * std::sin(ang), er.z_root + dz);
+                        vp.push_back(bp); va.push_back(v3_add(bp, er.dp)); vu.push_back({u, float(k) / NT});
                     }
                 }
                 for (int a = 0; a < NA; ++a) {
@@ -1992,35 +2144,39 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
         }
 
         // 2c. Single Clean 3D Triangular-Prism Serrated Teeth Rows (M_Teeth: 18 upper + 16 lower fangs)
-        //     ZERO 2001 tooth cards underneath, and 100% locked to jaw lip during JawOpen!
+        //     ZERO 2001 tooth cards underneath, anchored strictly inside each species' PMD jaw rim!
         {
             std::vector<Vec3f> vp, va; std::vector<Vec2f> vu; std::vector<uint32_t> vi;
             auto add_teeth_row = [&](bool is_lower, int n_teeth) {
-                float z_root = mouth_z_mid + (is_lower ? (-0.048f * head_h) : (0.054f * head_h));
                 float dir_z = is_lower ? 1.0f : -1.0f;
+                float td = std::clamp(0.14f * (jaw_t1 - jaw_t0), 0.0018f, 0.0052f);
                 for (int ti = 0; ti < n_teeth; ++ti) {
                     float u = (float(ti) + 0.5f) / float(n_teeth);
-                    float ang = (u - 0.5f) * 2.80f;
+                    float ang = (u - 0.5f) * 2.68f;
                     float frontness = std::max(0.25f, std::cos(ang));
-                    float t_pos = jaw_t0 + 0.010f + (1.0f - std::cos(ang)) * (jaw_t1 - jaw_t0) * 0.86f;
-                    float lat_c = std::sin(ang) * jaw_w * (is_lower ? 0.80f : 0.89f);
-                    float th = (is_lower ? 0.065f : 0.085f) * head_h * (0.55f + 0.45f * frontness);
-                    float tw = 0.048f * jaw_w * (0.60f + 0.40f * frontness);
-                    float td = 0.0045f; // normalized fraction along llen (~2-3 cm tooth thickness)
+                    EvalRim er = eval_jaw_rim(is_lower, ang);
+                    EvalRim e_opp = eval_jaw_rim(!is_lower, ang);
+                    float local_slit = std::max(1.8f, std::fabs(e_opp.z_root - er.z_root));
 
-                    Vec3f root_c = to_shark_pos(t_pos, lat_c, z_root);
-                    Vec3f dp = sample_jaw_delta(root_c, is_lower);
+                    // Tooth height fits strictly inside closed mouth slit (NEVER pokes out chin/face!)
+                    // while revealing bold, fierce 3D fangs as soon as JawOpen > 0!
+                    float th_base = local_slit * (is_lower ? 0.48f : 0.58f);
+                    float th = std::clamp(th_base * (0.62f + 0.38f * frontness),
+                                          std::min(1.0f, local_slit * 0.45f),
+                                          local_slit * (is_lower ? 0.78f : 0.86f));
+                    float tw = (jaw_w * 2.25f / float(n_teeth)) * 0.44f * (0.65f + 0.35f * frontness);
 
                     uint32_t b0 = uint32_t(vp.size());
-                    Vec3f p_l = to_shark_pos(t_pos, lat_c - tw * std::cos(ang), z_root);
-                    Vec3f p_r = to_shark_pos(t_pos, lat_c + tw * std::cos(ang), z_root);
-                    Vec3f p_b = to_shark_pos(t_pos + td, lat_c, z_root);
-                    Vec3f p_tip = to_shark_pos(t_pos + td * 0.45f, lat_c * 0.94f, z_root + dir_z * th);
+                    Vec3f p_l = to_shark_pos(er.t, er.lat - tw * std::cos(ang), er.z_root);
+                    Vec3f p_r = to_shark_pos(er.t, er.lat + tw * std::cos(ang), er.z_root);
+                    Vec3f p_b = to_shark_pos(er.t + td, er.lat, er.z_root);
+                    float tip_lat = jaw_lat_c + (er.lat - jaw_lat_c) * 0.94f;
+                    Vec3f p_tip = to_shark_pos(er.t + td * 0.45f, tip_lat, er.z_root + dir_z * th);
                     Vec3f pts[4] = {p_l, p_r, p_b, p_tip};
                     Vec2f uvs[4] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.5f, 0.0f}, {0.5f, 1.0f}};
                     for (int k = 0; k < 4; ++k) {
                         vp.push_back(pts[k]);
-                        va.push_back(v3_add(pts[k], dp));
+                        va.push_back(v3_add(pts[k], er.dp));
                         vu.push_back(uvs[k]);
                     }
                     uint32_t f[12] = {b0+0, b0+1, b0+3,  b0+1, b0+2, b0+3,  b0+2, b0+0, b0+3,  b0+0, b0+2, b0+1};
@@ -2070,7 +2226,7 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
                 }
                 // Recess eyeball 42% into the head socket so glossy cornea domes flush with skin!
                 Vec3f ec = to_shark_pos(eye_t, side * std::max(1.0f, lat_surf - 0.42f * eye_r), eye_z);
-                Vec3f edp = sample_jaw_delta(ec, false);
+                Vec3f edp = sample_body_jaw_delta(ec, false);
                 uint32_t base_v = uint32_t(vp.size());
                 constexpr int NR = 8, NC = 10;
                 for (int r = 0; r <= NR; ++r) {
@@ -2221,20 +2377,22 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
             if (!mt_jaw.deltas.empty()) out.morphs.push_back(std::move(mt_jaw));
         }
 
-        // 5. BiteLift morph target: lifts upper snout/rostrum cleanly during shark bite animations
+        // 5. BiteLift morph target: lifts upper snout/rostrum + upper gums/teeth cleanly around LOCAL mouth_z_mid
+        //    (NEVER fin-polluted h_span, so Hammerhead & Megalodon upper jaws stay 100% locked to upper snout!)
         {
             SrMorphTarget mt_lift; mt_lift.name = "BiteLift";
-            float z_mid = bmin.z + 0.42f * h_span;
+            const float z_mid = mouth_z_mid;
+            const float t_max_lift = std::clamp(jaw_t1 + 0.10f, 0.22f, 0.30f);
             for (uint32_t vi = 0; vi < out.positions.size(); ++vi) {
                 const Vec3f& p0 = out.positions[vi];
                 float coord = along_y ? p0.y : p0.x;
                 float t = std::clamp((lmax - coord) / llen, 0.0f, 1.0f);
-                if (t < 0.28f && p0.z > z_mid) {
-                    float wt = (0.28f - t) / 0.28f;
+                if (t < t_max_lift && p0.z > z_mid) {
+                    float wt = (t_max_lift - t) / t_max_lift;
                     wt = wt * wt * (3.0f - 2.0f * wt);
-                    float wz = std::clamp((p0.z - z_mid) / std::max(0.25f * h_span, 1e-3f), 0.0f, 1.0f);
-                    float lift_z = 0.075f * h_span * wt * wz;
-                    float pull_b = -0.025f * llen * wt * wz;
+                    float wz = std::clamp((p0.z - z_mid) / std::max(0.45f * head_h, 1e-3f), 0.0f, 1.0f);
+                    float lift_z = 0.085f * head_h * wt * wz;
+                    float pull_b = -0.020f * llen * wt * wz;
                     Vec3f dp = along_y ? Vec3f{0.0f, pull_b, lift_z} : Vec3f{pull_b, 0.0f, lift_z};
                     if (v3_dot(dp, dp) > 1e-5f) {
                         mt_lift.deltas.push_back({vi, dp, {0, 0, 0}});

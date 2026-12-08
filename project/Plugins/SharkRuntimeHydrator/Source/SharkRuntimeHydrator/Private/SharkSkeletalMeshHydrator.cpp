@@ -1,5 +1,6 @@
 #include "SharkSkeletalMeshHydrator.h"
 
+#include "Animation/AnimInstance.h"
 #include "Animation/MorphTarget.h"
 #include "Async/ParallelFor.h"
 #include "ComponentRecreateRenderStateContext.h"
@@ -331,11 +332,31 @@ namespace
 			}
 		}
 
+		// Include all morph target deformed vertex positions so morph-animated meshes
+		// (e.g. SK_Cessna banner wave / propeller, biting shark jaws, octopus) are never frustum-culled.
+		for (const FSrs1MorphTarget& Morph : Job.Morphs)
+		{
+			for (const FSrs1MorphDeltaDisk& D : Morph.Deltas)
+			{
+				if (D.VertIdx < Header.VertexCount)
+				{
+					const FVector3f Deformed = Job.Positions[D.VertIdx] + FVector3f(D.DPos[0], D.DPos[1], D.DPos[2]);
+					VertexBox += FVector(Deformed);
+				}
+			}
+		}
+
+		const FVector HeaderMin(Header.BoundsMin[0], Header.BoundsMin[1], Header.BoundsMin[2]);
+		const FVector HeaderMax(Header.BoundsMax[0], Header.BoundsMax[1], Header.BoundsMax[2]);
+		if (HeaderMax.X >= HeaderMin.X && HeaderMax.Y >= HeaderMin.Y && HeaderMax.Z >= HeaderMin.Z)
+		{
+			VertexBox += HeaderMin;
+			VertexBox += HeaderMax;
+		}
+
 		if (!VertexBox.IsValid)
 		{
-			VertexBox = FBox3d(
-				FVector(Header.BoundsMin[0], Header.BoundsMin[1], Header.BoundsMin[2]),
-				FVector(Header.BoundsMax[0], Header.BoundsMax[1], Header.BoundsMax[2]));
+			VertexBox = FBox3d(HeaderMin, HeaderMax);
 		}
 
 		Job.Bounds = FBoxSphereBounds(VertexBox);
@@ -684,10 +705,22 @@ int32 FSharkSkeletalMeshHydrator::HydrateSkeletalMeshesBatch(
 			continue;
 		}
 		Comp->UpdateBounds();
+		Comp->MarkRenderTransformDirty();
 		if (Comp->IsRegistered())
 		{
 			if (USkeletalMeshComponent* SkelComp = Cast<USkeletalMeshComponent>(Comp))
 			{
+				if (!SkelComp->IsRunningParallelEvaluation())
+				{
+					if (UAnimInstance* AnimInst = SkelComp->GetAnimInstance())
+					{
+						AnimInst->RefreshCurves(SkelComp);
+					}
+					if (UAnimInstance* PostAnimInst = SkelComp->GetPostProcessInstance())
+					{
+						PostAnimInst->RefreshCurves(SkelComp);
+					}
+				}
 				SkelComp->RefreshBoneTransforms();
 			}
 			Comp->MarkRenderStateDirty();

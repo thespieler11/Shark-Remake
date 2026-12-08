@@ -41,7 +41,7 @@
 namespace fs = std::filesystem;
 
 static constexpr const char* kContractVersion  = "1.0.0";
-static constexpr const char* kExtractorVersion = "1.0.5.1";
+static constexpr const char* kExtractorVersion = "1.0.6";
 
 namespace {
 
@@ -731,21 +731,29 @@ bool process_texture_task(const shark::VirtualFS& vfs, const fs::path& stage_dir
         return shark::save_png_file(stage_dir / fs::path(t.cache_relpath), card, false);
     }
 
-    // Detect mirrored 2001 signage (`s24_signflip.py`: T_caution1 & T_bilboard1 read backwards without H-flip!)
+    // Detect California Beach signs/billboard/Cessna & tiled terrain surfaces (`[03]`, `[10]`, `[12]`, `R2`)
     std::string rel_lo = shark::to_lower_ascii(t.cache_relpath);
     std::string src_lo = shark::to_lower_ascii(src_path);
-    bool is_flipped_sign = (rel_lo.find("caution1") != std::string::npos ||
-                            rel_lo.find("bilboard1") != std::string::npos ||
-                            src_lo.find("caution1") != std::string::npos ||
-                            src_lo.find("bilboard1") != std::string::npos);
+    bool is_caution1  = (rel_lo.find("caution1") != std::string::npos || src_lo.find("caution1") != std::string::npos);
+    bool is_bilboard1 = (rel_lo.find("bilboard1") != std::string::npos || src_lo.find("bilboard1") != std::string::npos);
+    bool is_cessna    = (rel_lo.find("cessna") != std::string::npos || src_lo.find("cessna") != std::string::npos);
+    bool is_flipped_sign = (is_caution1 || is_bilboard1);
 
     // Determine target resolution: honor orig_w x orig_h cleanly up to 2048px (min source size)
     uint32_t dst_w = img.width;
     uint32_t dst_h = img.height;
     if (!is_ui) {
-        if (is_flipped_sign) {
+        if (is_caution1) {
+            dst_w = 1024;
+            dst_h = 1024;
+        } else if (is_bilboard1) {
+            // Preserve exact 2:1 aspect ratio for Amity Island Regatta billboard ([12])!
             dst_w = 2048;
-            dst_h = 2048;
+            dst_h = 1024;
+        } else if (is_cessna) {
+            // Crisp 1024x1024 fuselage & trailing banner for BP_FidFlyer / SK_Cessna (R2)!
+            dst_w = std::max<uint32_t>(1024, std::min<uint32_t>(t.orig_w ? t.orig_w : 1024, 2048));
+            dst_h = std::max<uint32_t>(1024, std::min<uint32_t>(t.orig_h ? t.orig_h : 1024, 2048));
         } else if (t.orig_w > 0 && t.orig_h > 0) {
             dst_w = std::clamp<uint32_t>(t.orig_w, img.width, 2048);
             dst_h = std::clamp<uint32_t>(t.orig_h, img.height, 2048);
@@ -755,17 +763,32 @@ bool process_texture_task(const shark::VirtualFS& vfs, const fs::path& stage_dir
         }
     }
 
-    // Apply horizontal mirror BEFORE Lanczos upscale & normal synthesis so albedo + normal match 100%!
-    if (is_flipped_sign) {
-        shark::flip_image_horizontal(img, false);
-    }
+    // Periodic tile wrapping ONLY on opaque repeating terrain/rock/sand/brush textures ([03]) —
+    // never on UI, skyboxes, signs, sharks, props, or alpha cutouts!
+    bool is_tiled_surface = (!is_ui && !is_flipped_sign && !is_cessna &&
+                             !img.has_meaningful_alpha() &&
+                             t.recipe != "loading_from_mapicon" &&
+                             src_lo.find("maps/sky") == std::string::npos &&
+                             src_lo.find("models/") == std::string::npos &&
+                             rel_lo.find("sky") == std::string::npos);
 
     if (img.has_meaningful_alpha()) {
         shark::bleed_alpha_edges(img, 4);
     }
 
     if (dst_w != img.width || dst_h != img.height) {
-        img = shark::resize_lanczos3(img, dst_w, dst_h);
+        img = shark::resize_lanczos3(img, dst_w, dst_h, is_tiled_surface);
+    }
+
+    // [10] HD weather-preserving typography reconstruction for `caution1` (applied unflipped, then H-flipped
+    // so both T_caution1 albedo AND T_caution1_N normal map stay 100% crisp and aligned L->R in-game!)
+    if (is_caution1) {
+        shark::enhance_caution_sign(img);
+    }
+
+    // Apply horizontal mirror BEFORE normal synthesis so albedo + normal match 100%!
+    if (is_flipped_sign) {
+        shark::flip_image_horizontal(img, false);
     }
 
     if (is_normal) {
@@ -788,12 +811,16 @@ bool process_texture_task(const shark::VirtualFS& vfs, const fs::path& stage_dir
     }
 
     if (t.recipe == "albedo_upscale_4x") {
-        if (is_flipped_sign) {
-            // Crisp high-acutance edge-directed sign sharpening for readable 2048px billboards & warning signs
-            shark::sharpen_sign_texture(img);
+        if (is_bilboard1) {
+            // [12] Tone-balanced anti-glare + vivid contrast + crisp 2-scale sharpen for SunBri=6.6 readability!
+            shark::enhance_billboard_texture(img);
+        } else if (is_caution1) {
+            shark::apply_unsharp_mask(img, 0.22f, false);
+        } else if (is_cessna) {
+            shark::sharpen_sign_texture(img, 0.85f, 0.35f);
         } else {
-            // Subtle Gold Master sharpening (0.18, zero artificial micro-grain noise — M_LvlMaster_Ground provides crisp detail!)
-            shark::apply_unsharp_mask(img, 0.18f);
+            // Subtle Gold Master sharpening with periodic tile wrap on terrain tiles ([03])
+            shark::apply_unsharp_mask(img, 0.18f, is_tiled_surface);
         }
 
         // S1c: Photorealistic Gold Master shark skin enhancement (make_modern.py port — removes destructive gamma crush!)
@@ -1238,10 +1265,30 @@ int wmain(int argc, wchar_t** argv) {
             } else if (mt.recipe.rfind("gdt_", 0) == 0) {
                 m = shark::build_gdt_mesh(vfs, mt.retail_source, mt.world_scale, mt.materials, mt.recipe, mt.complex_collision);
                 if (mt.recipe == "gdt_caribic_hull" && !m.positions.empty()) {
-                    // Subdivide & Taubin-smooth breached CaribicWreck hull (SM_FidB5_Hull) for crisp silhouette
-                    shark::subdivide_mesh_midpoint(m, 1, true);
-                    m.normals = shark::compute_lh_normals(m.positions, m.indices);
-                    m.tangents = shark::compute_tangents(m.positions, m.normals, m.uv0, m.indices);
+                    // [06]/[09]: Preserve crisp 1:1 GDT steel plates & sharp surface normals (NO Taubin Play-Doh melt!)
+                    // and synthesize exact M_FidWreckRust vertex-color mask channels:
+                    //   R (0.45..0.85) = oxidized rust, G (0.05..0.35) = upward-deck algae/moss,
+                    //   B (0.00..0.08) = subtle edge wear (replaces 2001 white B=1.0 blowout!),
+                    //   A (0.55..0.90) = crevice/lower-hull AO darkening (0.5=neutral, 1.0=dark)!
+                    m.colors_bgra.resize(m.positions.size());
+                    for (size_t vi = 0; vi < m.positions.size(); ++vi) {
+                        const auto& p = m.positions[vi];
+                        const auto& n = (vi < m.normals.size()) ? m.normals[vi] : shark::Vec3f{0, 0, 1};
+                        float h_norm = std::clamp((p.z + 835.0f) / 610.0f, 0.0f, 1.0f); // 0=keel/seabed, 1=upper deck
+                        float up_k   = std::clamp(n.z, 0.0f, 1.0f);
+                        float n1 = 0.5f + 0.5f * std::sin(p.x * 0.023f + p.y * 0.017f) * std::cos(p.y * 0.029f - p.z * 0.037f);
+                        float n2 = 0.5f + 0.5f * std::cos(p.x * 0.061f - p.z * 0.053f);
+                        float r_f = std::clamp(0.48f + 0.28f * n1 + 0.09f * (1.0f - h_norm), 0.45f, 0.85f);
+                        float g_f = std::clamp(0.05f + 0.22f * up_k * (0.4f + 0.6f * n2) + 0.06f * (1.0f - h_norm), 0.05f, 0.35f);
+                        float b_f = std::clamp(0.01f + 0.05f * up_k * n2, 0.00f, 0.08f);
+                        float a_f = std::clamp(0.86f - 0.26f * h_norm - 0.08f * up_k + 0.06f * n1, 0.55f, 0.90f);
+                        uint8_t cr = static_cast<uint8_t>(std::lround(r_f * 255.0f));
+                        uint8_t cg = static_cast<uint8_t>(std::lround(g_f * 255.0f));
+                        uint8_t cb = static_cast<uint8_t>(std::lround(b_f * 255.0f));
+                        uint8_t ca = static_cast<uint8_t>(std::lround(a_f * 255.0f));
+                        // SRM1 vertex colors are stored as BGRA
+                        m.colors_bgra[vi] = {cb, cg, cr, ca};
+                    }
                 }
             } else {
                 bool smooth_cyl = (mt.recipe == "pmd_weapon_smooth_cylinder");

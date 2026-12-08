@@ -360,13 +360,13 @@ inline ImageRGBA build_stylized_loading_card(const VirtualFS& vfs,
         {"caribic_reef",     {L"CARIBIC REEF",     L"CARIBBEAN SEA",                   {0.0124f, 0.2798f, 0.4805f}, L"Fish scatter when a predator is near. Follow their panic.",                        "models/shark/white/white.pmd"}},
         {"monterey_reef",    {L"MONTEREY REEF",    L"MONTEREY BAY, CALIFORNIA",        {0.0170f, 0.2957f, 0.5204f}, L"The channels twist. Check your compass to keep your bearings.",                    "models/shark/white/white.pmd"}},
         {"palau_reef",       {L"PALAU REEF",       L"PALAU, WESTERN PACIFIC",          {0.0014f, 0.0230f, 0.0408f}, L"At night, the flashlight shows the shark, and the shark sees you.",                "models/shark/white/white.pmd"}},
-        {"crack_canyon",     {L"CRACK CANYON",     L"OPEN OCEAN TRENCH",               {0.0008f, 0.0002f, 0.0126f}, L"Storms churn the water. Listen for the heartbeat as a shark closes in.",           "models/shark/white/white.pmd"}},
+        {"crack_canyon",     {L"CRACK CANYON",     L"OPEN OCEAN TRENCH",               {0.0008f, 0.0042f, 0.0126f}, L"Storms churn the water. Listen for the heartbeat as a shark closes in.",           "models/shark/white/white.pmd"}},
         {"ajanta_temple",    {L"AJANTA TEMPLE",    L"INDIAN OCEAN RUINS",              {0.0172f, 0.3540f, 0.3752f}, L"Reload behind cover. Spearguns are slow to reload.",                               "models/shark/white/white.pmd"}},
         {"australia_reef",   {L"AUSTRALIA REEF",   L"GREAT BARRIER REEF, AUSTRALIA",   {0.0012f, 0.0185f, 0.0298f}, L"Too far from the boat? Save air and make every shot count.",                       "models/shark/white/white.pmd"}},
         {"california_beach", {L"CALIFORNIA BEACH", L"SOUTHERN CALIFORNIA COAST",       {0.0152f, 0.1095f, 0.1046f}, L"Shallow water is no refuge. Sharks hunt in the surf too.",                         "models/shark/lemon/lemon.pmd"}},
         {"caribic_wreck",    {L"CARIBIC WRECK",    L"CARIBBEAN SEA",                   {0.0182f, 0.2942f, 0.7054f}, L"Hammerheads turn fast. Lead your shot.",                                           "models/shark/white/white.pmd"}},
         {"cuba_caves",       {L"CUBA CAVES",       L"CUBA, CARIBBEAN SEA",             {0.0194f, 0.4951f, 1.0072f}, L"In the caves, the way back matters as much as the way in.",                        "models/shark/white/white.pmd"}},
-        {"florida_platform", {L"FLORIDA PLATFORM", L"GULF OF MEXICO, OFF FLORIDA",     {0.0008f, 0.0002f, 0.0009f}, L"Visibility is near zero. Trust your sonar sense: the heartbeat.",                  "models/shark/white/white.pmd"}},
+        {"florida_platform", {L"FLORIDA PLATFORM", L"GULF OF MEXICO, OFF FLORIDA",     {0.0007f, 0.0055f, 0.0105f}, L"Visibility is near zero. Trust your sonar sense: the heartbeat.",                  "models/shark/white/white.pmd"}},
         {"mystery",          {L"MYSTERY",          L"LOCATION UNKNOWN",                {0.0007f, 0.0047f, 0.0105f}, L"Something big has been sighted here. Bring the heaviest weapon.",                  "models/shark/white/white.pmd"}},
         {"rhodos_temple",    {L"RHODOS TEMPLE",    L"RHODES, MEDITERRANEAN SEA",       {0.0123f, 0.1456f, 0.2574f}, L"The film crew is counting on you. Keep the sharks away from the relics.",          "models/shark/white/white.pmd"}},
     };
@@ -524,6 +524,95 @@ inline ImageRGBA build_stylized_loading_card(const VirtualFS& vfs,
         }
     }
     return img;
+}
+
+// ---------------------------------------------------------------------------
+// HD Weather-Preserving Reconstruction for 2001 `caution1` Sign (L_CaliforniaBeach [10]):
+// Preserves the player's own weathered aluminum plate, corner rivets & lower rust blotches,
+// softens the blurry low-res 64px text ghosting, and renders crisp weathered typography
+// matching the exact 2001 layout (call BEFORE horizontal flip so albedo + normal align 1:1!).
+// ---------------------------------------------------------------------------
+inline void enhance_caution_sign(ImageRGBA& img) {
+    if (img.empty()) return;
+    const int W = int(img.width), H = int(img.height);
+    const size_t N = size_t(W) * H;
+
+    // 1. Build a soft weathered aluminum backing by heavy Gaussian blur of the player's 2001 plate
+    std::vector<float> br(N), bg(N), bb(N);
+    for (size_t i = 0; i < N; ++i) {
+        br[i] = img.pixels[i * 4 + 0] / 255.0f;
+        bg[i] = img.pixels[i * 4 + 1] / 255.0f;
+        bb[i] = img.pixels[i * 4 + 2] / 255.0f;
+    }
+    float sig = std::max(12.0f, float(W) * 0.032f);
+    gaussian_blur_f32(br, W, H, sig);
+    gaussian_blur_f32(bg, W, H, sig);
+    gaussian_blur_f32(bb, W, H, sig);
+
+    // Gently clear old blurry 64px ghost letters in y=[0.05..0.74] while keeping rivets, rim & lower rust!
+    for (int y = 0; y < H; ++y) {
+        float fy = float(y) / float(H);
+        float wy = 0.0f;
+        if (fy > 0.04f && fy < 0.75f) {
+            float t0 = std::clamp((fy - 0.04f) / 0.05f, 0.0f, 1.0f);
+            float t1 = std::clamp((0.75f - fy) / 0.07f, 0.0f, 1.0f);
+            wy = t0 * t1;
+        }
+        if (wy <= 0.0f) continue;
+        for (int x = 0; x < W; ++x) {
+            float fx = float(x) / float(W);
+            float wx = std::clamp((fx - 0.025f) / 0.04f, 0.0f, 1.0f) *
+                       std::clamp((0.975f - fx) / 0.04f, 0.0f, 1.0f);
+            float m = 0.86f * wy * wx;
+            size_t i = size_t(y) * W + x;
+            // Slightly brighten plate neutral aluminum under the text band for crisp high contrast
+            float pr = std::min(0.84f, br[i] * 1.12f + 0.06f);
+            float pg = std::min(0.86f, bg[i] * 1.12f + 0.06f);
+            float pb = std::min(0.88f, bb[i] * 1.12f + 0.06f);
+            float or_ = img.pixels[i * 4 + 0] / 255.0f;
+            float og_ = img.pixels[i * 4 + 1] / 255.0f;
+            float ob_ = img.pixels[i * 4 + 2] / 255.0f;
+            img.pixels[i * 4 + 0] = static_cast<uint8_t>(std::clamp(std::lround((or_ * (1.0f - m) + pr * m) * 255.0f), 0L, 255L));
+            img.pixels[i * 4 + 1] = static_cast<uint8_t>(std::clamp(std::lround((og_ * (1.0f - m) + pg * m) * 255.0f), 0L, 255L));
+            img.pixels[i * 4 + 2] = static_cast<uint8_t>(std::clamp(std::lround((ob_ * (1.0f - m) + pb * m) * 255.0f), 0L, 255L));
+        }
+    }
+
+    // 2. Render crisp weathered typography matching exact 2001 sign layout & colors
+    auto stamp_line = [&](const wchar_t* text, const wchar_t* face, float rel_h, int weight,
+                          bool italic, float y_frac, uint8_t cr, uint8_t cg, uint8_t cb) {
+        int box_w = int(std::lround(W * 0.94f));
+        int box_h = int(std::lround(H * rel_h * 1.35f));
+        int px_h  = int(std::lround(H * rel_h));
+        auto timg = gdi_render_text(text, face, px_h, weight, box_w, box_h, cr, cg, cb,
+                                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX, italic);
+        int ox = (W - int(timg.width)) / 2;
+        int oy = int(std::lround(H * y_frac)) - int(timg.height) / 2;
+        for (int ty = 0; ty < int(timg.height); ++ty) {
+            int dy = oy + ty;
+            if (dy < 0 || dy >= H) continue;
+            for (int tx = 0; tx < int(timg.width); ++tx) {
+                int dx = ox + tx;
+                if (dx < 0 || dx >= W) continue;
+                uint8_t ta = timg.pixels[(size_t(ty) * timg.width + tx) * 4 + 3];
+                if (ta == 0) continue;
+                // Deterministic subtle salt/weathering speckle so letters feel printed onto aged metal
+                uint32_t hsh = (uint32_t(dx / 2) * 374761393u) ^ (uint32_t(dy / 2) * 668265263u) ^ 0xA17C5E91u;
+                hsh = (hsh ^ (hsh >> 13)) * 1274126177u;
+                float wear = 0.86f + 0.14f * float(hsh & 0xFFu) / 255.0f;
+                float a = (ta / 255.0f) * 0.93f * wear;
+                uint8_t* dp = &img.pixels[(size_t(dy) * W + dx) * 4];
+                dp[0] = static_cast<uint8_t>(std::clamp(std::lround(dp[0] * (1.0f - a) + cr * a), 0L, 255L));
+                dp[1] = static_cast<uint8_t>(std::clamp(std::lround(dp[1] * (1.0f - a) + cg * a), 0L, 255L));
+                dp[2] = static_cast<uint8_t>(std::clamp(std::lround(dp[2] * (1.0f - a) + cb * a), 0L, 255L));
+            }
+        }
+    };
+
+    stamp_line(L"NO SWIMMING",          L"Bahnschrift SemiBold Condensed", 0.155f, FW_BOLD, false, 0.130f,  22,  26,  30);
+    stamp_line(L"HAZARDOUS AREA",       L"Bahnschrift SemiBold Condensed", 0.135f, FW_BOLD, false, 0.305f,  22,  26,  30);
+    stamp_line(L"BEACH CLOSED",         L"Bahnschrift SemiBold Condensed", 0.185f, FW_BOLD, false, 0.505f, 140,  34,  22);
+    stamp_line(L"By Order Amity P.D.",  L"Georgia",                        0.082f, FW_BOLD, true,  0.675f,  30,  34,  38);
 }
 
 } // namespace shark
