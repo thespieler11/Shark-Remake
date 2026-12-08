@@ -3,10 +3,11 @@
 # Runtime A/B knobs live in MPC_DiveLight: BeamK (beam multiplier, default 1) and CookieMix (0 = plain spot, 1 = cookie).
 import unreal, os, json, math
 HERE = os.path.dirname(os.path.abspath(__file__))
+SRC_DIR = os.environ.get('SHARK_BUILD_SRC') or os.path.join(HERE, 'src')
 FX = '/Game/Shark/Core/FX'; TEX = FX + '/T_DiveCookie'; LFM = FX + '/M_DiveCookie'; PPM = FX + '/M_DiveBeamPP'; MPCD = FX + '/MPC_DiveLight'
 MPCW = '/Game/Shark/Core/MPC_Water'
 def cfg():
-    with open(os.path.join(HERE, 'src', 'divelight.json'), encoding='utf-8') as f: return json.load(f)
+    with open(os.path.join(SRC_DIR, 'divelight.json'), encoding='utf-8-sig') as f: return json.load(f)
 def tan_outer(): return math.tan(math.radians(float(cfg().get('outer_cone_deg', 17.0))))
 def _mk(name, cls, fac):
     eal = unreal.EditorAssetLibrary
@@ -14,7 +15,10 @@ def _mk(name, cls, fac):
     if not eal.does_directory_exist(FX): eal.make_directory(FX)
     return unreal.AssetToolsHelpers.get_asset_tools().create_asset(name, FX, cls, fac), True
 def texture(log):
-    t = unreal.AssetImportTask(); t.set_editor_property('filename', os.path.join(HERE, 'src', 'T_DiveCookie.png'))
+    fn = os.path.join(SRC_DIR, 'T_DiveCookie.png')
+    if unreal.EditorAssetLibrary.does_asset_exist(TEX) and not os.path.exists(fn):
+        return unreal.load_asset(TEX)
+    t = unreal.AssetImportTask(); t.set_editor_property('filename', fn)
     t.set_editor_property('destination_path', FX); t.set_editor_property('destination_name', 'T_DiveCookie')
     t.set_editor_property('replace_existing', True); t.set_editor_property('automated', True); t.set_editor_property('save', False)
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t])

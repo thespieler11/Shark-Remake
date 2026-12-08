@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "SharkHydratorTypes.h"
@@ -10,6 +11,7 @@ class UObject;
 class FSharkHydratorManifest;
 class FSharkAudioDecoderOverride;
 class FSharkTextHydrator;
+class IInputProcessor;
 
 class SHARKRUNTIMEHYDRATOR_API FSharkRuntimeHydratorModule : public IModuleInterface
 {
@@ -42,6 +44,8 @@ private:
 	void HandleActorSpawned(AActor* SpawnedActor);
 	void RegisterHotfixClasses();
 	void UnregisterHotfixClasses();
+	void EnsureScreenshotHotkeyRegistered();
+	void UnregisterScreenshotHotkey();
 
 	bool bRuntimeInitialized = false;
 	bool bCacheReady = false;
@@ -54,6 +58,7 @@ private:
 	TUniquePtr<FSharkHydratorManifest> Manifest;
 	TUniquePtr<FSharkAudioDecoderOverride> AudioOverride;
 	TUniquePtr<FSharkTextHydrator> TextHydrator;
+	TSharedPtr<IInputProcessor> ScreenshotInputProcessor;
 
 	// Tracks UObject instances already hydrated (keyed by FObjectKey so GC/reload re-hydrates cleanly).
 	TSet<FObjectKey> HydratedObjects;
@@ -67,4 +72,6 @@ private:
 	FDelegateHandle OnHotfixableAssetLoadedHandle;
 	FDelegateHandle PostLoadMapHandle;
 	FDelegateHandle PostWorldInitHandle;
+	FDelegateHandle OnViewportRenderedHandle;
+	FTSTicker::FDelegateHandle ScreenshotTickerHandle;
 };

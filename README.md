@@ -26,7 +26,7 @@ A public, clean-room **Unreal Engine 5.8** remaster & automated recompiler for t
   - Three tuned difficulty levels (**Easy**, **Medium**, **Hard**).
   - Native frosted ocean-glass **Customize Sharks** selector inside Random Mission (global Min/Max + per-species ON/OFF & exact quantity).
   - Optional **Developer Settings (`F8`)** toggle in `Settings -> Performance` (disabled by default) allowing players to tune and save their own custom per-map presets while defaults preserve the author-tuned map presets.
-  - Standalone **`F12`** instant screenshot hotkey (menus & gameplay) saving full-resolution PNGs directly to `%LOCALAPPDATA%\SharkRemake\Saved\Screenshots\Windows\`.
+  - Standalone **`F3`** instant screenshot hotkey (menus & gameplay) saving full-resolution PNGs directly to `%LOCALAPPDATA%\SharkRemake\Saved\Screenshots\Windows\`.
   - Full **Keyboard + Mouse** and **Xbox Controller** support across all menus, Equipment Select, and underwater gameplay.
 - **100% Python-Generated Blueprints (Zero C++ Game Module)**:
   - All gameplay systems (`BP_SharkGameMode`, `BP_Diver`, `BP_Shark`, `BP_Spear`, `BP_ResupplyBoat`, `BP_Fish`, `BP_Critter`, `BP_SharkHUD`) are generated cleanly from readable Python DSL scripts (`scripts/core_build/s2_test.py`).
@@ -36,17 +36,17 @@ A public, clean-room **Unreal Engine 5.8** remaster & automated recompiler for t
 
 ## Effortless Play — Paste `Shark!.iso` -> Play! (Zero UE5 / Zero Python)
 
-Want to play immediately **without installing Unreal Engine 5.8 or Python**? Download **`Shark-Remake-v1.0.2-Windows-x64.zip`** (~379 MB — contains ZERO copyrighted 2001 retail assets) from [**GitHub Releases**](https://github.com/thespieler11/Shark-Remake/releases):
+Want to play immediately **without installing Unreal Engine 5.8 or Python**? Download **`Shark-Remake-v1.0.3-Windows-x64.zip`** (~379 MB — contains ZERO copyrighted 2001 retail assets) from [**GitHub Releases**](https://github.com/thespieler11/Shark-Remake/releases):
 
 ### Option A — Standalone Portable (Paste `Shark!.iso` -> Double-Click `Setup_and_Play.bat`)
-1. Extract **`Shark-Remake-v1.0.2-Windows-x64.zip`** anywhere on your PC.
+1. Extract **`Shark-Remake-v1.0.3-Windows-x64.zip`** anywhere on your PC.
 2. Paste your legally owned 2001 **`Shark!.iso`** / **`Shark!.ISO`** CD image (or `shark_base.zipfs` / `.zip` / install folder) right into the extracted folder — **or drag-and-drop it onto `Setup_and_Play.bat`**!
 3. Double-click **`Setup_and_Play.bat`** (if nothing is pasted yet, it opens a native Windows file picker). First-time setup runs our native C++20 `shark_extract.exe` (~10 seconds, zero Python) and launches `SharkRemake.exe` immediately! Every launch after that starts instantly.
 
 ### Option B — [RecompLauncher](https://recomplauncher.com) One-Click Easy Setup
-1. Add **`Shark-Remake-v1.0.2-Windows-x64.zip`** in RecompLauncher.
+1. Add **`Shark-Remake-v1.0.3-Windows-x64.zip`** in RecompLauncher.
 2. Point Easy Setup at your 2001 **`Shark!.ISO`** (`143.2 MB`, CRC32 `108c75eb`), `shark_base.zipfs` (`107.7 MB`, CRC32 `1df904cf`), `.zip`, or 2001 install folder.
-3. Click **Play**! Saves, logs, and `F12` instant screenshots stay cleanly inside `{data}\Saved\`.
+3. Click **Play**! Saves, logs, and `F3` instant screenshots stay cleanly inside `{data}\Saved\`.
 
 > See [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for open-licensed coral/sky attributions.
 
@@ -111,7 +111,7 @@ Packaged\Windows\SharkRemake.exe
 | Use Equipped Tool / Bait | `B` |
 | Toggle Dive Flashlight | `F` (rebindable in Controls) |
 | Show Mission Objectives (Career) | `F1` |
-| Save Instant Screenshot | `F12` (PNG saved to `%LOCALAPPDATA%\SharkRemake\Saved\Screenshots\Windows\`) |
+| Save Instant Screenshot | `F3` (PNG saved to `%LOCALAPPDATA%\SharkRemake\Saved\Screenshots\Windows\`) |
 | Resupply at Boat | Swim near the boat hull (Air, Ammo & Tools — never heals HP) |
 | Toggle Fullscreen | `F11` or `Alt+Enter` |
 | Pause / Menu | `Esc` or `P` |

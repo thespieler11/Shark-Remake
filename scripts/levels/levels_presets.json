@@ -2280,7 +2280,7 @@
     "wind_mps": 3,
     "clouds": 0.25,
     "sky_override": "sky2",
-    "note": "original data uses sky7 (cloudy blue); sky2 (original clear-blue sky) per Clint: clear sunny morning"
+    "note": "original data uses sky7 (cloudy blue); sky2 (original clear-blue sky) by design: clear sunny morning"
    },
    "waves": {
     "orig": {

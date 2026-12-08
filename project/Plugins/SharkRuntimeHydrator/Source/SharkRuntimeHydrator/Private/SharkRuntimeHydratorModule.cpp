@@ -11,17 +11,127 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Engine/GameViewportClient.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Input/Events.h"
+#include "InputCoreTypes.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
+#include "Misc/DateTime.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 #include "Sound/SoundWave.h"
+#include "UnrealClient.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectIterator.h"
 
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <Windows.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
+
 DEFINE_LOG_CATEGORY(LogSharkHydrator);
+
+namespace
+{
+	static std::atomic<bool> GSharkPendingF3Capture{ false };
+	static double GSharkLastF3TriggerTime = -10.0;
+
+	static void RequestF3Capture()
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Now - GSharkLastF3TriggerTime < 0.25)
+		{
+			return;
+		}
+		GSharkLastF3TriggerTime = Now;
+		GSharkPendingF3Capture.store(true);
+	}
+
+	static bool SaveViewportPngDirect(FViewport* InViewport)
+	{
+		if (!InViewport)
+		{
+			return false;
+		}
+		const FIntPoint Size = InViewport->GetSizeXY();
+		if (Size.X <= 0 || Size.Y <= 0)
+		{
+			return false;
+		}
+
+		TArray<FColor> Pixels;
+		FReadSurfaceDataFlags Flags(RCM_UNorm, CubeFace_MAX);
+		Flags.SetLinearToGamma(false);
+		if (!InViewport->ReadPixels(Pixels, Flags) || Pixels.Num() != Size.X * Size.Y)
+		{
+			return false;
+		}
+
+		for (FColor& C : Pixels)
+		{
+			C.A = 255;
+		}
+
+		IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+		TSharedPtr<IImageWrapper> PngWriter = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
+		if (!PngWriter.IsValid() || !PngWriter->SetRaw(Pixels.GetData(), Pixels.Num() * sizeof(FColor), Size.X, Size.Y, ERGBFormat::BGRA, 8))
+		{
+			return false;
+		}
+
+		const TArray64<uint8>& PngBytes = PngWriter->GetCompressed(0);
+		if (PngBytes.Num() <= 0)
+		{
+			return false;
+		}
+
+		const FString ShotDir = FPaths::ConvertRelativePathToFull(FPaths::ScreenShotDir());
+		IFileManager::Get().MakeDirectory(*ShotDir, true);
+		const FDateTime Now = FDateTime::Now();
+		const FString FileName = FString::Printf(
+			TEXT("SharkRemake_%04d%02d%02d_%02d%02d%02d_%03d.png"),
+			Now.GetYear(), Now.GetMonth(), Now.GetDay(),
+			Now.GetHour(), Now.GetMinute(), Now.GetSecond(), Now.GetMillisecond());
+		const FString FullPath = FPaths::Combine(ShotDir, FileName);
+		const bool bOk = FFileHelper::SaveArrayToFile(PngBytes, *FullPath);
+		UE_LOG(LogSharkHydrator, Log, TEXT("[SharkScreenshot] F3 direct PNG (%dx%d, %lld B, ok=%d) -> %s"),
+			Size.X, Size.Y, static_cast<int64>(PngBytes.Num()), bOk ? 1 : 0, *FullPath);
+		return bOk;
+	}
+
+	/** Shipping-safe global F3 instant screenshot hotkey (works in Menus, Pause, F8 Dev Studio & Live Dive). */
+	class FSharkScreenshotInputProcessor final : public IInputProcessor
+	{
+	public:
+		virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override
+		{
+		}
+
+		virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+		{
+			if (InKeyEvent.GetKey() == EKeys::F3 && !InKeyEvent.IsRepeat())
+			{
+				RequestF3Capture();
+			}
+			// Never consume F3 so BP_SharkHUD can also play the shutter click & show next-frame toast.
+			return false;
+		}
+	};
+}
 
 FSharkRuntimeHydratorModule& FSharkRuntimeHydratorModule::Get()
 {
@@ -70,6 +180,34 @@ void FSharkRuntimeHydratorModule::StartupModule()
 	{
 		SweepLoadedAssets();
 	}
+
+	// Register core ticker immediately so F3 screenshot hook binds as soon as Slate & Viewport come online,
+	// even if cache discovery or OnWorldReady happens before Slate initializes.
+	ScreenshotTickerHandle = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateLambda([this](float DeltaTime) -> bool
+		{
+			EnsureScreenshotHotkeyRegistered();
+
+#if PLATFORM_WINDOWS
+			static bool bWasF3Down = false;
+			const bool bIsF3Down = (::GetAsyncKeyState(VK_F3) & 0x8000) != 0;
+			if (bIsF3Down && !bWasF3Down)
+			{
+				DWORD FgPid = 0;
+				HWND FgWnd = ::GetForegroundWindow();
+				if (FgWnd)
+				{
+					::GetWindowThreadProcessId(FgWnd, &FgPid);
+				}
+				if (FgPid == ::GetCurrentProcessId())
+				{
+					RequestF3Capture();
+				}
+			}
+			bWasF3Down = bIsF3Down;
+#endif
+			return true;
+		}), 0.0f);
 }
 
 void FSharkRuntimeHydratorModule::ShutdownModule()
@@ -90,6 +228,7 @@ void FSharkRuntimeHydratorModule::ShutdownModule()
 		PostWorldInitHandle.Reset();
 	}
 
+	UnregisterScreenshotHotkey();
 	UnregisterHotfixClasses();
 
 	if (AudioOverride.IsValid())
@@ -133,6 +272,48 @@ void FSharkRuntimeHydratorModule::UnregisterHotfixClasses()
 	FCoreUObjectDelegates::UnregisterHotfixableAssetClass(USoundWave::StaticClass());
 	FCoreUObjectDelegates::UnregisterHotfixableAssetClass(UDataTable::StaticClass());
 	bHotfixClassesRegistered = false;
+}
+
+void FSharkRuntimeHydratorModule::EnsureScreenshotHotkeyRegistered()
+{
+	if (!OnViewportRenderedHandle.IsValid())
+	{
+		OnViewportRenderedHandle = UGameViewportClient::OnViewportRendered().AddLambda([](FViewport* InViewport)
+		{
+			if (GSharkPendingF3Capture.exchange(false))
+			{
+				SaveViewportPngDirect(InViewport);
+			}
+		});
+	}
+	if (!ScreenshotInputProcessor.IsValid() && FSlateApplication::IsInitialized())
+	{
+		ScreenshotInputProcessor = MakeShared<FSharkScreenshotInputProcessor>();
+		FSlateApplication::Get().RegisterInputPreProcessor(ScreenshotInputProcessor);
+		UE_LOG(LogSharkHydrator, Log, TEXT("Registered Shipping-safe direct F3 PNG screenshot hook (dir='%s')"), *FPaths::ScreenShotDir());
+	}
+}
+
+void FSharkRuntimeHydratorModule::UnregisterScreenshotHotkey()
+{
+	if (ScreenshotTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(ScreenshotTickerHandle);
+		ScreenshotTickerHandle.Reset();
+	}
+	if (OnViewportRenderedHandle.IsValid())
+	{
+		UGameViewportClient::OnViewportRendered().Remove(OnViewportRenderedHandle);
+		OnViewportRenderedHandle.Reset();
+	}
+	if (ScreenshotInputProcessor.IsValid())
+	{
+		if (FSlateApplication::IsInitialized())
+		{
+			FSlateApplication::Get().UnregisterInputPreProcessor(ScreenshotInputProcessor);
+		}
+		ScreenshotInputProcessor.Reset();
+	}
 }
 
 void FSharkRuntimeHydratorModule::TryInitializeRuntime()
@@ -362,6 +543,9 @@ void FSharkRuntimeHydratorModule::OnWorldReady(UWorld* World)
 	{
 		return;
 	}
+
+	// 0. Ensure Shipping-safe F3 screenshot input hook is active once Slate is ready.
+	EnsureScreenshotHotkeyRegistered();
 
 	// 1. Ensure all assets loaded with this world are hydrated.
 	SweepLoadedAssets();

@@ -24,7 +24,10 @@ public class SharkRuntimeHydrator : ModuleRules
 			"AudioExtensions",
 			"AudioMixer",
 			"PhysicsCore",
-			"Chaos"
+			"Chaos",
+			"InputCore",
+			"Slate",
+			"SlateCore"
 		});
 	}
 }

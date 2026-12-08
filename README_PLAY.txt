@@ -20,10 +20,10 @@ OPTION A — STANDALONE PORTABLE (1-Step Paste & Play):
      Every launch after that starts instantly!
 
 OPTION B — RECOMPLAUNCHER (One-Click Easy Setup):
-  1. Add Shark-Remake-v1.0.2-Windows-x64.zip in RecompLauncher.
+  1. Add Shark-Remake-v1.0.3-Windows-x64.zip in RecompLauncher.
   2. Point Easy Setup at your Shark!.ISO (CRC32 108c75eb), shark_base.zipfs
      (CRC32 1df904cf), .zip, or 2001 install folder.
-  3. Click Play! Saves, logs, and F12 screenshots stay inside {data}\Saved\.
+  3. Click Play! Saves, logs, and F3 screenshots stay inside {data}\Saved\.
 
 SYSTEM REQUIREMENTS
 -------------------
@@ -43,7 +43,7 @@ CONTROLS (KEYBOARD & MOUSE)
   Right Mouse Button   Knife Slash / Counter-Escape Shark Grab
   R                    Reload Weapon
   F                    Toggle Dive Flashlight (rebindable in Settings)
-  F12                  Save Instant Screenshot (PNG, works anytime!)
+  F3                   Save Instant Screenshot (PNG, works anytime!)
   F11 or Alt+Enter     Toggle Fullscreen / Borderless Window
   Esc                  Pause Menu
 
@@ -62,7 +62,7 @@ CONTROLS (XBOX CONTROLLER)
 
 GAMEPLAY TIPS
 -------------
-- SCREENSHOTS (F12): Press F12 anytime (menus or underwater) to snap a
+- SCREENSHOTS (F3): Press F3 anytime (menus or underwater) to snap a
   clean full-resolution PNG saved to data\Saved\Screenshots\Windows\
   (or {data}\Saved\Screenshots\Windows\ in RecompLauncher).
 - RESUPPLY BOAT: Swim up to your surface boat to refill Air, Ammo, and Tools.

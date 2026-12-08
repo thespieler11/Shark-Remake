@@ -82,7 +82,7 @@ namespace
 		virtual void EnableHalfRate(bool HalfRate) override {}
 		virtual uint32 GetSourceBufferSize() const override { return PcmData.IsValid() ? static_cast<uint32>(PcmData->PcmBytes.Num()) : 0u; }
 		virtual bool UsesVorbisChannelOrdering() const override { return false; }
-		virtual int GetStreamBufferSize() const override { return MONO_PCM_BUFFER_SIZE; }
+		virtual int GetStreamBufferSize() const override { return static_cast<int>(MONO_PCM_BUFFER_SIZE * (PcmData.IsValid() ? FMath::Max<uint32>(1u, PcmData->NumChannels) : 2u)); }
 		virtual bool SupportsStreaming() const override { return true; }
 		virtual bool ReleaseStreamChunk(bool bBlockUntilReleased) override { return true; }
 		virtual int32 GetCurrentChunkIndex() const override { return 0; }
@@ -418,13 +418,31 @@ bool FSharkAudioDecoderOverride::SyncSoundWaveMetadata(USoundWave* SoundWave, co
 	const uint32 NumFrames = static_cast<uint32>(Pcm->PcmBytes.Num() / (static_cast<int32>(Pcm->NumChannels) * sizeof(int16)));
 	SoundWave->Duration = Pcm->DurationSeconds;
 	SoundWave->NumChannels = Pcm->NumChannels;
-	SoundWave->SetSampleRate(Pcm->SampleRate);
+	SoundWave->SetSampleRate(Pcm->SampleRate, /*bFromDecoders=*/true);
+	SoundWave->SetNumFrames(NumFrames);
 	SoundWave->TotalSamples = static_cast<uint64>(NumFrames) * static_cast<uint64>(Pcm->NumChannels);
 	SoundWave->RawPCMDataSize = Pcm->PcmBytes.Num();
-	if (Entry.bLooping)
+	SoundWave->NumPrecacheFrames = 0;
+	SoundWave->bLooping = Entry.bLooping ? 1 : 0;
+
+	if (SoundWave->CachedRealtimeFirstBuffer != nullptr)
 	{
-		SoundWave->bLooping = 1;
+		FMemory::Free(SoundWave->CachedRealtimeFirstBuffer);
+		SoundWave->CachedRealtimeFirstBuffer = nullptr;
 	}
+
+	// Refresh published FSoundWaveData proxy so UE 5.8 AudioMixer sees the hydrated
+	// SampleRate (e.g. 44100 Hz stereo instead of the 22050 Hz mono 0.05s stub), NumFrames, Duration & Looping.
+	const TSharedRef<const FSoundWaveProxy> Proxy = SoundWave->GetSoundWaveProxy();
+	const_cast<FSoundWaveData&>(*Proxy->GetSoundWaveData()).InitializeDataFromSoundWave(*SoundWave);
+
+	// Re-latch sample rate after proxy refresh so GetSampleRateForCurrentPlatform() always returns hydrated SR.
+	SoundWave->SetSampleRate(Pcm->SampleRate, /*bFromDecoders=*/true);
+	const float EffectiveSR = SoundWave->GetSampleRateForCurrentPlatform();
+	UE_LOG(LogSharkHydrator, Verbose,
+		TEXT("Hydrated SoundWave '%s': sr=%u (eff=%.0f) ch=%u dur=%.2fs frames=%u loop=%d"),
+		*Entry.AssetName.ToString(), Pcm->SampleRate, EffectiveSR, Pcm->NumChannels,
+		Pcm->DurationSeconds, NumFrames, SoundWave->bLooping ? 1 : 0);
 
 	return true;
 }

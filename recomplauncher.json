@@ -98,7 +98,7 @@
     {
       "id": "screenshots",
       "label": "Open Screenshots Folder",
-      "help": "Opens the folder where F12 instant PNG screenshots are saved.",
+      "help": "Opens the folder where F3 instant PNG screenshots are saved.",
       "open": "screenshots"
     },
     {

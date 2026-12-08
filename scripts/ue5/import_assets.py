@@ -1,6 +1,6 @@
 """
 Shark! remake - Milestone 1 (Hawaii wreck + blue shark) - Unreal Editor Python script.
-PERSONAL USE ONLY: the assets are extracted from Clint's own copy of the 2001 game. Do not share or upload them.
+PERSONAL USE ONLY: the assets are extracted from author own copy of the 2001 game. Do not share or upload them.
 
 Run inside UE 5.3+ (Edit > Editor Preferences > Python enabled; plugins "Python Editor Script Plugin",
 "Interchange" and "glTF Importer" on), with Output Log > Python:

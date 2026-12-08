@@ -216,7 +216,7 @@ return sway + bob;''', [('P', g.e(unreal.MaterialExpressionWorldPosition)), ('O'
     for f in ('used_with_skeletal_mesh', 'used_with_morph_targets', 'used_with_instanced_static_meshes'): g.m.set_editor_property(f, True)
     return g.done()
 # ============================================================================================================
-# FIXMATS SKIP GUARD (2026-11-01, HLA/Clint hard gate) -- DO NOT REMOVE / DO NOT WIDEN fix_materials PAST THIS.
+# FIXMATS SKIP GUARD (2026-11-01, author hard gate) -- DO NOT REMOVE / DO NOT WIDEN fix_materials PAST THIS.
 # The S2 L_SunkenCity level_build (13:26 CT) ran fix_materials over /Game/Shark/Levels/Common/Sharks and
 # re-pointed all 9 LIVE shark rigs (SK_*Shark_Rig) to Common MI_MI_* and rewrote the main0 MIs, wiping the
 # LIVE S6 shark materials (MaterialsS6/MI_*_S6_*). Repaired by sc2fix (backups/pre_sc2fix_20261101_133617).

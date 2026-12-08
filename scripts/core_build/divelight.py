@@ -1,4 +1,4 @@
-# divelight (S25 item F, Clint 2026-10-22): hand-held dive flashlight on the diver, toggled with a rebindable key (default F; G reserved for throwables).
+# divelight (S25 item F, author 2026-10-22): hand-held dive flashlight on the diver, toggled with a rebindable key (default F; G reserved for throwables).
 # Settings: core_build\src\divelight.json. Used by s2_test.py (component + CDO). Separate from headlamp.py (HeadLamp stays tabled / master-off).
 # Parts: SpotLight 'DiveLight' (child of Cam) + StaticMesh 'DiveBeam' (child of DiveLight, engine cone, M_DiveBeam: faint additive scatter cone, underwater only).
 # Binding persists in its own SaveGame slot 'SharkControls' (BP_ControlsSave.FlashKey = key name) - never SharkSave / tuning JSONs.
@@ -28,9 +28,9 @@ KEYS = [('F', 'F'), ('E', 'E'), ('Q', 'Q'), ('T', 'T'), ('V', 'V'), ('X', 'X'), 
         ('One', '1'), ('Two', '2'), ('Three', '3'), ('Four', '4'), ('Five', '5'), ('Six', '6'), ('Seven', '7'), ('Eight', '8'), ('Nine', '9'), ('Zero', '0'),
         ('Tab', 'TAB'), ('LeftShift', 'L SHIFT'), ('LeftControl', 'L CTRL'), ('LeftAlt', 'L ALT'), ('CapsLock', 'CAPS'), ('Enter', 'ENTER'),
         ('RightMouseButton', 'RIGHT MOUSE'), ('MiddleMouseButton', 'MIDDLE MOUSE'), ('ThumbMouseButton', 'MOUSE 4'), ('ThumbMouseButton2', 'MOUSE 5'),
-        ('F2', 'F2'), ('F3', 'F3'), ('F4', 'F4'), ('F5', 'F5'), ('F6', 'F6'), ('F7', 'F7'), ('F8', 'F8'), ('F9', 'F9'), ('F11', 'F11')]
+        ('F2', 'F2'), ('F4', 'F4'), ('F5', 'F5'), ('F6', 'F6'), ('F7', 'F7'), ('F8', 'F8'), ('F9', 'F9'), ('F11', 'F11')]
 RESERVED_G = 'G'
-IN_USE = ['W', 'A', 'S', 'D', 'C', 'SpaceBar', 'P', 'F1', 'R', 'B', 'F10', 'F12']
+IN_USE = ['W', 'A', 'S', 'D', 'C', 'SpaceBar', 'P', 'F1', 'F3', 'R', 'B', 'F10', 'F12']
 def cfg(): return json.load(open(CFG, encoding='utf-8-sig'))
 def names(): return [k for k, _ in KEYS]
 def labels(): return [l for _, l in KEYS]

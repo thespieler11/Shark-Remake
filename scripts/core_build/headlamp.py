@@ -1,4 +1,4 @@
-# headlamp: ONE shared diver head lamp (Clint 2026-10-18: "for dark levels let's assume the Diver has a shitty head lamp for gameplay sake").
+# headlamp: ONE shared diver head lamp (author).
 # Settings + level list come from levels\wp\water_profile.json (global.headlamp, global.dark_levels). Used by s2_test.py (core rebuild) and
 # runnable standalone (headlamp_apply.py) to re-tune the BP_Diver component template without a full rebuild.
 # --- Clean-room dynamic path bindings (auto-injected, zero hardcoded user paths) ---
@@ -17,7 +17,9 @@ _CR_LOGS.mkdir(parents=True, exist_ok=True)
 import unreal, json
 PROF = str(_CR_LV / 'backups/pre_hw31_20261029_172324/water_profile.json')
 def cfg():
-    G = json.load(open(PROF, encoding='utf-8-sig'))['global']; return G['headlamp'], list(G.get('dark_levels', []))
+    if _cr_os.path.exists(PROF):
+        G = json.load(open(PROF, encoding='utf-8-sig'))['global']; return G['headlamp'], list(G.get('dark_levels', []))
+    return {'enabled': False, 'intensity_cd': 1.0, 'attenuation_m': 10.0, 'inner_cone_deg': 15.0, 'outer_cone_deg': 30.0, 'color': [255, 248, 230]}, []
 def component(Dbp, comp, log):
     H, _ = cfg(); L = comp(Dbp, unreal.SpotLightComponent, 'HeadLamp', 'Cam')
     o = H.get('offset_cm', [4, 14, 6]); a = H.get('aim_deg', [-5, 2.5])
@@ -36,6 +38,6 @@ def component(Dbp, comp, log):
     log('headlamp component', H.get('intensity_cd'), H.get('attenuation_m'), H.get('outer_cone_deg')); return L
 def cdo(Dbp, log):
     H, lv = cfg()
-    if not H.get('enabled', True): lv = []   # master off switch (STEP 6, Clint 2026-10-18 'table the headlamp'): lamp stays in the BP but never turns on
+    if not H.get('enabled', True): lv = []   # master off switch (STEP 6, author 2026-10-18 'table the headlamp'): lamp stays in the BP but never turns on
     d = unreal.get_default_object(Dbp.generated_class()); d.set_editor_property('LampLvl', lv); log('headlamp levels', lv, 'enabled', H.get('enabled', True))
 
