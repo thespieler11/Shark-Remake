@@ -76,7 +76,7 @@ R, I, B, S, V = T['real'], T['int'], T['bool'], T['string'], T['vector']
 def vars_(bp, lst):
     for n, t, d in lst: var(bp, n, t, d)
 SVbp = new_bp(BPD, 'BP_SharkSave', unreal.SaveGame)
-vars_(SVbp, [('GfxRes', I, '2'), ('GfxWin', I, '0'), ('GfxQual', I, '3'), ('GfxVSync', I, '1'), ('GfxBright', R, '1'), ('GfxWaterBri', R, '1'), ('GfxFOV', R, '80'), ('GfxView', I, '0'), ('GfxVeg', I, '1'), ('GfxAsset', I, '0'), ('GfxFish', I, '1'), ('GfxRTX', I, '0'), ('GfxDLSS', I, '0'), ('GfxFG', I, '0'), ('GfxNR', I, '0'),
+vars_(SVbp, [('GfxRes', I, '2'), ('GfxWin', I, '0'), ('GfxQual', I, '3'), ('GfxVSync', I, '1'), ('GfxBright', R, '1'), ('GfxWaterBri', R, '1'), ('GfxFOV', R, '80'), ('GfxView', I, '1'), ('GfxVeg', I, '2'), ('GfxAsset', I, '0'), ('GfxFish', I, '1'), ('GfxRTX', I, '0'), ('GfxDLSS', I, '0'), ('GfxFG', I, '0'), ('GfxNR', I, '0'),
              ('Hunts', I, '0'), ('Wins', I, '0'), ('TotalKills', I, '0'), ('LevelBest', ARR(R), ''), ('LevelKills', ARR(I), '')])
 vars_(SVbp, [('GameMode', I, '1'), ('EnhTool', I, '0')])
 vars_(SVbp, [('SharkRandom', I, '1'), ('SharkMin', I, '2'), ('SharkMax', I, '4'), ('SharkDeny', I, '0'), ('SharkQty31', ARR(I), ''), ('DiffSav31', I, '0'), ('LookSens28', R, '1.0'), ('InvertY28', I, '0'), ('DevMenu34', I, '0')])   # SP30 sharkpick + R28/R31/R34 qty/diff/look/dev-menu toggle
@@ -173,7 +173,8 @@ vars_(Sbp, [('AnimEnable', R, '0'), ('SpeedNorm', R, '0.5'), ('TurnRateNorm', R,
             ('IsSmall', B, 'false'), ('IsLarge', B, 'false'), ('IsWhite', B, 'false'), ('FlinchAmp', R, '0.6'), ('TailFreqHz', R, '0.5'),
             ('JawsLvlOK', B, 'false'), ('JawsAmbush', B, 'false'), ('JawsCamFired', B, 'false'), ('JawsCheckT', R, '0'),
             ('CloseAtkT24', R, '0'), ('TunnelTight24', R, '0'), ('PrevSpd24', R, '240'), ('AccelNorm24', R, '0'), ('SpdMulS24', R, '1'), ('MenuPh24', R, '0'),
-            ('WAvoidYaw32', R, '0'), ('WAvoidPit32', R, '0'), ('WAvoidPush32', V, '')])   # R19..R32: procedural AnimBP + 15ft cushion + whale avoidance
+            ('WAvoidYaw32', R, '0'), ('WAvoidPit32', R, '0'), ('WAvoidPush32', V, ''),
+            ('StuckRefLoc35', V, ''), ('StuckRefT35', R, '0'), ('StuckEscUntil35', R, '-100'), ('StuckCnt35', I, '0'), ('StuckBestD35', R, '0'), ('StuckEscGoal35', V, '')])   # R19..R35: procedural AnimBP + 15ft cushion + whale avoidance + stuck escape
 vars_(Sbp, [('Species', OBJ(SD), ''), ('HP', R, '75'), ('HPMax', R, '75'), ('Speed', R, '200'), ('YawRate', R, '60'), ('PitchRate', R, '30'), ('YawVel', R, '0'), ('PitchVel', R, '0'), ('StalkDir', R, '1'), ('BendS', R, '0'), ('BankDeg', R, '0'), ('AvoidR', R, '300'), ('AvoidStr', R, '0'), ('AvoidBias', R, '0'), ('AvoidPitch', R, '0'), ('AtkT0', R, '-100'), ('PrevBeh', I, '3'), ('BiteT0', R, '-100'), ('HitT0', R, '-100'), ('SpdS', R, '1'), ('JawS', R, '0'), ('AwayUntil', R, '-100'), ('AwayGoal', V, ''), ('CloseT', R, '0'), ('LogSpdT', R, '0'),
             ('Behaviour', I, '3'), ('NextDecide', R, '0'), ('Goal', V, ''), ('NextRetarget', R, '0'), ('PatrolUntil', R, '0'),
             ('FleeUntil', R, '0'), ('Dead', B, 'false'), ('Fear', R, '0'), ('BiteCD', R, '0'), ('Score', R, '0'), ('ScaleK', R, '1'), ('ColPushN', R, '0'), ('BiteGap', R, '999'), ('BiteD', R, '-999'), ('BiteN', R, '0'), ('FlinchT0', R, '-100'), ('FlinchSgn', R, '1'), ('RateS', R, '1'), ('HitN', R, '0'), ('FleeDistS', R, '3000'), ('FleeSide', R, '1'), ('FleeT0', R, '-100'), ('RoamUntil', R, '0'), ('StalkUntil', R, '0'), ('ApprMode', I, '0'), ('ApprPick', B, 'false'), ('ApprSide', R, '1'), ('ApprT0', R, '0'), ('ApprGoal', V, ''), ('CoverPt', V, ''), ('CovOK', B, 'false'), ('CovA', R, '0'), ('StrikeT0', R, '-100'), ('MinD', R, '99999'), ('Bold', R, '0.6'), ('FleeK', R, '1'), ('RoamK', R, '1'), ('StalkK', R, '1'), ('StalkRadK', R, '1'), ('DisengageK', R, '1'), ('PBelow', R, '0.3'), ('PCover', R, '0.3'), ('RiseK', R, '0'), ('RiseOn', B, 'false'), ('RiseHold', R, '0'), ('UTurnT0', R, '-100'), ('UTurnSgn', R, '1'), ('AvoidC', R, '99999'), ('Desp', B, 'false'), ('AmbHold', R, '0'), ('RiseEnd', R, '-100'), ('FloorZ26', R, '-99999'), ('AtkVar', I, '0'), ('FleeAll', B, 'false'), ('CamFwd', V, ''), ('CamLoc', V, ''), ('ViewDot', R, '0'), ('Rnd', R, '0'), ('BoneBend', B, 'false'), ('Effort', R, '0.5'), ('PitchLead', R, '0'), ('YawLead', R, '0'), ('TmpV20', V, ''), ('InspT', R, '-100'), ('LungeT0', R, '-100'), ('LungeSgn', R, '1'), ('OneShotEnd', R, '-100'), ('OSk', R, '0'), ('SB30', R, '0'),   # STEP20 / AI30 side bite flag
@@ -203,7 +204,7 @@ vars_(Hbp, [('Screen', I, '0'), ('SX', R, '1'), ('SY', R, '1'), ('MX', R, '0'), 
             ('BtnTexN', ARR(OBJ(unreal.Texture2D)), ''), ('BtnTexS', ARR(OBJ(unreal.Texture2D)), ''), ('BtnTexP', ARR(OBJ(unreal.Texture2D)), ''),
             ('ScreenBG', ARR(OBJ(unreal.Texture2D)), ''), ('GlyphU', ARR(R), ''), ('GlyphV', ARR(R), ''), ('GlyphW', ARR(R), ''), ('GlyphH', ARR(R), ''),
             ('FontTex', ARR(OBJ(unreal.Texture2D)), ''), ('FontH', ARR(R), ''), ('Tex', ARR(OBJ(unreal.Texture2D)), ''),
-            ('MenuMsg', S, ''), ('MenuMsgUntil', R, '0'), ('Hover', I, '-1'), ('LightBlink', R, '0'), ('SetTab', I, '0'), ('GfxRes', I, '2'), ('GfxWin', I, '0'), ('GfxQual', I, '3'), ('GfxVSync', I, '1'), ('GfxBright', R, '1.0'), ('GfxWaterBri', R, '1.0'), ('SetDragI', I, '-1'), ('GfxFOV', R, '80.0'), ('GfxView', I, '0'), ('GfxVeg', I, '1'), ('GfxAsset', I, '0'), ('GfxFish', I, '1'), ('GfxRTX', I, '0'), ('GfxDLSS', I, '0'), ('GfxFG', I, '0'), ('GfxNR', I, '0')])
+            ('MenuMsg', S, ''), ('MenuMsgUntil', R, '0'), ('Hover', I, '-1'), ('LightBlink', R, '0'), ('SetTab', I, '0'), ('GfxRes', I, '2'), ('GfxWin', I, '0'), ('GfxQual', I, '3'), ('GfxVSync', I, '1'), ('GfxBright', R, '1.0'), ('GfxWaterBri', R, '1.0'), ('SetDragI', I, '-1'), ('GfxFOV', R, '80.0'), ('GfxView', I, '1'), ('GfxVeg', I, '2'), ('GfxAsset', I, '0'), ('GfxFish', I, '1'), ('GfxRTX', I, '0'), ('GfxDLSS', I, '0'), ('GfxFG', I, '0'), ('GfxNR', I, '0')])
 vars_(GMbp, [('SpPool', ARR(OBJ(SD)), ''), ('SpFirst', ARR(I), ''), ('SpCnt', ARR(I), ''), ('SpMapKeys', ARR(S), ''), ('SpMapAllow', ARR(I), ''), ('SpBaseAllow', I, '0'), ('SpAllowIdx', ARR(I), ''), ('SpPinTypes31', ARR(OBJ(SD)), ''), ('SpS', I, '0'), ('SpEff', I, '0'), ('SpRandom', B, 'false')])   # SP30 + R31 sharkpick & per-species pinned qty
 var(GMbp, 'ModSharkPool', ARR(OBJ(SD)), ''); var(GMbp, 'ModFogMats', ARR(OBJ(unreal.MaterialInterface)), ''); var(GMbp, 'ModMID', OBJ(unreal.MaterialInstanceDynamic), '')   # fix36 mods
 # C1 career: mission table (core_build/src/career.json, baked into the HUD CDO below), progress (BP_CareerSave), mission screen / equip flow
@@ -458,9 +459,9 @@ try:
         r_ = g.pure(KM + ':FMax', A=dl_, B=3800.0)   # R23 #24: far initial spawn (>= 38 m out, well beyond murk for 30s calm start!)
         pb_ = g.brk(pl_)
         g.set('TmpLoc', g.vec(g.expr('px + x * r', px=pb_['X'], x=mx_, r=r_), g.expr('py + y * r', py=pb_['Y'], y=my_, r=r_), g.pure(KM + ':FMin', A=g.brk(g.get('TmpLoc'))['Z'], B=g.expr('s - m', s=g.get('WaterSurfaceZ'), m=g.get('SharkSurfMarginCm')))))
-        # los52 + R23 #24 + R27 #31/#45: strict minimum spawn distance >= 2200 cm (farthest valid open water >= 1400 cm on compact cave/reef maps like PalauReef & CubaCaves!)
+        # los52 + R23 #24 + R27 #31/#45 + R35 (#22 AfricaReef + ALL 16 maps): strict minimum spawn distance >= 2600 cm in verified open water!
         g.set('SpOK', False); g.set('BestSpD27', 0.0); g.set('BestSpLoc27', g.get('TmpLoc'))
-        # Scan all level SharkSpawn points first for a guaranteed open-water fallback >= 2200 cm from diver!
+        # Scan all level SharkSpawn points first for a guaranteed open-water fallback >= 2600 cm from diver!
         def scan_raw27(el, si):
             sl_r27 = g.pure('/Script/Engine.Actor:K2_GetActorLocation', self=el)
             sd_r27 = g.vdist(sl_r27, pl_)
@@ -468,21 +469,21 @@ try:
                 srb_ = g.brk(sl_r27)
                 tr_r27 = g.call(KS + ':LineTraceSingle', Start=sl_r27, End=g.vec(srb_['X'], srb_['Y'], g.expr('s - 50.0', s=g.get('WaterSurfaceZ'))), TraceChannel='TraceTypeQuery1', bTraceComplex=True, DrawDebugType='None', bIgnoreSelf=True)
                 g.IF(g.pure(KM + ':Not_PreBool', A=tr_r27['ReturnValue']), lambda: (g.set('BestSpD27', sd_r27), g.set('BestSpLoc27', sl_r27)))
-            g.IF(g.expr('(d >= 2200.0) && (d > BestSpD27)', d=sd_r27), take_r27)
+            g.IF(g.expr('(d >= 2600.0) && (d > BestSpD27)', d=sd_r27), take_r27)
         g.FOREACH(g.get('TmpArr'), scan_raw27)
         def spraw_():   # original factory point accepted only if far enough (>= 32 m) and in clear open water
             sr_ = g.brk(g.get('SpRaw'))
             trR0 = g.call(KS + ':LineTraceSingle', Start=g.get('SpRaw'), End=g.vec(sr_['X'], sr_['Y'], g.expr('s - 50.0', s=g.get('WaterSurfaceZ'))), TraceChannel='TraceTypeQuery1', bTraceComplex=True, DrawDebugType='None', bIgnoreSelf=True)
             g.IF(g.pure(KM + ':Not_PreBool', A=trR0['ReturnValue']), lambda: (g.set('TmpLoc', g.get('SpRaw')), g.set('SpOK', True)))
-        g.IF(g.expr('(d >= 3200.0) || ((p > 0.5) && (d >= 2400.0))', d=g.vdist(g.get('SpRaw'), pl_), p=g.get('PreferOrigSpawn36')), spraw_)
+        g.IF(g.expr('(d >= 3200.0) || ((p > 0.5) && (d >= 2600.0))', d=g.vdist(g.get('SpRaw'), pl_), p=g.get('PreferOrigSpawn36')), spraw_)
         def mir_():
             trS0 = g.call(KS + ':SphereTraceSingle', Start=g.vadd(pl_, g.vmul(g.vnorm(g.vsub(g.get('TmpLoc'), pl_)), 120.0)), End=g.get('TmpLoc'), Radius=60.0, TraceChannel='TraceTypeQuery1', bTraceComplex=True, DrawDebugType='None', bIgnoreSelf=True)
             g.IF(g.pure(KM + ':Not_PreBool', A=trS0['ReturnValue']), lambda: g.set('SpOK', True))
-        g.IF(g.expr('!SpOK && (d >= 2200.0)', d=g.vdist(g.get('TmpLoc'), pl_)), mir_)
+        g.IF(g.expr('!SpOK && (d >= 2600.0)', d=g.vdist(g.get('TmpLoc'), pl_)), mir_)
         def spcand(i):
             def tryc():
                 g.set('SpA', g.expr('r * (1.4 + 1.75 * w)', r=g.pure(KM + ':RandomFloatInRange', Min=-1.0, Max=1.0), w=g.pure(KM + ':Conv_BoolToDouble', InBool=g.expr('i >= 8', i=i))))
-                g.set('SpR', g.pure(KM + ':SelectFloat', A=g.pure(KM + ':RandomFloatInRange', Min=3500.0, Max=5000.0), B=g.pure(KM + ':RandomFloatInRange', Min=2200.0, Max=3400.0), bPickA=g.expr('i < 14', i=i)))
+                g.set('SpR', g.pure(KM + ':SelectFloat', A=g.pure(KM + ':RandomFloatInRange', Min=3500.0, Max=5200.0), B=g.pure(KM + ':RandomFloatInRange', Min=2600.0, Max=3600.0), bPickA=g.expr('i < 14', i=i)))
                 fl2_ = g.pure(KM + ':Sqrt', A=g.expr('x*x + y*y + 0.0001', x=fw_['X'], y=fw_['Y']))
                 bx_ = g.expr('0.0 - x / l', x=fw_['X'], l=fl2_); by_ = g.expr('0.0 - y / l', y=fw_['Y'], l=fl2_)
                 pb2_ = g.brk(pl_)
@@ -494,12 +495,47 @@ try:
                     hb_c27_ = g.pure(GS + ':BreakHitResult', Hit=trS['OutHit'])
                     hd_c27_ = g.vdist(pl_, hb_c27_['Location'])
                     clr_d27_ = g.expr('d - 280.0', d=hd_c27_)
-                    g.IF(g.expr('(cd >= 1500.0) && (cd > BestSpD27)', cd=clr_d27_), lambda: (g.set('BestSpD27', clr_d27_), g.set('BestSpLoc27', g.vadd(pl_, g.vmul(g.vnorm(g.vsub(g.get('TmpCand'), pl_)), clr_d27_)))))
+                    g.IF(g.expr('(cd >= 2600.0) && (cd > BestSpD27)', cd=clr_d27_), lambda: (g.set('BestSpD27', clr_d27_), g.set('BestSpLoc27', g.vadd(pl_, g.vmul(g.vnorm(g.vsub(g.get('TmpCand'), pl_)), clr_d27_)))))
                 g.IF(g.pure(KM + ':Not_PreBool', A=trS['ReturnValue']), lambda: (g.set('TmpLoc', g.get('TmpCand')), g.set('SpOK', True)), chk_hit_far27)
             g.IF(g.expr('!SpOK'), tryc)
         g.FOR(0, 23, spcand)
-        g.IF(g.expr('!SpOK && (BestSpD27 >= 1400.0)'), lambda: (g.set('TmpLoc', g.get('BestSpLoc27')), g.set('SpOK', True)))
-        g.IF(g.expr('(d < 2200.0) && (BestSpD27 > d)', d=g.vdist(g.get('TmpLoc'), pl_)), lambda: g.set('TmpLoc', g.get('BestSpLoc27')))
+        # R35: Open-water ring sampler (bypasses canyon walls around PlayerStart like AfricaReef without shrinking distance below 2600 cm!)
+        def sp_ring35(i):
+            def try_r35():
+                g.set('SpA', g.expr('r * (1.6 + 1.54 * w)', r=g.pure(KM + ':RandomFloatInRange', Min=-1.0, Max=1.0), w=g.pure(KM + ':Conv_BoolToDouble', InBool=g.expr('i >= 8', i=i))))
+                g.set('SpR', g.pure(KM + ':RandomFloatInRange', Min=2800.0, Max=5200.0))
+                fl35_ = g.pure(KM + ':Sqrt', A=g.expr('x*x + y*y + 0.0001', x=fw_['X'], y=fw_['Y']))
+                bx35_ = g.expr('0.0 - x / l', x=fw_['X'], l=fl35_); by35_ = g.expr('0.0 - y / l', y=fw_['Y'], l=fl35_)
+                pb35_ = g.brk(pl_)
+                cx35_ = g.expr('px + (bx * cos(SpA) - by * sin(SpA)) * SpR', px=pb35_['X'], bx=bx35_, by=by35_)
+                cy35_ = g.expr('py + (bx * sin(SpA) + by * cos(SpA)) * SpR', py=pb35_['Y'], bx=bx35_, by=by35_)
+                wz35_ = g.get('WaterSurfaceZ')
+                trDn35_ = g.call(KS + ':LineTraceSingle', Start=g.vec(cx35_, cy35_, g.expr('q_w - 80.0', q_w=wz35_)), End=g.vec(cx35_, cy35_, g.expr('q_w - 5000.0', q_w=wz35_)), TraceChannel='TraceTypeQuery1', bTraceComplex=True, DrawDebugType='None', bIgnoreSelf=True)
+                fz35_ = g.pure(KM + ':SelectFloat', A=g.brk(g.pure(GS + ':BreakHitResult', Hit=trDn35_['OutHit'])['Location'])['Z'], B=g.expr('q_w - 2500.0', q_w=wz35_), bPickA=trDn35_['ReturnValue'])
+                def chk_col35():
+                    zmax35_ = g.expr('q_w - max(220.0, SharkSurfMarginCm)', q_w=wz35_)
+                    zmin35_ = g.expr('q_f + 220.0', q_f=fz35_)
+                    cz35_ = g.pure(KM + ':FClamp', Value=g.pure(KM + ':FMin', A=pb35_['Z'], B=zmax35_), Min=zmin35_, Max=zmax35_)
+                    g.set('TmpCand', g.vec(cx35_, cy35_, cz35_))
+                    trUp35_ = g.call(KS + ':LineTraceSingle', Start=g.get('TmpCand'), End=g.vec(cx35_, cy35_, g.expr('q_w - 40.0', q_w=wz35_)), TraceChannel='TraceTypeQuery1', bTraceComplex=True, DrawDebugType='None', bIgnoreSelf=True)
+                    trLoc35_ = g.call(KS + ':SphereTraceSingle', Start=g.vec(cx35_, cy35_, g.expr('q_z - 10.0', q_z=cz35_)), End=g.vec(cx35_, cy35_, g.expr('q_z + 10.0', q_z=cz35_)), Radius=150.0, TraceChannel='TraceTypeQuery1', bTraceComplex=True, DrawDebugType='None', bIgnoreSelf=True)
+                    g.IF(g.expr('!u && !l && (d >= 2600.0)', u=trUp35_['ReturnValue'], l=trLoc35_['ReturnValue'], d=g.vdist(g.get('TmpCand'), pl_)),
+                         lambda: (g.set('TmpLoc', g.get('TmpCand')), g.set('SpOK', True)))
+                g.IF(g.expr('(q_w - q_f) >= 480.0', q_w=wz35_, q_f=fz35_), chk_col35)
+            g.IF(g.expr('!SpOK'), try_r35)
+        g.FOR(0, 23, sp_ring35)
+        g.IF(g.expr('!SpOK && (BestSpD27 >= 2600.0)'), lambda: (g.set('TmpLoc', g.get('BestSpLoc27')), g.set('SpOK', True)))
+        # Last-resort on ultra-compact maps: pick farthest clear SharkSpawn across entire map
+        def scan_any35(el, si):
+            sl_a35 = g.pure('/Script/Engine.Actor:K2_GetActorLocation', self=el)
+            sd_a35 = g.vdist(sl_a35, pl_)
+            def take_a35():
+                sab_ = g.brk(sl_a35)
+                tr_a35 = g.call(KS + ':LineTraceSingle', Start=sl_a35, End=g.vec(sab_['X'], sab_['Y'], g.expr('s - 50.0', s=g.get('WaterSurfaceZ'))), TraceChannel='TraceTypeQuery1', bTraceComplex=True, DrawDebugType='None', bIgnoreSelf=True)
+                g.IF(g.pure(KM + ':Not_PreBool', A=tr_a35['ReturnValue']), lambda: (g.set('BestSpD27', sd_a35), g.set('BestSpLoc27', sl_a35)))
+            g.IF(g.expr('d > BestSpD27', d=sd_a35), take_a35)
+        g.IF(g.expr('!SpOK'), lambda: (g.FOREACH(g.get('TmpArr'), scan_any35), g.IF(g.expr('BestSpD27 > 0.0'), lambda: (g.set('TmpLoc', g.get('BestSpLoc27')), g.set('SpOK', True)))))
+        g.IF(g.expr('(d < 2600.0) && (BestSpD27 > d)', d=g.vdist(g.get('TmpLoc'), pl_)), lambda: g.set('TmpLoc', g.get('BestSpLoc27')))
         g.call(KS + ':PrintString', InString=cat(g, '[spawn] los52 ok=', g.pure('/Script/Engine.KismetStringLibrary:Conv_BoolToString', InBool=g.get('SpOK')), ' at ', g.pure('/Script/Engine.KismetStringLibrary:Conv_VectorToString', InVec=g.get('TmpLoc'))), bPrintToScreen=False, bPrintToLog=True)
         g.call(KS + ':PrintString', InString=cat(g, '[spawn] dist ', g.pure(KStr + ':Conv_DoubleToString', InDouble=r_), ' was ', g.pure(KStr + ':Conv_DoubleToString', InDouble=dl_), ' front ', g.pure(KStr + ':Conv_DoubleToString', InDouble=dp_)), bPrintToScreen=False, bPrintToLog=True)
         # CAND75r3 + R31: Spawn pinned species quantities first (Random missions), then draw from enabled pool; HARD CAP OF AT MOST 1 MEGALODON PER MISSION!
@@ -1088,6 +1124,7 @@ try:
         def app_scat():
             g.call('/Script/Engine.MaterialInstanceDynamic:SetScalarParameterValue', self=g.get('DevScatMid'), ParameterName='RipK', Value=g.expr('d * 0.008', d=dv_(26)))
             g.call('/Script/Engine.MaterialInstanceDynamic:SetScalarParameterValue', self=g.get('DevScatMid'), ParameterName='Wave', Value=g.expr('d * 1.6', d=dv_(26)))
+            g.call('/Script/Engine.MaterialInstanceDynamic:SetScalarParameterValue', self=g.get('DevScatMid'), ParameterName='FogEndM', Value=dv_(13))
         g.IF(g.pure(KS + ':IsValid', Object=g.get('DevScatMid')), app_scat)
         g.IF(g.pure(KS + ':IsValid', Object=g.get('DevSun')), lambda: g.call('/Script/Engine.LightComponent:SetIntensity', self=g.get('DevSun'), NewIntensity=dv_(5)))
         g.IF(g.pure(KS + ':IsValid', Object=g.get('DevSky')), lambda: g.call('/Script/Engine.SkyLightComponent:SetIntensity', self=g.get('DevSky'), NewIntensity=dv_(6)))
@@ -1268,6 +1305,7 @@ try:
             g.call('/Script/Engine.MaterialInstanceDynamic:SetScalarParameterValue', self=g.get('DevPPMid'), ParameterName='CamDarkPerM', Value=g.expr('d * 0.45', d=dd_u))
             g.call('/Script/Engine.MaterialInstanceDynamic:SetScalarParameterValue', self=g.get('DevPPMid'), ParameterName='FogEndM', Value=fe_u)
         g.IF(g.pure(KS + ':IsValid', Object=g.get('DevPPMid')), set_pp_u)
+        g.IF(g.pure(KS + ':IsValid', Object=g.get('DevScatMid')), lambda: g.call('/Script/Engine.MaterialInstanceDynamic:SetScalarParameterValue', self=g.get('DevScatMid'), ParameterName='FogEndM', Value=fe_u))
         g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=7,  Item=eff_gam, bSizeToFit=False)
         g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=8,  Item=fk_, bSizeToFit=False)
         g.call(KA + ':Array_Set', TargetArray=g.get('DevVals'), Index=13, Item=fe_u, bSizeToFit=False)
@@ -2389,6 +2427,7 @@ try:
     gmc = g.cast(g.pure(GS + ':GetGameMode'), GMc); g.set('GM', g.castout(gmc))
     dc = g.cast(g.pure(GS + ':GetPlayerPawn', PlayerIndex=0), Dc); g.set('DiverRef', g.castout(dc))
     g.set('Home', g.loc()); g.set('Goal', g.loc())
+    g.set('StuckRefLoc35', g.loc()); g.set('StuckRefT35', g.now()); g.set('StuckCnt35', 0); g.set('StuckEscUntil35', -100.0)
     g.IF(g.pure(KS + ':IsValid', Object=g.get('Species')), lambda: g.call(SCP + ':InitSpecies'))
     # Tick
     g = evg(Sbp); ev = g.event('ReceiveTick')
@@ -2941,7 +2980,7 @@ try:
             g.set('UTurnT0', g.get('Now')); g.set('UTurnSgn', g.pure(KM + ':SelectFloat', A=1.0, B=-1.0, bPickA=g.expr('AvoidBias >= 0.0')))
             g.IF(g.expr('UTurnSgn > 0.0'), lambda: clip21('A21_UTurn_R', 1.2), lambda: clip21('A21_UTurn_L', 1.2))
             g.call(KS + ':PrintString', InString=cat(g, '[ai29] wall uturn sgn ', S20(g.get('UTurnSgn')), ' c ', S20(g.get('AvoidC')), ' beh ', g.pure(KStr + ':Conv_IntToString', InInt=g.get('Behaviour'))), bPrintToScreen=False, bPrintToLog=True)
-        g.IF(g.expr('(q > 0.5) && (Behaviour != 5) && ((Now - UTurnT0) > 4.5) && (AvoidStr > 0.72) && (AvoidC < max(440.0, 1.5 * HalfLen * ScaleK + 180.0)) && ((Now - BiteT0) > 1.6) && ((Now - LungeT0) > 1.6)', q=g.oget(g.get('GM'), 'AiV29', GCP)), uturn29)
+        g.IF(g.expr('(q > 0.5) && (Behaviour != 5) && (Now >= StuckEscUntil35) && ((Now - UTurnT0) > 4.5) && (AvoidStr > 0.72) && (AvoidC < max(440.0, 1.5 * HalfLen * ScaleK + 180.0)) && ((Now - BiteT0) > 1.6) && ((Now - LungeT0) > 1.6)', q=g.oget(g.get('GM'), 'AiV29', GCP)), uturn29)
         utt29_ = g.expr('Now - UTurnT0')
         ut29_ = g.expr('e * min(1.0, max(0.0, t / 0.28)) * min(1.0, max(0.0, (1.45 - t) / 0.45))', e=b2f(g, g.expr('(q > 0.5) && (t >= 0.0) && (t < 1.45)', q=g.oget(g.get('GM'), 'AiV29', GCP), t=utt29_)), t=utt29_)
         dy = g.expr('d * (1.0 - u) + u * UTurnSgn * 135.0', d=dy, u=ut29_)
@@ -3254,6 +3293,54 @@ try:
                       g.IF(g.expr('Behaviour == 2'), lambda: g.set('Goal', g.loc(dv)))),
              lambda: g.IF(g.pure(KM + ':BooleanAND', A=gok28_, B=g.expr('(z < h + c) && (h <= z)', z=lb3['Z'], h=gz28_, c=gcl28_)),
                           lambda: g.call('/Script/Engine.Actor:K2_AddActorWorldOffset', DeltaLocation=g.vec(0.0, 0.0, g.expr('max(0.0, min(min(h + c - z, w - 100.0 - z), min(240.0, 3.5 * (h + c - z)) * Dt))', h=gz28_, c=gcl28_, z=lb3['Z'], w=wz)), bSweep=False, bTeleport=False)))
+        # R35 (#08 AjantaTemple + ALL 16 maps): Hardened shark stuck detector & open-water pocket escape!
+        def stuck_chk35():
+            sl35_ = g.loc()
+            md35_ = g.vdist(sl35_, g.get('StuckRefLoc35'))
+            def on_stuck35():
+                g.set('StuckCnt35', g.expr('StuckCnt35 + 1'))
+                g.set('StuckBestD35', 0.0)
+                g.set('StuckEscGoal35', g.get('Home'))
+                sb35_ = g.brk(sl35_)
+                wz35_ = g.oget(g.get('GM'), 'WaterSurfaceZ', GCP)
+                dz35_ = g.pure(KM + ':SelectFloat', A=-280.0, B=-80.0, bPickA=g.expr('q_z > (q_w - 550.0)', q_z=sb35_['Z'], q_w=wz35_))
+                rad35_ = g.expr('max(55.0, min(110.0, 0.35 * HalfLen * ScaleK))')
+                def ray35(ri):
+                    ang35_ = g.expr('q_i * 0.78539816', q_i=ri)
+                    dx35_ = g.pure(KM + ':Cos', A=ang35_)
+                    dy35_ = g.pure(KM + ':Sin', A=ang35_)
+                    ep35_ = g.vec(g.expr('q_x + q_dx * 1800.0', q_x=sb35_['X'], q_dx=dx35_),
+                                  g.expr('q_y + q_dy * 1800.0', q_y=sb35_['Y'], q_dy=dy35_),
+                                  g.pure(KM + ':FMin', A=g.expr('q_z + q_dz', q_z=sb35_['Z'], q_dz=dz35_), B=g.expr('q_w - 180.0', q_w=wz35_)))
+                    tr35_ = g.call(KS + ':SphereTraceSingle', Start=sl35_, End=ep35_, Radius=rad35_, TraceChannel='TraceTypeQuery1', bTraceComplex=True, DrawDebugType='None', bIgnoreSelf=True)
+                    hb35_ = g.pure(GS + ':BreakHitResult', Hit=tr35_['OutHit'])
+                    hit35_ = g.pure(KM + ':BooleanAND', A=tr35_['ReturnValue'], B=g.pure(KM + ':Not_PreBool', A=g.pure(KM + ':EqualEqual_ObjectObject', A=hb35_['HitActor'], B=dv)))
+                    cd35_ = g.pure(KM + ':SelectFloat', A=g.vdist(sl35_, hb35_['Location']), B=1800.0, bPickA=hit35_)
+                    cp35_ = g.pure(KM + ':SelectVector', A=g.vadd(sl35_, g.vmul(g.vnorm(g.vsub(ep35_, sl35_)), g.expr('max(0.0, q_d - 160.0)', q_d=cd35_))), B=ep35_, bPickA=hit35_)
+                    g.IF(g.expr('q_d > StuckBestD35', q_d=cd35_), lambda: (g.set('StuckBestD35', cd35_), g.set('StuckEscGoal35', cp35_)))
+                g.FOR(0, 7, ray35)
+                g.set('Goal', g.get('StuckEscGoal35')); g.set('AwayGoal', g.get('StuckEscGoal35'))
+                g.set('Behaviour', 7); g.set('AwayUntil', g.expr('Now + 4.5')); g.set('NextRetarget', g.expr('Now + 3.2'))
+                g.set('StuckEscUntil35', g.expr('Now + 3.5')); g.set('AvoidStr', 0.0); g.set('UTurnT0', -100.0); g.set('YawVel', 0.0)
+                tr_dn35_ = g.call(KS + ':LineTraceSingle', Start=sl35_, End=g.vsub(sl35_, g.vec(0.0, 0.0, 420.0)), TraceChannel='TraceTypeQuery1', bTraceComplex=True, DrawDebugType='None', bIgnoreSelf=True)
+                g.IF(g.expr('(q_z > (q_w - 420.0)) && !q_hit', q_z=sb35_['Z'], q_w=wz35_, q_hit=tr_dn35_['ReturnValue']),
+                     lambda: g.call('/Script/Engine.Actor:K2_AddActorWorldOffset', DeltaLocation=g.vec(0.0, 0.0, -140.0), bSweep=False, bTeleport=False))
+                def hard_unstuck35():
+                    edir35_ = g.vnorm(g.vsub(g.get('StuckEscGoal35'), sl35_))
+                    step35_ = g.pure(KM + ':FClamp', Value=g.expr('StuckBestD35 - 180.0'), Min=260.0, Max=900.0)
+                    np35_ = g.pure(KM + ':SelectVector', A=g.vadd(sl35_, g.vmul(edir35_, step35_)), B=g.get('Home'), bPickA=g.expr('StuckBestD35 >= 420.0'))
+                    npb35_ = g.brk(np35_)
+                    nloc35_ = g.vec(npb35_['X'], npb35_['Y'], g.pure(KM + ':FMin', A=npb35_['Z'], B=g.expr('q_w - 180.0', q_w=wz35_)))
+                    g.call('/Script/Engine.Actor:K2_SetActorLocation', NewLocation=nloc35_, bSweep=False, bTeleport=True)
+                    er35_ = g.pure(KM + ':BreakRotator', InRot=g.pure(KM + ':Conv_VectorToRotator', InVec=g.vsub(g.get('StuckEscGoal35'), nloc35_)))
+                    g.call('/Script/Engine.Actor:K2_SetActorRotation', NewRotation=g.pure(KM + ':MakeRotator', Roll=0.0, Pitch=g.pure(KM + ':FClamp', Value=er35_['Pitch'], Min=-25.0, Max=15.0), Yaw=er35_['Yaw']), bTeleportPhysics=True)
+                    g.set('StuckCnt35', 0)
+                    g.call(KS + ':PrintString', InString=cat(g, '[stuck35] hard escape bestD=', S20(g.get('StuckBestD35'))), bPrintToScreen=False, bPrintToLog=True)
+                g.IF(g.expr('StuckCnt35 >= 2'), hard_unstuck35,
+                     lambda: g.call(KS + ':PrintString', InString=cat(g, '[stuck35] soft escape bestD=', S20(g.get('StuckBestD35'))), bPrintToScreen=False, bPrintToLog=True))
+            g.IF(g.expr('q_md < 120.0', q_md=md35_), on_stuck35, lambda: g.set('StuckCnt35', 0))
+            g.set('StuckRefLoc35', g.loc()); g.set('StuckRefT35', g.get('Now'))
+        g.IF(g.expr('!GrabOn && (Now - StuckRefT35 >= 2.5)'), stuck_chk35)
         # GRAB29 (gate GM GrabV29, default 0): White/Meg contact bite -> 2.5 s grab-and-hold: mouth pinned at contact distance (outside the PM28 col
         # body band, camera never inside the head), 20 x BiteMult at t = 0 / 1 / 2 s with big blood, then the normal HC29 swim-away. Spear breaks it.
         def away29():   # unchanged HC29 post-bite state + swim-away (was inline in dobite)
@@ -4390,7 +4477,7 @@ try:
         g_.IF(g_.pure(KS + ':IsValid', Object=g_.get('GM')),
               lambda: g_.call(GCP + ':ApplyUserBri', self=g_.get('GM'), Bri=g_.get('GfxBright'), WBri=g_.get('GfxWaterBri')),
               lambda: g_.call(KS + ':ExecuteConsoleCommand', Command=cat(g_, 'gamma ', f2s(g_, g_.expr('GfxBright * 2.2'))), SpecificPlayer=pc_b))
-    on(4, [3], lambda: (g.set('GameMode', 1), g.set('GfxRes', 2), g.set('GfxWin', 0), g.set('GfxQual', 3), g.set('GfxVSync', 1), g.set('GfxBright', 1.0), g.set('GfxWaterBri', 1.0), g.set('GfxFOV', 80.0), g.set('GfxView', 0), g.set('GfxRTX', 0), g.set('GfxDLSS', 0), g.set('GfxFG', 0), g.set('GfxNR', 0), g.set('GfxVeg', 1), g.set('GfxAsset', 0), g.set('GfxFish', 1), g.set('LookSens28', 1.0), g.set('InvertY28', 0), g.set('LookSync28', False), g.set('DevMenu34', 0), g.call(HCP + ':ApplyGfx'), g.call(HCP + ':ApplyVeg'), g.call(HCP + ':ApplyAssets'), g.call(HCP + ':ApplyFish'), g.call(HCP + ':WriteSave'), msg('DEFAULTS RESTORED')()))
+    on(4, [3], lambda: (g.set('GameMode', 1), g.set('GfxRes', 2), g.set('GfxWin', 0), g.set('GfxQual', 3), g.set('GfxVSync', 1), g.set('GfxBright', 1.0), g.set('GfxWaterBri', 1.0), g.set('GfxFOV', 80.0), g.set('GfxView', 1), g.set('GfxRTX', 0), g.set('GfxDLSS', 0), g.set('GfxFG', 0), g.set('GfxNR', 0), g.set('GfxVeg', 2), g.set('GfxAsset', 0), g.set('GfxFish', 1), g.set('SharkMin', 2), g.set('SharkMax', 4), g.set('SharkDeny', 0), g.call(KA + ':Array_Clear', TargetArray=g.get('SharkQty31')), g.call(KA + ':Array_Resize', TargetArray=g.get('SharkQty31'), Size=9), g.set('ShkCfgSum31', 0), g.set('LookSens28', 1.0), g.set('InvertY28', 0), g.set('LookSync28', False), g.set('DevMenu34', 0), g.call(HCP + ':ApplyGfx'), g.call(HCP + ':ApplyVeg'), g.call(HCP + ':ApplyAssets'), g.call(HCP + ':ApplyFish'), g.call(HCP + ':WriteSave'), msg('DEFAULTS RESTORED')()))
     on(4, [4], msg('PROFILE SYSTEM: USE WINDOWS ACCOUNT SAVE'))
     def apply_gfx():
         # real apply: GameUserSettings + r.SetRes / scalability / gamma / fov (verified to stick)
@@ -4486,6 +4573,10 @@ try:
         g.set('GfxBright', g.pure(KM + ':FClamp', Value=g.get('GfxBright'), Min=0.50, Max=2.00))
         g.set('GfxWaterBri', g.pure(KM + ':FClamp', Value=g.get('GfxWaterBri'), Min=0.50, Max=2.00))
         g.set('LookSens28', g.pure(KM + ':FClamp', Value=g.get('LookSens28'), Min=0.30, Max=2.50))
+        g.set('GfxQual', g.pure(KM + ':Clamp', Value=g.get('GfxQual'), Min=0, Max=3))
+        g.set('GfxView', g.pure(KM + ':Clamp', Value=g.get('GfxView'), Min=0, Max=2))
+        g.set('GfxVeg', g.pure(KM + ':Clamp', Value=g.get('GfxVeg'), Min=0, Max=2))
+        g.set('GfxFish', g.pure(KM + ':Clamp', Value=g.get('GfxFish'), Min=0, Max=2))
         g.set('InvertY28', g.pure(KM + ':Clamp', Value=g.get('InvertY28'), Min=0, Max=1))
         g.set('LookSync28', False)
         g.set('GfxNR', 0)
@@ -6296,11 +6387,11 @@ try:
         # R32+R33+R34: Native Deep-Ocean Frosted Glass DIVER TIP Card (only during active loading screen, never flashing Tip #0 during post-load fade-out!)
         if show_tip:
             def draw_tip30():
-                im(g, g.get('R32TipTex'), 18.0, 18.0, 458.0, 126.0, c=(1.0, 1.0, 1.0, alpha))
-                tx(g, 'DIVER TIP', 38.0, 30.0, 400.0, 0.33, 1, (1.0, 0.88, 0.32, alpha), 1.4)
+                im(g, g.get('R32TipTex'), 18.0, 18.0, 492.0, 126.0, c=(1.0, 1.0, 1.0, alpha))
+                tx(g, 'DIVER TIP', 32.0, 30.0, 446.0, 0.30, 1, (1.0, 0.88, 0.32, alpha), 1.4)
                 tip_raw_ = aget(g, 'LoadTips30', g.get('LoadTipIdx30'))
                 tip_lns_ = g.pure(KStr + ':ParseIntoArray', SourceString=tip_raw_, Delimiter='|', CullEmptyStrings=False)
-                g.FOREACH(tip_lns_, lambda el, i: tx(g, el, 38.0, g.expr('63.0 + q_i * 22.0', q_i=i), 400.0, 0.34, 1, (0.93, 0.97, 1.0, alpha), 1.1))
+                g.FOREACH(tip_lns_, lambda el, i: tx(g, el, 32.0, g.expr('64.0 + q_i * 20.0', q_i=i), 446.0, 0.23, 1, (0.93, 0.97, 1.0, alpha), 0.9))
             g.IF(g.expr('(n > 0) && (LoadTipIdx30 >= 0) && (LoadTipIdx30 < n)', n=g.pure(KA + ':Array_Length', TargetArray=g.get('LoadTips30'))), draw_tip30)
     def pre_():
         ldraw(1.0, g.pure(KM + ':FClamp', Value=g.expr('0.15 + LoadFrames * 0.04'), Min=0.15, Max=1.0), show_tip=True)
@@ -6318,8 +6409,6 @@ try:
         any_k30 = g.expr('a || b', a=ak_kb_, b=ak_gp_)
         def prompt_ready30():
             pa30_ = g.expr('0.72 + 0.28 * sin(Now * 3.2)')
-            # R33 (#419): Seamlessly mask baked LOADING label (692..778 x 703..724) with exact deep-ocean fill rgb(0,2,5) and center feathered CTA at y=706..746 (22px safe bottom margin!)
-            g.call(HUDP + ':DrawRect', RectColor=g.pure(KM + ':MakeColor', R=0.0, G=0.008, B=0.018, A=1.0), ScreenX=g.expr('OX + 690.0*SX'), ScreenY=g.expr('OY + 702.0*SY'), ScreenW=g.expr('92.0*SX'), ScreenH=g.expr('24.0*SY'))
             im(g, g.get('R32GlowTex'), 252.0, 706.0, 772.0, 746.0, c=(1.0, 1.0, 1.0, pa30_))
             pr_txt31_ = g.pure(KM + ':SelectString', A='PRESS ANY BUTTON TO DIVE', B='PRESS ANY KEY OR CLICK TO DIVE', bPickA=g.get('GPMode27'))
             tx(g, pr_txt31_, 264.0, 718.0, 496.0, 0.35, 1, (1.0, 0.92, 0.42, pa30_), 1.2)
@@ -6611,24 +6700,24 @@ try:
         gcdo.set_editor_property('DevSFMats', _dsf)
         gcdo.set_editor_property('DevTopMats', _dtop)
         gcdo.set_editor_property('DevScatMats', _dsc)
-        # R31: Bake ALL 16/16 canonical map presets directly onto GM CDO!
+        # R31+R35 (v1.0.5 D1): Bake ALL 16/16 canonical map presets (incl. 7 user-tuned DevTuneV6 maps) directly onto GM CDO!
         _R31_BAKED_PRESETS = {
-            'L_AfricaReef':     [0.6119, 0.2000,  6.0,    1.0,    1.0646,  2.6413, 0.6,    0.92,   3.0,    0.018,  0.0659, 0.052,  0.6992, 36.9,    0.1529, 3.0,    1.1509, 0.9657, 1.0,    0.9396, 1.0141, 1.4235, 2.2065, 1.337,  1.1754, 0.0746, 0.2764, 2.8239, 1.0,    1.0,    120.0,    1.7196,  0.0,    2.0,    1.0,    1.5396, 1.0,    1.35,   0.2,    0.2,    1.0, 1.0,    1.0, 1.6866],
-            'L_AjantaTemple':   [0.5226, 0.1210, 12.0,    1.5437, 1.3588,  6.471,  3.0,    0.92,   3.0,    0.001,  0.056,  0.043,  0.757,  50.0,    0.0943, 2.6112, 1.0654, 1.0,    1.0,    1.0,    0.3728, 1.0745, 1.9543, 1.0,    0.6,    0.0,    0.08,   2.3283, 1.0,    1.0,    149.2754, 2.1022, 14.0,    0.75,   0.3291, 0.5952, 0.3239, 1.35,   0.9583, 1.545,  1.0, 1.0,    1.0, 1.0],
-            'L_AustraliaReef':  [0.2,    0.0000,  7.5,    1.0,    1.0814,  0.0,    0.5884, 0.58,   0.802,  0.005,  0.032,  0.0486, 0.4658, 21.9667, 0.0,    0.1,    1.0654, 2.0,    0.5065, 0.4909, 0.065,  0.9284, 0.3109, 1.8848, 0.4275, 0.808,  0.08,   2.6761, 0.1,    1.3389, 273.3333, 2.0674, 14.0,    0.75,   0.8039, 0.8196, 0.6943, 1.35,   1.9717, 0.865,  1.0, 1.0,    1.0, 1.0],
-            'L_CaliforniaBeach':[1.1,    0.2000,  9.0,    1.0,    1.15,    6.6,    1.5,    0.92,   1.4125, 0.035,  0.14,   0.125,  0.74,   22.725,  0.0,    1.25,   1.75,   1.0,    1.0,    1.0,    1.75,   1.375,  1.6,    1.0,    0.6,    0.0,    0.08,   1.0,    1.0,    1.0,    120.0,    1.0,    14.0,    0.75,   1.0,    1.0,    1.0,    1.35,   1.0,    1.0,    1.0, 1.0,    1.0, 1.0],
-            'L_CaribicReef':    [1.1,    0.2000, 12.0,    1.0,    1.15,    6.3,    1.813,  0.8978, 1.2159, 0.0239, 0.1611, 0.1923, 0.5808, 63.125,  0.0126, 1.25,   0.3728, 1.0,    1.0,    1.0,    0.1847, 0.7499, 1.6,    1.5283, 1.1522, 0.0,    0.1228, 1.7978, 0.7451, 1.245,  120.0,    1.0,     0.0,    1.042,  1.0,    1.0074, 1.0,    1.35,   1.0,    1.0,    1.0, 0.6996, 1.0, 0.4089],
-            'L_CaribicWreck':   [0.6281, 0.2000, 18.0,    1.0,    1.15,    6.174,  1.6,    0.92,   2.6449, 0.012,  0.0424, 0.1297, 0.2999, 27.1667, 0.0271, 0.9721, 0.8345, 1.0,    1.0,    1.0,    1.2877, 1.0988, 2.5457, 1.6761, 0.6,    0.0,    0.08,   1.0,    1.0,    1.0,    120.0,    1.0,     0.0,    2.0,    1.0,    1.0,    1.1326, 1.35,   1.0,    0.525,  1.0, 1.0,    1.0, 1.0],
-            'L_CrackCanyon':    [0.8716, 0.1268, 12.9652, 1.1822, 1.15,    0.0,    0.0,    0.9529, 0.7956, 0.01,   0.026,  0.0572, 0.4926, 34.6333, 0.0259, 1.1822, 0.1505, 1.0,    1.0,    1.0,    0.1163, 0.5307, 1.6,    1.7457, 0.2826, 0.0,    0.217,  2.0761, 0.7956, 1.0,    201.4493, 1.2239,  7.4348, 2.0,    1.0,    0.9917, 1.0,    0.8635, 0.3583, 0.2183, 1.0, 0.8457, 1.0, 0.3837],
-            'L_CubaCaves':      [0.72,   0.2000, 12.0,    1.0,    1.15,    6.2,    2.6,    0.92,   1.4125, 0.012,  0.078,  0.1,    0.4789, 25.3,    0.0,    1.25,   0.7747, 1.0,    1.0,    1.0,    0.2531, 0.6362, 1.6,    1.0,    0.6,    0.0,    0.1214, 2.2761, 0.3837, 2.9276, 120.0,    1.0,    14.0,    0.75,   1.0,    1.0,    1.0,    1.35,   1.0,    0.2,    1.0, 1.0,    1.0, 1.0],
-            'L_FloridaPlatform':[0.2,    0.0000, 18.0,    1.0898, 0.4173,  0.2065, 0.2058, 0.8341, 0.4005, 0.007,  0.026,  0.048,  0.4183, 11.9667, 0.0068, 0.1,    0.0821, 0.4335, 0.5222, 0.3291, 0.1248, 0.7499, 1.05,   1.3022, 0.6,    0.0,    0.1286, 1.2065, 1.0,    0.8146,  86.6667, 0.8848, 14.0,    0.75,   0.2874, 0.3448, 0.4543, 1.35,   1.0,    1.0,    1.0, 1.0,    1.0, 1.0],
-            'L_HawaiiWreck':    [0.8959, 0.1848,  7.5,    2.1573, 1.15,    6.4674, 1.7478, 0.92,   2.8466, 0.0075, 0.0225, 0.0486, 1.0,    23.1667, 0.0,    0.182,  0.5695, 1.4248, 0.9448, 0.5796, 0.9884, 1.1313, 1.7283, 0.9891, 2.0,    0.5123, 0.3591, 1.8761, 0.6863, 0.8459, 120.0,    1.0,     0.0,    1.6855, 0.997,  1.0,    1.1326, 1.1151, 1.6983, 0.305,  1.0, 1.0,    1.0, 1.0],
-            'L_MontereyReef':   [0.7,    0.2000, 12.0,    1.0,    1.15,    6.0,    2.8,    0.92,   3.0,    0.016,  0.075,  0.1239, 0.6303, 50.0,    0.1732, 3.0,    1.75,   1.837,  2.0,    1.357,  1.5442, 1.4154, 1.6674, 1.3196, 1.4826, 1.0,    0.262,  1.9891, 1.0,    1.0,    120.0,    1.0,    14.0,    0.75,   1.0,    1.0,    1.0,    1.5533, 1.0,    0.2,    1.0, 1.0,    1.0, 1.0],
-            'L_Mystery':        [0.28,   0.2000,  7.0,    1.0,    1.15,    0.28,   0.85,   0.92,   1.4125, 0.007,  0.028,  0.044,  0.5443, 22.725,  0.0041, 1.25,   1.4929, 1.0,    1.0,    1.0,    1.4929, 1.107,  1.6,    1.0,    0.6,    0.0,    0.08,   1.0,    1.0,    1.0,    120.0,    1.0,    14.0,    0.75,   1.0,    1.0,    1.0,    1.0907, 1.0,    1.0,    1.0, 1.0,    1.0, 1.0],
-            'L_PalauReef':      [0.3765, 0.0225, 12.0,    0.3669, 0.6107,  0.8587, 0.4377, 0.92,   0.577,  0.005,  0.028,  0.036,  0.4928, 24.3667, 0.2,    0.2744, 0.1419, 1.0,    1.0,    1.0,    0.1761, 0.9365, 1.6,    2.9283, 0.6,    0.0,    0.08,   1.0,    1.0,    1.0,    120.0,    1.0,    14.0,    0.75,   1.0,    1.0,    0.8613, 1.35,   1.0517, 0.205,  1.0, 1.0,    1.0, 0.4341],
-            'L_RhodosTemple':   [0.2,    0.2000, 12.0,    1.5605, 1.15,    1.0761, 2.6406, 0.92,   1.4125, 0.014,  0.062,  0.076,  0.3247, 22.2333, 0.0,    1.25,   0.9371, 1.0,    1.0,    1.0,    1.339,  1.0826, 2.0152, 1.7196, 0.6,    0.0,    0.08,   2.2239, 1.5689, 1.6911, 120.0,    1.4326, 14.0,    0.75,   1.0,    1.0,    1.0,    1.35,   1.0,    1.0,    1.0, 1.0,    1.0, 1.0],
-            'L_RockGate':       [0.4901, 0.0775, 12.0,    1.9472, 1.8463,  8.4674, 3.2,    0.92,   3.0,    0.018,  0.063,  0.1152, 0.4754, 23.8333, 0.0,    2.3843, 2.7926, 1.6126, 0.9917, 1.3726, 2.3309, 1.375,  2.3109, 1.0,    0.6,    0.0,    0.08,   1.0,    1.0,    1.0,    120.0,    1.0,    14.0,    0.75,   0.4126, 0.4335, 0.5639, 1.35,   1.005,  1.0983, 1.0, 1.0,    1.0, 1.0],
-            'L_TahitiIsland':   [0.7336, 0.0000, 12.0,    1.0,    1.15,   10.5978, 2.2,    0.74,   3.0,    0.0399, 0.2196, 0.3877, 0.4596, 34.9,    0.0,    1.6193, 2.8867, 1.0961, 1.2474, 1.2735, 2.0316, 2.1539, 2.4935, 0.6848, 0.6,    0.0341, 0.1576, 0.7109, 1.0,    1.0,    120.0,    1.0,    14.0,    0.75,   0.7152, 0.8404, 0.7361, 1.35,   2.5,    1.665,  1.0, 1.0,    1.0, 1.0],
+            'L_AfricaReef':     [0.6119, 0.2000,   6.0,     1.0,    1.0646,  2.6413,  0.6,    0.92,   3.0,    0.018,  0.0659, 0.052,    0.6992,   36.9,      0.1529,   3.0,      1.1509,   0.9657,  1.0,    0.9396, 1.0141,   1.4235,   2.2065,   1.337,    1.1754,   0.0746,   0.2764,   2.8239, 1.0,      1.0,      120.0,      1.7196,    0.0,      2.0,      1.0,    1.5396, 1.0,    1.35,     0.2,    0.2,    1.0,     1.0,      1.0, 1.6866],
+            'L_AjantaTemple':   [0.5226, 0.1210,  12.0,     1.5437, 1.3588,  6.471,   3.0,    0.92,   3.0,    0.001,  0.056,  0.043,    0.757,    28.366667, 0.0943,   2.6112,   1.0654,   1.0,     1.0,    1.0,    0.3728,   1.0745,   1.9543,   1.0,      0.6,      0.0,      0.08,     2.3283, 1.0,      1.0,      149.2754,   2.1022,   14.0,      0.75,     0.3291, 0.5952, 0.3239, 1.35,     0.9583, 1.545,  1.0,     1.0,      1.0, 1.0],
+            'L_AustraliaReef':  [0.2,    0.0000,   7.5,     1.0,    1.0814,  0.0,     0.5884, 0.58,   0.802,  0.005,  0.032,  0.0486,   0.4658,   21.9667,   0.0,      0.1,      1.0654,   2.0,     0.5065, 0.4909, 0.065,    0.9284,   0.3109,   1.8848,   0.4275,   0.808,    0.08,     2.6761, 0.1,      1.3389,   273.3333,   2.0674,   14.0,      0.75,     0.8039, 0.8196, 0.6943, 1.35,     1.9717, 0.865,  1.0,     1.0,      1.0, 1.0],
+            'L_CaliforniaBeach':[1.1,    0.2000,   9.0,     1.0,    1.15,    6.6,     1.5,    0.92,   1.4125, 0.035,  0.14,   0.125,    0.74,     22.725,    0.0,      1.25,     1.75,     1.0,     1.0,    1.0,    1.75,     0.676812, 1.6,      1.0,      0.6,      0.0,      0.08,     1.0,    1.0,      1.0,      120.0,      1.0,       0.0,      2.0,      1.0,    1.0,    1.0,    1.35,     1.0,    1.0,    1.0,     1.0,      1.0, 0.921667],
+            'L_CaribicReef':    [1.1,    0.2000,  12.0,     1.0,    1.15,    6.3,     1.813,  0.8978, 1.2159, 0.0239, 0.1611, 0.1923,   0.5808,   63.125,    0.0126,   1.25,     0.3728,   1.0,     1.0,    1.0,    0.1847,   0.7499,   1.6,      1.5283,   1.1522,   0.0,      0.1228,   1.7978, 0.7451,   1.245,    120.0,      1.0,       0.0,      1.042,    1.0,    1.0074, 1.0,    1.35,     1.0,    1.0,    1.0,     0.6996,   1.0, 0.4089],
+            'L_CaribicWreck':   [0.6281, 0.2000,  18.0,     1.0,    1.15,    6.684783,1.6,    0.92,   2.6449, 0.012,  0.0424, 0.1297,   0.423804, 27.1667,   0.0271,   0.9721,   0.672065, 1.0,     1.0,    1.0,    1.133804, 1.0988,   2.5457,   1.6761,   0.6,      0.0,      0.08,     1.0,    1.0,      1.0,      120.0,      1.0,       0.0,      2.0,      1.0,    1.0,    1.1326, 1.569565, 1.0,    0.525,  1.0,     1.0,      1.0, 1.0],
+            'L_CrackCanyon':    [0.8716, 0.1268,  12.9652,  1.1822, 1.15,    0.0,     0.0,    0.9529, 0.7956, 0.01,   0.026,  0.0572,   0.668877, 28.766667, 0.023043, 1.1822,   0.1505,   1.0,     1.0,    1.0,    0.1163,   1.058261, 1.6,      1.7457,   0.2826,   0.0,      0.217,    2.0761, 0.7956,   1.0,      267.536232, 2.25,      0.0,      1.088406, 1.0,    0.9917, 1.0,    0.8635,   0.3583, 0.2183, 0.80913, 0.741304, 1.0, 0.3837],
+            'L_CubaCaves':      [0.72,   0.2000,  12.0,     1.0,    1.15,    6.2,     2.6,    0.92,   1.4125, 0.012,  0.078,  0.1,      0.4789,   25.3,      0.0,      1.25,     0.7747,   1.0,     1.0,    1.0,    0.2531,   0.6362,   1.6,      1.0,      0.6,      0.0,      0.1214,   2.2761, 0.3837,   2.9276,   120.0,      1.0,      14.0,      0.75,     1.0,    1.0,    1.0,    1.35,     1.0,    0.2,    1.0,     1.0,      1.0, 1.0],
+            'L_FloridaPlatform':[0.2,    0.0000,  18.0,     1.0898, 0.4173,  0.2065,  0.2058, 0.8341, 0.4005, 0.007,  0.026,  0.048,    0.4183,   11.9667,   0.0068,   0.1,      0.0821,   0.4335,  0.5222, 0.3291, 0.1248,   0.7499,   1.05,     1.3022,   0.6,      0.0,      0.1286,   1.2065, 1.0,      0.8146,    86.6667,   0.8848,   14.0,      0.75,     0.2874, 0.3448, 0.4543, 1.35,     1.0,    1.0,    1.0,     1.0,      1.0, 1.0],
+            'L_HawaiiWreck':    [0.8959, 0.1848,   7.5,     2.1573, 1.15,    6.4674,  1.7478, 0.92,   2.8466, 0.0075, 0.0225, 0.0486,   1.0,      23.1667,   0.0,      0.182,    0.5695,   1.4248,  0.9448, 0.5796, 0.9884,   1.1313,   1.7283,   0.9891,   2.0,      0.5123,   0.3591,   1.8761, 0.6863,   0.8459,   120.0,      1.0,       0.0,      1.6855,   0.997,  1.0,    1.1326, 1.1151,   1.6983, 0.305,  1.0,     1.0,      1.0, 1.0],
+            'L_MontereyReef':   [0.7,    0.2000,  12.0,     1.0,    1.15,    6.0,     2.8,    0.92,   3.0,    0.016,  0.075,  0.1239,   0.6303,   50.0,      0.1732,   3.0,      1.75,     1.837,   2.0,    1.357,  1.5442,   1.4154,   1.6674,   1.3196,   1.4826,   1.0,      0.262,    1.9891, 1.0,      1.0,      120.0,      1.0,      14.0,      0.75,     1.0,    1.0,    1.0,    1.5533,   1.0,    0.2,    1.0,     1.0,      1.0, 1.0],
+            'L_Mystery':        [0.28,   0.2000,   7.0,     1.0,    1.15,    0.28,    0.85,   0.92,   1.4125, 0.007,  0.028,  0.044,    0.5443,   22.725,    0.0041,   1.199058, 1.4929,   1.0,     1.0,    1.0,    1.4929,   1.106957, 1.6,      1.0,      0.6,      0.0,      0.08,     1.0,    1.0,      1.0,      120.0,      1.0,       3.782609, 0.75,     1.0,    1.0,    1.0,    1.0907,   1.0,    1.0,    1.0,     1.0,      1.0, 1.745435],
+            'L_PalauReef':      [0.3765, 0.0225,  12.0,     0.3669, 0.6107,  0.8587,  0.4377, 0.92,   0.577,  0.005,  0.028,  0.036,    0.4928,   24.3667,   0.2,      0.2744,   0.1419,   1.0,     1.0,    1.0,    0.1761,   0.9365,   1.6,      2.9283,   0.6,      0.0,      0.08,     1.0,    1.0,      1.0,      120.0,      1.0,      14.0,      0.75,     1.0,    1.0,    0.8613, 1.35,     1.0517, 0.205,  1.0,     1.0,      1.0, 0.4341],
+            'L_RhodosTemple':   [0.2,    0.2000,  12.0,     1.5605, 1.15,    1.0761,  2.6406, 0.92,   1.4125, 0.014,  0.062,  0.076,    0.3247,   22.2333,   0.0,      0.1,      0.9371,   1.0,     1.0,    1.0,    1.339,    1.0826,   2.006522, 1.7196,   0.537681, 0.506522, 0.08,     3.0,    0.198768, 2.990217, 120.0,      1.032609, 14.0,      0.75,     1.0,    1.0,    1.0,    1.35,     1.0,    1.0,    1.0,     1.0,      1.0, 1.0],
+            'L_RockGate':       [0.4901, 0.0775,  12.0,     1.9472, 1.8463,  8.4674,  3.2,    0.92,   3.0,    0.018,  0.063,  0.1152,   0.4754,   23.8333,   0.0,      2.3843,   2.7926,   1.6126,  0.9917, 1.3726, 2.3309,   1.375,    2.3109,   1.0,      0.6,      0.0,      0.08,     1.0,    1.0,      1.0,      120.0,      1.0,      14.0,      0.75,     0.4126, 0.4335, 0.5639, 1.35,     1.005,  1.0983, 1.0,     1.0,      1.0, 1.0],
+            'L_TahitiIsland':   [0.7336, 0.028261,12.0,     1.0,    1.15,   10.5978,  2.2,    0.74,   3.0,    0.0399, 0.2196, 0.306522, 0.597283, 36.9,      0.022464, 3.0,      3.0,      1.28913, 1.2474, 1.2735, 2.459167, 2.1539,   2.4935,   1.006522, 1.54058,  0.103623, 0.180797, 0.7109, 1.0,      1.0,      120.0,      1.0,       0.0,      2.0,      0.7152, 0.8404, 0.7361, 3.0,      2.5,    1.665,  1.0,     1.0,      1.0, 2.11529],
         }
         _bk_has, _bk_vals = [], []
         for _k in _dk:

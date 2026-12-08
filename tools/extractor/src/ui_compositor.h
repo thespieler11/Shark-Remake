@@ -640,8 +640,10 @@ inline void render_ui_frame(ImageRGBA& canvas, UiAssetCache& cache, const UiNode
     if (cw * 2 > w) cw = std::max(1, w / 2);
     if (ch * 2 > h) ch = std::max(1, h / 2);
 
-    if (inside) {
-        blit_tiled(canvas, *inside, x0 + cw / 2, y0 + ch / 2, std::max(1, w - cw), std::max(1, h - ch), true, true);
+    if (inside && w > 2 * cw && h > 2 * ch) {
+        // Corner, hline, and vline textures already include the uniform translucent interior fill
+        // out to (cw, ch), so tile `inside` strictly inside [cw, w-cw) x [ch, h-ch) with ZERO double-alpha overlap!
+        blit_tiled(canvas, *inside, x0 + cw, y0 + ch, w - 2 * cw, h - 2 * ch, true, true);
     }
     if (hline && hline->height >= 2) {
         int hh = int(hline->height) / 2;
@@ -745,7 +747,18 @@ inline bool compose_ui_menu_texture(const VirtualFS& vfs,
                         sp += lbl.size();
                     }
                 }
-                render_pml_into_rect(out_img, cache, pml, 0, 0, int(out_w), int(out_h), st != 'n');
+                int bw = std::max(1, int(std::lround(n.x1 - n.x0)));
+                int bh = std::max(1, int(std::lround(n.y1 - n.y0)));
+                int rx = 0, ry = 0, rw = int(out_w), rh = int(out_h);
+                if (int(out_h) > bh * 3 / 2 && bh >= 16) {
+                    // Button texture box is taller than the button's actual label rect (e.g. mequip b12..b15:
+                    // 211x176 card box vs 159x24 top tab bar at y=4..28) -> keep header text strictly in top tab!
+                    rw = std::min(int(out_w), bw);
+                    rh = std::min(int(out_h), bh);
+                    rx = (int(out_w) - rw) / 2;
+                    ry = 4;
+                }
+                render_pml_into_rect(out_img, cache, pml, rx, ry, rw, rh, st != 'n');
             }
         };
         const UiNode* fallback_btn = nullptr;

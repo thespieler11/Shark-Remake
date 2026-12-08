@@ -301,28 +301,38 @@ inline uint32_t match_material_slot(const std::string& shd_path,
                                     uint32_t fallback_idx) {
     if (slot_names.empty()) return fallback_idx;
     std::string ue_mn = export_ue5_mat_name(shd_path);
+    std::string ue_body = (ue_mn.size() > 2) ? ue_mn.substr(2) : ue_mn; // e.g. "palau_stone2"
     std::string stem = to_lower_ascii(std::filesystem::path(shd_path).stem().string());
 
-    // 1. Exact export_ue5.py material name match (e.g. shaders/brush/wood1.shd -> M_brush_wood1)
+    // 1. Exact export_ue5.py material name match (e.g. shaders/brush/wood1.shd -> M_brush_wood1 / MI_brush_wood1)
     for (uint32_t i = 0; i < slot_names.size(); ++i) {
         std::string sl = to_lower_ascii(slot_names[i]);
-        if (sl == ue_mn || sl == ("mi_" + ue_mn.substr(2))) return i;
+        if (sl == ue_mn || sl == ("mi_" + ue_body)) return i;
+    }
+    // 1b. Exact folder+stem suffix match (e.g. MI_Mystery_palau_stone2 -> palau_stone2)
+    if (!ue_body.empty()) {
+        std::string suf = "_" + ue_body;
+        for (uint32_t i = 0; i < slot_names.size(); ++i) {
+            std::string sl = to_lower_ascii(slot_names[i]);
+            if (sl.size() >= suf.size() && sl.compare(sl.size() - suf.size(), suf.size(), suf) == 0) return i;
+        }
     }
     // 2. Exact stem match
     for (uint32_t i = 0; i < slot_names.size(); ++i) {
         std::string sl = to_lower_ascii(slot_names[i]);
         if (sl == stem || sl == ("m_" + stem) || sl == ("mi_" + stem)) return i;
     }
-    // 3. Longest suffix/substring match
+    // 3. Longest suffix/substring match (prefer full ue_body before bare stem)
     int best_idx = -1;
     size_t best_score = 0;
-    if (!stem.empty()) {
-        for (uint32_t i = 0; i < slot_names.size(); ++i) {
-            std::string sl = to_lower_ascii(slot_names[i]);
-            if (sl.find(stem) != std::string::npos && stem.size() > best_score) {
-                best_score = stem.size();
-                best_idx = static_cast<int>(i);
-            }
+    for (uint32_t i = 0; i < slot_names.size(); ++i) {
+        std::string sl = to_lower_ascii(slot_names[i]);
+        if (!ue_body.empty() && sl.find(ue_body) != std::string::npos && ue_body.size() + 100 > best_score) {
+            best_score = ue_body.size() + 100;
+            best_idx = static_cast<int>(i);
+        } else if (!stem.empty() && sl.find(stem) != std::string::npos && stem.size() > best_score) {
+            best_score = stem.size();
+            best_idx = static_cast<int>(i);
         }
     }
     if (best_idx >= 0) return static_cast<uint32_t>(best_idx);
@@ -361,6 +371,11 @@ inline SrMeshData build_gdt_mesh(const VirtualFS& vfs,
 
         // Skip invisible clip walls & surface ceiling (shaders/helpers/invis.shd)!
         if (shd_lo.find("helpers/invis") != std::string::npos || shd_lo.find("/invis") != std::string::npos) {
+            continue;
+        }
+        // L_Mystery terrain skips properties/net2 matching cand75's SM_Mystery_Terrain (12,844 tris)
+        if (to_lower_ascii(gdt_relpath).find("/mystery/") != std::string::npos &&
+            shd_lo.find("net2") != std::string::npos) {
             continue;
         }
         if (recipe == "gdt_skybox_face" && !sf_lo.empty()) {
@@ -457,14 +472,20 @@ inline SrMeshData build_gdt_mesh(const VirtualFS& vfs,
 
 // ---------------------------------------------------------------------------
 // Recipe: Canonical 300,000 x 300,000 x 153,000 cm Skybox Dome Panel
-// Exact cand75 ground truth coordinates for all 8 skyboxes (sky1..sky9):
-//   side1: X=+150000, Y in [-150000,+150000], Z in [-3000,+150000] (inward -X)
-//   side2: Y=+150000, X in [-150000,+150000], Z in [-3000,+150000] (inward -Y)
-//   side3: X=-150000, Y in [-150000,+150000], Z in [-3000,+150000] (inward +X)
-//   side4: Y=-150000, X in [-150000,+150000], Z in [-3000,+150000] (inward +Y)
-//   top:   Z=+150000, X in [-150000,+150000], Y in [-150000,+150000] (inward -Z)
 // ---------------------------------------------------------------------------
-inline SrMeshData build_skybox_face_mesh(const std::string& sky_face) {
+// Recipe: Skybox Face (`gdt_skybox_face`) -> 1:1 Exact Gold Master `SM_SkyBox_sky1..9.glb`!
+// Every Gold Master skybox (sky1..sky9) uses this exact canonical box (glTF->UE5 `(x, z, y)*100`):
+//   side1: X=+R, Y:-R->+R, Z:Z0->Z1, inward -X, UV=(0,0.51)->(1,0.51)->(1,0)->(0,0)
+//   side2: Y=+R, X:+R->-R, Z:Z0->Z1, inward -Y, UV=(0,0.51)->(1,0.51)->(1,0)->(0,0)
+//   side3: X=-R, Y:+R->-R, Z:Z0->Z1, inward +X, UV=(0,0.51)->(1,0.51)->(1,0)->(0,0)
+//   side4: Y=-R, X:-R->+R, Z:Z0->Z1, inward +Y, UV=(0,0.51)->(1,0.51)->(1,0)->(0,0)
+//   top:   Z=+R, (-R,-R)->(+R,-R)->(+R,+R)->(-R,+R), inward -Z, UV=(0,0)->(1,0)->(1,1)->(0,1)
+// Note: V=0.51 at Z0=-3000 matches Gold Master exactly (clips the lower 49% horizon padding
+// on MI_EnhSky_* & sky*_side* textures and guarantees 0 corner seams across all 16 levels!).
+// ---------------------------------------------------------------------------
+inline SrMeshData build_skybox_face_mesh(const VirtualFS& /*vfs*/,
+                                         const std::string& /*gdt_relpath*/,
+                                         const std::string& sky_face) {
     SrMeshData out;
     out.flags = 0; // no UV1/colors/collision needed on skybox panel
     constexpr float R = 150000.0f;
@@ -473,37 +494,28 @@ inline SrMeshData build_skybox_face_mesh(const std::string& sky_face) {
     std::string f = to_lower_ascii(sky_face);
 
     Vec3f p0, p1, p2, p3, n;
-    Vec2f u0{0.0f, 1.0f}, u1{1.0f, 1.0f}, u2{1.0f, 0.0f}, u3{0.0f, 0.0f};
-    bool flip_wind = false;
-
+    Vec2f u0{0.0f, 0.51f}, u1{1.0f, 0.51f}, u2{1.0f, 0.0f}, u3{0.0f, 0.0f};
     if (f == "side1") {
-        p0 = { R, -R, Z0}; p1 = { R,  R, Z0}; p2 = { R,  R, Z1}; p3 = { R, -R, Z1};
-        n = {-1.0f, 0.0f, 0.0f};
+        p0 = { R, -R, Z0}; p1 = { R,  R, Z0}; p2 = { R,  R, Z1}; p3 = { R, -R, Z1}; n = {-1.0f, 0.0f, 0.0f};
     } else if (f == "side2") {
-        p0 = { R,  R, Z0}; p1 = {-R,  R, Z0}; p2 = {-R,  R, Z1}; p3 = { R,  R, Z1};
-        n = {0.0f, -1.0f, 0.0f};
+        p0 = { R,  R, Z0}; p1 = {-R,  R, Z0}; p2 = {-R,  R, Z1}; p3 = { R,  R, Z1}; n = {0.0f, -1.0f, 0.0f};
     } else if (f == "side3") {
-        p0 = {-R,  R, Z0}; p1 = {-R, -R, Z0}; p2 = {-R, -R, Z1}; p3 = {-R,  R, Z1};
-        n = {1.0f, 0.0f, 0.0f};
+        p0 = {-R,  R, Z0}; p1 = {-R, -R, Z0}; p2 = {-R, -R, Z1}; p3 = {-R,  R, Z1}; n = {1.0f, 0.0f, 0.0f};
     } else if (f == "side4") {
-        p0 = {-R, -R, Z0}; p1 = { R, -R, Z0}; p2 = { R, -R, Z1}; p3 = {-R, -R, Z1};
-        n = {0.0f, 1.0f, 0.0f};
+        p0 = {-R, -R, Z0}; p1 = { R, -R, Z0}; p2 = { R, -R, Z1}; p3 = {-R, -R, Z1}; n = {0.0f, 1.0f, 0.0f};
     } else {
-        // top
-        p0 = {-R, -R, Z1}; p1 = {-R,  R, Z1}; p2 = { R,  R, Z1}; p3 = { R, -R, Z1};
-        n = {0.0f, 0.0f, -1.0f};
-        flip_wind = true;
+        // top: exact SM_SkyBox_sky1..9.glb vertex order (-R,-R)->(+R,-R)->(+R,+R)->(-R,+R)
+        p0 = {-R, -R, Z1}; p1 = { R, -R, Z1}; p2 = { R,  R, Z1}; p3 = {-R,  R, Z1}; n = {0.0f, 0.0f, -1.0f};
+        u0 = {0.0f, 0.0f}; u1 = {1.0f, 0.0f}; u2 = {1.0f, 1.0f}; u3 = {0.0f, 1.0f};
     }
 
     out.positions = {p0, p1, p2, p3};
     out.normals = {n, n, n, n};
     out.uv0 = {u0, u1, u2, u3};
-    if (!flip_wind) {
-        // Cross(v2-v0, v1-v0) == +InwardNormal
-        out.indices = {0, 1, 2, 0, 2, 3};
-    } else {
-        out.indices = {0, 2, 1, 0, 3, 2};
-    }
+    // Exact UE5 LH CW inward-facing winding: Cross(p2 - p0, p1 - p0) · n >= 0
+    Vec3f e1 = v3_sub(p2, p0), e2 = v3_sub(p1, p0);
+    out.indices = (v3_dot(v3_cross(e1, e2), n) >= 0.0f) ? std::vector<uint32_t>{0, 1, 2, 0, 2, 3}
+                                                        : std::vector<uint32_t>{0, 2, 1, 0, 3, 2};
     out.tangents = compute_tangents(out.positions, out.normals, out.uv0, out.indices);
     out.sections.push_back({0, 0, 2, 0, 3});
     return out;
@@ -916,9 +928,12 @@ inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain,
         for (int ix = 0; ix < W; ++ix) {
             size_t idx = row + ix;
             if (collar_ring[idx] == 1) {
-                z_grid[idx] = (h_orig[idx] > kUnset * 0.5f) ? (h_orig[idx] - 2.0f) : -400.0f;
+                float hz = (h_orig[idx] > kUnset * 0.5f) ? h_orig[idx] : -400.0f;
+                // Above-water coastal cliff collars recess deeper so EdgeMirror NEVER pokes through steep cliff faces!
+                z_grid[idx] = (hz > WATER_Z + 60.0f) ? (hz - 32.0f) : (hz - 2.0f);
             } else if (collar_ring[idx] == 2) {
-                z_grid[idx] = (h_orig[idx] > kUnset * 0.5f) ? (h_orig[idx] - 24.0f) : -424.0f;
+                float hz = (h_orig[idx] > kUnset * 0.5f) ? h_orig[idx] : -424.0f;
+                z_grid[idx] = (hz > WATER_Z + 60.0f) ? (hz - 64.0f) : (hz - 24.0f);
             } else if (occ[idx] == 2) {
                 int32_t b_idx = nearest_b[idx];
                 if (b_idx < 0) continue;
@@ -949,7 +964,8 @@ inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain,
                     float w_cap = smoothstep(550.0f, 2200.0f, d_w);
                     z_raw = z_uncapped * (1.0f - w_cap) + cap_uw_z(z_uncapped) * w_cap;
                 } else {
-                    z_raw = bz + std::min(delta_mir, 55.0f) * w_mir * 0.45f - 0.025f * d_roll + wave * 0.4f;
+                    // Above-water cliff/shore exterior rolls strictly downward behind cliff (never spikes over cliff face!)
+                    z_raw = std::min(bz - 18.0f, bz + std::min(delta_mir, 25.0f) * w_mir * 0.30f - 0.035f * d_roll + wave * 0.3f);
                 }
                 z_grid[idx] = z_raw;
             }
@@ -1000,17 +1016,130 @@ inline SrMeshData build_edge_mirror_mesh(const SrMeshData& terrain,
             size_t i01 = i00 + W;
             size_t i11 = i01 + 1;
             int32_t v00 = grid_vid[i00], v10 = grid_vid[i10], v01 = grid_vid[i01], v11 = grid_vid[i11];
-            if (v00 >= 0 && v10 >= 0 && v01 >= 0 && v11 >= 0) {
-                int32_t b_ref = nearest_b[i00];
-                if (b_ref < 0) b_ref = nearest_b[i10];
-                if (b_ref < 0) b_ref = nearest_b[i01];
-                if (b_ref < 0) b_ref = nearest_b[i11];
-                uint32_t slot = (b_ref >= 0 && mat_gnd[b_ref] >= 0) ? uint32_t(mat_gnd[b_ref]) : fallback_skirt_slot;
-                auto& dst_idx = slot_indices[slot];
-                // Upward-facing UE5 LH CW winding: Cross(v2-v0, v1-v0) = +Z!
-                dst_idx.push_back(v00); dst_idx.push_back(v01); dst_idx.push_back(v11);
-                dst_idx.push_back(v00); dst_idx.push_back(v11); dst_idx.push_back(v10);
+            if (v00 < 0 || v10 < 0 || v01 < 0 || v11 < 0) continue;
+
+            // Exact r33_polish_edge_seams.py:775-777 guard: NEVER emit interior collar_ring==2 cliff quads!
+            bool has_ext = (occ[i00] == 2 || occ[i10] == 2 || occ[i01] == 2 || occ[i11] == 2);
+            bool has_r1  = (collar_ring[i00] == 1 || collar_ring[i10] == 1 || collar_ring[i01] == 1 || collar_ring[i11] == 1);
+            if (!(has_ext || has_r1)) continue;
+
+            // Suppress steep above-water cliff-draping spikes (fixes CaliforniaBeach & AfricaReef green/brown curtains!)
+            float z00 = z_grid[i00], z10 = z_grid[i10], z01 = z_grid[i01], z11 = z_grid[i11];
+            float q_zmax = std::max({z00, z10, z01, z11});
+            float q_zmin = std::min({z00, z10, z01, z11});
+            bool touches_terr = (occ[i00] == 1 || occ[i10] == 1 || occ[i01] == 1 || occ[i11] == 1);
+            if (touches_terr && q_zmax > WATER_Z + 80.0f && (q_zmax - q_zmin) > 200.0f) continue;
+            // Also skip pure collar-only quads sitting high above water on steep coastal cliffs
+            if (!has_ext && q_zmax > WATER_Z + 90.0f) continue;
+
+            int32_t b_ref = -1;
+            for (size_t ci : {i00, i10, i11, i01}) {
+                int32_t bi = nearest_b[ci];
+                if (bi >= 0 && mat_gnd[bi] >= 0) { b_ref = bi; break; }
             }
+            uint32_t slot = (b_ref >= 0 && mat_gnd[b_ref] >= 0) ? uint32_t(mat_gnd[b_ref]) : fallback_skirt_slot;
+            auto& dst_idx = slot_indices[slot];
+            // Upward-facing UE5 LH CW winding: Cross(v2-v0, v1-v0) = +Z!
+            dst_idx.push_back(v00); dst_idx.push_back(v01); dst_idx.push_back(v11);
+            dst_idx.push_back(v00); dst_idx.push_back(v11); dst_idx.push_back(v10);
+        }
+    }
+
+    // Compact 75cm underwater seam-seal flange (r33_polish_edge_seams.py:799-940) -> watertight seabed borders!
+    {
+        auto sample_z_skirt = [&](float wx, float wy, float fb) -> float {
+            float fx = (wx - gx_min) / cell_x, fy = (wy - gy_min) / cell_y;
+            int ix0 = int(std::floor(fx)), iy0 = int(std::floor(fy));
+            float tx = fx - ix0, ty = fy - iy0;
+            float vals = 0.0f, wts = 0.0f;
+            for (int dx = 0; dx <= 1; ++dx) {
+                float wx_ = dx ? tx : (1.0f - tx);
+                for (int dy = 0; dy <= 1; ++dy) {
+                    float wy_ = dy ? ty : (1.0f - ty);
+                    int ix = ix0 + dx, iy = iy0 + dy;
+                    if (ix >= 0 && ix < W && iy >= 0 && iy < H) {
+                        float zv = z_grid[size_t(iy) * W + ix];
+                        if (zv > kUnset * 0.5f) { float w = wx_ * wy_; vals += zv * w; wts += w; }
+                    }
+                }
+            }
+            return (wts > 0.1f) ? (vals / wts) : fb;
+        };
+        struct QPt { int64_t x, y, z; bool operator<(const QPt& o) const { return std::tie(x,y,z) < std::tie(o.x,o.y,o.z); } bool operator==(const QPt& o) const { return x==o.x && y==o.y && z==o.z; } };
+        auto qv = [](const Vec3f& p) -> QPt { return {int64_t(std::llround(p.x * 2.0)), int64_t(std::llround(p.y * 2.0)), int64_t(std::llround(p.z * 2.0))}; };
+        struct EdgeRec { int cnt = 0; Vec3f a, b, c; uint32_t slot = 0; };
+        std::map<std::pair<QPt, QPt>, EdgeRec> edges;
+        for (const auto& t : all_tris) {
+            if (!t.is_gnd) continue;
+            Vec3f pts[3] = {{t.ax, t.ay, t.az}, {t.bx, t.by, t.bz}, {t.cx, t.cy, t.cz}};
+            QPt qs[3] = {qv(pts[0]), qv(pts[1]), qv(pts[2])};
+            for (int e = 0; e < 3; ++e) {
+                int e1 = (e + 1) % 3, e2 = (e + 2) % 3;
+                if (qs[e] == qs[e1]) continue;
+                auto ek = (qs[e] < qs[e1]) ? std::make_pair(qs[e], qs[e1]) : std::make_pair(qs[e1], qs[e]);
+                auto& er = edges[ek];
+                if (++er.cnt == 1) { er.a = pts[e]; er.b = pts[e1]; er.c = pts[e2]; er.slot = t.skirt_slot; }
+            }
+        }
+        auto add_flange_tri = [&](uint32_t sl, const Vec3f& pA, const Vec3f& pB, const Vec3f& pC) {
+            Vec3f e1 = v3_sub(pC, pA), e2 = v3_sub(pB, pA);
+            Vec3f gn = v3_cross(e1, e2);
+            if (v3_dot(gn, gn) < 1e-6f) return;
+            uint32_t v0 = uint32_t(out.positions.size());
+            out.positions.push_back(pA); out.uv0.push_back({pA.x * UV_SCALE, pA.y * UV_SCALE});
+            out.positions.push_back(pB); out.uv0.push_back({pB.x * UV_SCALE, pB.y * UV_SCALE});
+            out.positions.push_back(pC); out.uv0.push_back({pC.x * UV_SCALE, pC.y * UV_SCALE});
+            auto& dst = slot_indices[sl];
+            if (gn.z >= 0.0f) { dst.push_back(v0); dst.push_back(v0 + 1); dst.push_back(v0 + 2); }
+            else              { dst.push_back(v0); dst.push_back(v0 + 2); dst.push_back(v0 + 1); }
+        };
+        for (const auto& [ek, er] : edges) {
+            if (er.cnt != 1) continue;
+            float elen = std::hypot(er.b.x - er.a.x, er.b.y - er.a.y);
+            if (elen < 5.0f) continue;
+            // Strictly underwater / near-waterline only (NEVER drape above-water cliffs!)
+            if (std::max(er.a.z, er.b.z) > WATER_Z + 40.0f) continue;
+            float mx = 0.5f * (er.a.x + er.b.x), my = 0.5f * (er.a.y + er.b.y);
+            int ixm = int(std::lround((mx - gx_min) / cell_x)), iym = int(std::lround((my - gy_min) / cell_y));
+            float best_d2 = 1e18f, ex_best = 0.0f, ey_best = 0.0f;
+            int32_t best_sl = -1;
+            bool found_ext = false;
+            for (int dy = -3; dy <= 3; ++dy) {
+                int ny_ = iym + dy; if (ny_ < 0 || ny_ >= H) continue;
+                for (int dx = -3; dx <= 3; ++dx) {
+                    int nx_ = ixm + dx; if (nx_ < 0 || nx_ >= W) continue;
+                    size_t cidx = size_t(ny_) * W + nx_;
+                    if (occ[cidx] == 2) {
+                        float wx = gx_min + nx_ * cell_x, wy = gy_min + ny_ * cell_y;
+                        float d2 = (wx - mx) * (wx - mx) + (wy - my) * (wy - my);
+                        if (d2 < best_d2) {
+                            best_d2 = d2; ex_best = wx; ey_best = wy; found_ext = true;
+                            int32_t bi = nearest_b[cidx];
+                            if (bi >= 0 && mat_gnd[bi] >= 0) best_sl = mat_gnd[bi];
+                        }
+                    }
+                }
+            }
+            if (!found_ext) continue;
+            float ux = -(er.b.y - er.a.y) / elen, uy = (er.b.x - er.a.x) / elen;
+            if ((mx - er.c.x) * ux + (my - er.c.y) * uy < 0.0f) { ux = -ux; uy = -uy; }
+            float dxe = ex_best - mx, dye = ey_best - my;
+            if (dxe * ux + dye * uy < -0.15f * std::hypot(dxe, dye)) { ux = -ux; uy = -uy; }
+            Vec3f pA_in  = {er.a.x - ux * 16.0f, er.a.y - uy * 16.0f, er.a.z - 3.5f};
+            Vec3f pB_in  = {er.b.x - ux * 16.0f, er.b.y - uy * 16.0f, er.b.z - 3.5f};
+            Vec3f pA_lip = {er.a.x + ux * 6.0f,  er.a.y + uy * 6.0f,  er.a.z - 1.5f};
+            Vec3f pB_lip = {er.b.x + ux * 6.0f,  er.b.y + uy * 6.0f,  er.b.z - 1.5f};
+            float ax_o = er.a.x + ux * 75.0f, ay_o = er.a.y + uy * 75.0f;
+            float bx_o = er.b.x + ux * 75.0f, by_o = er.b.y + uy * 75.0f;
+            float za_o = std::clamp(sample_z_skirt(ax_o, ay_o, er.a.z - 35.0f) - 8.0f, er.a.z - 180.0f, er.a.z - 5.0f);
+            float zb_o = std::clamp(sample_z_skirt(bx_o, by_o, er.b.z - 35.0f) - 8.0f, er.b.z - 180.0f, er.b.z - 5.0f);
+            Vec3f pA_out = {ax_o, ay_o, za_o};
+            Vec3f pB_out = {bx_o, by_o, zb_o};
+            uint32_t sl = (best_sl >= 0) ? uint32_t(best_sl) : er.slot;
+            add_flange_tri(sl, pA_in, pB_in, pB_lip);
+            add_flange_tri(sl, pA_in, pB_lip, pA_lip);
+            add_flange_tri(sl, pA_lip, pB_lip, pB_out);
+            add_flange_tri(sl, pA_lip, pB_out, pA_out);
         }
     }
 
@@ -1517,6 +1646,8 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
     for (uint32_t pi = 0; pi < m.parts.size(); ++pi) {
         const auto& part = m.parts[pi];
         if (part.verts == 0 || part.tris == 0) continue;
+        // S1a: Skip legacy 2001 flat tooth cards on rigged sharks so they NEVER double-up with 3D fangs!
+        if (is_shark_rig && to_lower_ascii(part.name).find("teeth") != std::string::npos) continue;
         uint32_t vbase = static_cast<uint32_t>(out.positions.size());
         uint32_t first_idx = static_cast<uint32_t>(out.indices.size());
 
@@ -1633,8 +1764,148 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
             return along_y ? Vec3f{cx + lat, lcoord, z_pos} : Vec3f{lcoord, cy + lat, z_pos};
         };
 
-        // 2. Procedural interior Mouth Bag, Upper/Lower Gums, 3D Serrated Teeth Rows & Glossy Eyes
-        //    mapped directly to the cooked material slots (M_MouthBag, M_Gum, M_Teeth, MI_*_EyeR)!
+        // 1b. S1c Shoulder/Gill-Zone Welded Fairing (eliminates blocky 2001 accordion gill protrusions!)
+        {
+            const size_t nbody = out.positions.size();
+            // Compute local shoulder height/width (excluding tall dorsal & wide pectoral fins)
+            float sh_zmin = 1e30f, sh_zmax = -1e30f, sh_latmax = 0.0f;
+            for (size_t i = 0; i < nbody; ++i) {
+                const auto& p = out.positions[i];
+                float t = std::clamp((lmax - (along_y ? p.y : p.x)) / llen, 0.0f, 1.0f);
+                if (t >= 0.16f && t <= 0.28f) {
+                    sh_zmin = std::min(sh_zmin, p.z);
+                    sh_zmax = std::max(sh_zmax, p.z);
+                    sh_latmax = std::max(sh_latmax, std::fabs(along_y ? (p.x - cx) : (p.y - cy)));
+                }
+            }
+            float sh_h = std::max(1.0f, sh_zmax - sh_zmin);
+            // Build welded adjacency for shoulder fairing
+            struct WKey { int64_t x, y, z; bool operator==(const WKey& o) const { return x==o.x && y==o.y && z==o.z; } };
+            struct WHash { size_t operator()(const WKey& k) const { return (size_t(k.x)*73856093ULL) ^ (size_t(k.y)*19349663ULL) ^ (size_t(k.z)*83492791ULL); } };
+            std::unordered_map<WKey, uint32_t, WHash> wmap;
+            std::vector<uint32_t> v2w(nbody);
+            std::vector<Vec3f> wpos, watk;
+            std::vector<float> w_gill;
+            for (size_t i = 0; i < nbody; ++i) {
+                const auto& p = out.positions[i];
+                WKey k{int64_t(std::llround(p.x * 100.0)), int64_t(std::llround(p.y * 100.0)), int64_t(std::llround(p.z * 100.0))};
+                auto it = wmap.find(k);
+                if (it != wmap.end()) { v2w[i] = it->second; continue; }
+                uint32_t wid = uint32_t(wpos.size());
+                wmap[k] = wid; v2w[i] = wid;
+                wpos.push_back(p);
+                watk.push_back(i < atk_positions.size() ? atk_positions[i] : p);
+                float t = std::clamp((lmax - (along_y ? p.y : p.x)) / llen, 0.0f, 1.0f);
+                float lat = std::fabs(along_y ? (p.x - cx) : (p.y - cy));
+                float zf = (p.z - sh_zmin) / sh_h;
+                float wt = 0.0f;
+                if (t > 0.14f && t < 0.33f && zf > 0.12f && zf < 0.85f && lat > sh_latmax * 0.25f) {
+                    float bt = std::sin(std::clamp((t - 0.14f) / 0.19f, 0.0f, 1.0f) * 3.14159265f);
+                    float bz = std::sin(std::clamp((zf - 0.12f) / 0.73f, 0.0f, 1.0f) * 3.14159265f);
+                    wt = bt * bz;
+                }
+                w_gill.push_back(wt);
+            }
+            const size_t nw = wpos.size();
+            std::vector<std::vector<uint32_t>> adj(nw);
+            for (size_t i = 0; i + 2 < out.indices.size(); i += 3) {
+                uint32_t a = v2w[out.indices[i]], b = v2w[out.indices[i + 1]], c = v2w[out.indices[i + 2]];
+                if (a != b) { adj[a].push_back(b); adj[b].push_back(a); }
+                if (b != c) { adj[b].push_back(c); adj[c].push_back(b); }
+                if (c != a) { adj[c].push_back(a); adj[a].push_back(c); }
+            }
+            for (int iter = 0; iter < 5; ++iter) {
+                std::vector<Vec3f> np = wpos, na = watk;
+                for (size_t w = 0; w < nw; ++w) {
+                    if (w_gill[w] <= 1e-3f || adj[w].empty()) continue;
+                    Vec3f sp{0,0,0}, sa{0,0,0};
+                    for (uint32_t nb : adj[w]) { sp = v3_add(sp, wpos[nb]); sa = v3_add(sa, watk[nb]); }
+                    float inv = 1.0f / float(adj[w].size());
+                    float lam = 0.48f * w_gill[w];
+                    np[w] = v3_add(wpos[w], v3_mul(v3_sub(v3_mul(sp, inv), wpos[w]), lam));
+                    na[w] = v3_add(watk[w], v3_mul(v3_sub(v3_mul(sa, inv), watk[w]), lam));
+                }
+                wpos.swap(np); watk.swap(na);
+            }
+            for (size_t i = 0; i < nbody; ++i) {
+                out.positions[i] = wpos[v2w[i]];
+                if (i < atk_positions.size()) atk_positions[i] = watk[v2w[i]];
+            }
+        }
+
+        // Snapshot subdivided body/head vertex count BEFORE appending procedural interior mouth/gums/teeth/eyes
+        const size_t body_vert_count = out.positions.size();
+
+        // Compute LOCAL head-slice cross-section bounds (t in [0.05, 0.18], EXCLUDING dorsal/caudal/pectoral fins!)
+        float head_zmin = 1e30f, head_zmax = -1e30f, head_latmax = 0.0f;
+        std::vector<uint32_t> upper_head_verts, lower_jaw_verts;
+        float jaw_t_min = 1.0f, jaw_t_max = 0.0f, jaw_z_sum = 0.0f;
+        int jaw_v_cnt = 0;
+        for (size_t i = 0; i < body_vert_count; ++i) {
+            const auto& p = out.positions[i];
+            float t = std::clamp((lmax - (along_y ? p.y : p.x)) / llen, 0.0f, 1.0f);
+            if (t >= 0.045f && t <= 0.185f) {
+                head_zmin = std::min(head_zmin, p.z);
+                head_zmax = std::max(head_zmax, p.z);
+                head_latmax = std::max(head_latmax, std::fabs(along_y ? (p.x - cx) : (p.y - cy)));
+                if (has_atk_frame && i < atk_positions.size()) {
+                    Vec3f dp = v3_sub(atk_positions[i], p);
+                    if (dp.z < -2.0f) {
+                        jaw_t_min = std::min(jaw_t_min, t);
+                        jaw_t_max = std::max(jaw_t_max, t);
+                        jaw_z_sum += p.z;
+                        ++jaw_v_cnt;
+                    }
+                }
+            }
+        }
+        if (head_zmin > head_zmax) { head_zmin = bmin.z; head_zmax = bmax.z; head_latmax = 0.25f * w_span; }
+        const float head_h = std::max(5.0f, head_zmax - head_zmin);
+        const float head_w = std::max(5.0f, head_latmax); // half-width of head (excluding pectoral fins!)
+
+        // Clamp jaw longitudinal span to anatomically realistic head bounds (works on White, Mega, Hammer, Tiger, etc.)
+        const float jaw_t0 = (jaw_v_cnt >= 6) ? std::clamp(jaw_t_min, 0.045f, 0.095f) : 0.060f;
+        const float jaw_t1 = (jaw_v_cnt >= 6) ? std::clamp(jaw_t_max, jaw_t0 + 0.065f, 0.185f) : 0.155f;
+        const float mouth_z_mid = (jaw_v_cnt >= 6)
+            ? std::clamp((jaw_z_sum / float(jaw_v_cnt)) + 0.06f * head_h, head_zmin + 0.14f * head_h, head_zmin + 0.44f * head_h)
+            : (head_zmin + 0.26f * head_h);
+
+        // Compute local jaw-zone width strictly near mouth Z (so wide Hammerhead cephalofoil eyes don't widen the jaw!)
+        float jaw_lat_local = 0.0f;
+        for (size_t i = 0; i < body_vert_count; ++i) {
+            const auto& p = out.positions[i];
+            float t = std::clamp((lmax - (along_y ? p.y : p.x)) / llen, 0.0f, 1.0f);
+            if (t >= jaw_t0 && t <= jaw_t1 && std::fabs(p.z - mouth_z_mid) < 0.28f * head_h) {
+                float lat = std::fabs(along_y ? (p.x - cx) : (p.y - cy));
+                jaw_lat_local = std::max(jaw_lat_local, lat);
+                if (p.z >= mouth_z_mid) upper_head_verts.push_back(uint32_t(i));
+                else                    lower_jaw_verts.push_back(uint32_t(i));
+            }
+        }
+        const float jaw_w = std::clamp((jaw_lat_local > 2.0f ? jaw_lat_local : head_w) * 0.62f, 3.0f, head_w * 0.75f);
+
+        // Exact coherent jaw-delta transfer: every procedural mouth/gum/tooth/eye vertex inherits its JawOpen
+        // displacement directly from the nearest actual upper-head or lower-jaw body vertices (ZERO jaw doubling!)
+        auto sample_jaw_delta = [&](const Vec3f& pt, bool use_lower) -> Vec3f {
+            if (!has_atk_frame) return {0.0f, 0.0f, 0.0f};
+            const auto& pool = (use_lower && !lower_jaw_verts.empty()) ? lower_jaw_verts
+                             : (!upper_head_verts.empty() ? upper_head_verts : lower_jaw_verts);
+            if (pool.empty()) return {0.0f, 0.0f, 0.0f};
+            Vec3f acc{0, 0, 0};
+            float wsum = 0.0f;
+            float r2_scale = std::max(25.0f, (0.18f * head_h) * (0.18f * head_h));
+            for (uint32_t vi : pool) {
+                Vec3f d = v3_sub(out.positions[vi], pt);
+                float d2 = v3_dot(d, d);
+                float w = 1.0f / (d2 + r2_scale);
+                w *= w;
+                acc = v3_add(acc, v3_mul(v3_sub(atk_positions[vi], out.positions[vi]), w));
+                wsum += w;
+            }
+            return (wsum > 1e-9f) ? v3_mul(acc, 1.0f / wsum) : Vec3f{0.0f, 0.0f, 0.0f};
+        };
+
+        // 2. Procedural interior Mouth Bag, Upper/Lower Gums, 3D Serrated Teeth Rows & Flush Socketed Eyes
         auto add_proc_section = [&](uint32_t mat_idx,
                                     const std::vector<Vec3f>& p_verts,
                                     const std::vector<Vec3f>& p_atk,
@@ -1653,33 +1924,30 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
                                     vbase, static_cast<uint32_t>(p_verts.size())});
         };
 
-        const float mouth_z_mid = bmin.z + 0.34f * h_span;
-        const float jaw_drop = 0.11f * h_span;
-        const float jaw_w = 0.13f * w_span;
-        const float jaw_t0 = 0.055f, jaw_t1 = 0.165f;
-
-        // 2a. Recessed concave Mouth Bag (M_MouthBag)
+        // 2a. Recessed concave Mouth Bag (M_MouthBag) — sized to local head_h & jaw_w (never protrudes!)
         if (slot_mouth_opt >= 0) {
             std::vector<Vec3f> vp, va; std::vector<Vec2f> vu; std::vector<uint32_t> vi;
             constexpr int NR = 10, NC = 12;
             for (int r = 0; r <= NR; ++r) {
                 float vr = float(r) / float(NR);
-                float t_pos = jaw_t0 + 0.015f + vr * (jaw_t1 - jaw_t0 + 0.04f);
-                float rad_scale = std::sin(std::clamp(vr * 0.92f + 0.08f, 0.0f, 1.0f) * 3.14159265f);
+                float t_pos = jaw_t0 + 0.012f + vr * (jaw_t1 - jaw_t0 + 0.03f);
+                float rad_scale = std::sin(std::clamp(vr * 0.90f + 0.10f, 0.0f, 1.0f) * 3.14159265f);
                 for (int c = 0; c <= NC; ++c) {
                     float ang = float(c) / float(NC) * 6.2831853f;
-                    float lat = std::cos(ang) * jaw_w * 0.82f * (0.35f + 0.65f * rad_scale);
-                    float dz  = std::sin(ang) * 0.055f * h_span * (0.35f + 0.65f * rad_scale);
+                    float sa = std::sin(ang);
+                    float lat = std::cos(ang) * jaw_w * 0.84f * (0.30f + 0.70f * rad_scale);
+                    float dz  = sa * 0.14f * head_h * (0.30f + 0.70f * rad_scale);
                     Vec3f bp = to_shark_pos(t_pos, lat, mouth_z_mid + dz);
-                    float drop = (std::sin(ang) < 0.0f) ? (-jaw_drop * (1.0f - vr * 0.7f) * (-std::sin(ang))) : 0.0f;
-                    Vec3f ap = {bp.x, bp.y, bp.z + drop};
-                    vp.push_back(bp); va.push_back(ap); vu.push_back({float(c) / NC, vr});
+                    Vec3f d_up = sample_jaw_delta(bp, false);
+                    Vec3f d_lo = sample_jaw_delta(bp, true);
+                    float lo_w = std::clamp(-sa, 0.0f, 1.0f) * (1.0f - 0.65f * vr);
+                    Vec3f dp = v3_add(v3_mul(d_up, 1.0f - lo_w), v3_mul(d_lo, lo_w));
+                    vp.push_back(bp); va.push_back(v3_add(bp, dp)); vu.push_back({float(c) / NC, vr});
                 }
             }
             for (int r = 0; r < NR; ++r) {
                 for (int c = 0; c < NC; ++c) {
                     uint32_t a = r * (NC + 1) + c, b = a + 1, d = a + (NC + 1), e = d + 1;
-                    // Inward-facing cavity normals
                     vi.push_back(a); vi.push_back(b); vi.push_back(e);
                     vi.push_back(a); vi.push_back(e); vi.push_back(d);
                 }
@@ -1687,27 +1955,27 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
             add_proc_section(uint32_t(slot_mouth_opt), vp, va, vu, vi);
         }
 
-        // 2b. Upper & Lower Gum Arches (M_Gum)
+        // 2b. Single Continuous Upper & Lower Gum Arches (M_Gum) — locked 1:1 to outer jaw lip!
         if (slot_gum_opt >= 0) {
             std::vector<Vec3f> vp, va; std::vector<Vec2f> vu; std::vector<uint32_t> vi;
             auto add_gum_arch = [&](bool is_lower) {
                 uint32_t base_v = uint32_t(vp.size());
                 constexpr int NA = 16, NT = 6;
-                float z_off = is_lower ? (-0.022f * h_span) : (0.024f * h_span);
-                float tube_r = 0.014f * h_span;
+                float z_off = is_lower ? (-0.055f * head_h) : (0.062f * head_h);
+                float tube_r = 0.032f * head_h;
                 for (int a = 0; a <= NA; ++a) {
                     float u = float(a) / float(NA);
-                    float ang = (u - 0.5f) * 3.14159265f; // -pi/2 .. +pi/2 horseshoe arch
-                    float t_pos = jaw_t0 + (1.0f - std::cos(ang)) * (jaw_t1 - jaw_t0);
-                    float lat_c = std::sin(ang) * jaw_w * (is_lower ? 0.88f : 0.96f);
-                    float drop_z = is_lower ? (-jaw_drop * (0.45f + 0.55f * std::cos(ang))) : 0.0f;
+                    float ang = (u - 0.5f) * 3.05f;
+                    float t_pos = jaw_t0 + 0.008f + (1.0f - std::cos(ang)) * (jaw_t1 - jaw_t0) * 0.88f;
+                    float lat_c = std::sin(ang) * jaw_w * (is_lower ? 0.84f : 0.92f);
+                    Vec3f center_bp = to_shark_pos(t_pos, lat_c, mouth_z_mid + z_off);
+                    Vec3f dp = sample_jaw_delta(center_bp, is_lower);
                     for (int k = 0; k <= NT; ++k) {
                         float phi = float(k) / float(NT) * 6.2831853f;
                         float dl = std::cos(phi) * tube_r;
                         float dz = std::sin(phi) * tube_r;
                         Vec3f bp = to_shark_pos(t_pos, lat_c + dl * std::sin(ang), mouth_z_mid + z_off + dz);
-                        Vec3f ap = {bp.x, bp.y, bp.z + drop_z};
-                        vp.push_back(bp); va.push_back(ap); vu.push_back({u, float(k) / NT});
+                        vp.push_back(bp); va.push_back(v3_add(bp, dp)); vu.push_back({u, float(k) / NT});
                     }
                 }
                 for (int a = 0; a < NA; ++a) {
@@ -1723,36 +1991,38 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
             add_proc_section(uint32_t(slot_gum_opt), vp, va, vu, vi);
         }
 
-        // 2c. 3D Triangular-Prism Serrated Teeth Rows (M_Teeth: 18 upper + 16 lower fangs)
+        // 2c. Single Clean 3D Triangular-Prism Serrated Teeth Rows (M_Teeth: 18 upper + 16 lower fangs)
+        //     ZERO 2001 tooth cards underneath, and 100% locked to jaw lip during JawOpen!
         {
             std::vector<Vec3f> vp, va; std::vector<Vec2f> vu; std::vector<uint32_t> vi;
             auto add_teeth_row = [&](bool is_lower, int n_teeth) {
-                float z_root = mouth_z_mid + (is_lower ? (-0.018f * h_span) : (0.020f * h_span));
+                float z_root = mouth_z_mid + (is_lower ? (-0.048f * head_h) : (0.054f * head_h));
                 float dir_z = is_lower ? 1.0f : -1.0f;
                 for (int ti = 0; ti < n_teeth; ++ti) {
                     float u = (float(ti) + 0.5f) / float(n_teeth);
-                    float ang = (u - 0.5f) * 2.85f;
+                    float ang = (u - 0.5f) * 2.80f;
                     float frontness = std::max(0.25f, std::cos(ang));
-                    float t_pos = jaw_t0 + 0.004f + (1.0f - std::cos(ang)) * (jaw_t1 - jaw_t0) * 0.94f;
-                    float lat_c = std::sin(ang) * jaw_w * (is_lower ? 0.84f : 0.93f);
-                    float th = (is_lower ? 0.024f : 0.032f) * h_span * (0.55f + 0.45f * frontness);
-                    float tw = 0.011f * w_span * (0.60f + 0.40f * frontness);
-                    float td = 0.005f;
-                    float drop_z = is_lower ? (-jaw_drop * (0.45f + 0.55f * frontness)) : 0.0f;
+                    float t_pos = jaw_t0 + 0.010f + (1.0f - std::cos(ang)) * (jaw_t1 - jaw_t0) * 0.86f;
+                    float lat_c = std::sin(ang) * jaw_w * (is_lower ? 0.80f : 0.89f);
+                    float th = (is_lower ? 0.065f : 0.085f) * head_h * (0.55f + 0.45f * frontness);
+                    float tw = 0.048f * jaw_w * (0.60f + 0.40f * frontness);
+                    float td = 0.0045f; // normalized fraction along llen (~2-3 cm tooth thickness)
+
+                    Vec3f root_c = to_shark_pos(t_pos, lat_c, z_root);
+                    Vec3f dp = sample_jaw_delta(root_c, is_lower);
 
                     uint32_t b0 = uint32_t(vp.size());
                     Vec3f p_l = to_shark_pos(t_pos, lat_c - tw * std::cos(ang), z_root);
                     Vec3f p_r = to_shark_pos(t_pos, lat_c + tw * std::cos(ang), z_root);
                     Vec3f p_b = to_shark_pos(t_pos + td, lat_c, z_root);
-                    Vec3f p_tip = to_shark_pos(t_pos + td * 0.45f, lat_c * 0.95f, z_root + dir_z * th);
+                    Vec3f p_tip = to_shark_pos(t_pos + td * 0.45f, lat_c * 0.94f, z_root + dir_z * th);
                     Vec3f pts[4] = {p_l, p_r, p_b, p_tip};
                     Vec2f uvs[4] = {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.5f, 0.0f}, {0.5f, 1.0f}};
                     for (int k = 0; k < 4; ++k) {
                         vp.push_back(pts[k]);
-                        va.push_back({pts[k].x, pts[k].y, pts[k].z + drop_z});
+                        va.push_back(v3_add(pts[k], dp));
                         vu.push_back(uvs[k]);
                     }
-                    // 4 faces of triangular fang pyramid
                     uint32_t f[12] = {b0+0, b0+1, b0+3,  b0+1, b0+2, b0+3,  b0+2, b0+0, b0+3,  b0+0, b0+2, b0+1};
                     for (uint32_t fi : f) vi.push_back(fi);
                 }
@@ -1762,16 +2032,46 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
             add_proc_section(slot_teeth, vp, va, vu, vi);
         }
 
-        // 2d. Twin glossy Eye Spheres (when dedicated Eye material slot exists, e.g. MI_MegaShark_EyeR)
+        // 2d. S1b Flush Socketed Twin Glossy Eye Spheres (strictly seated onto LOCAL head surface — ZERO floating orbs!)
         if (slot_eye_opt >= 0) {
             std::vector<Vec3f> vp, va; std::vector<Vec2f> vu; std::vector<uint32_t> vi;
-            float eye_r = 0.022f * h_span;
-            float eye_t = 0.090f;
-            float eye_z = bmin.z + 0.55f * h_span;
-            float eye_lat = 0.165f * w_span;
+            // Measure exact head surface at the eye slice (t in [0.065, 0.125], excluding ALL fins!)
+            float eye_t = 0.095f;
+            float e_zmin = 1e30f, e_zmax = -1e30f;
+            for (size_t i = 0; i < body_vert_count; ++i) {
+                const auto& p = out.positions[i];
+                float t = std::clamp((lmax - (along_y ? p.y : p.x)) / llen, 0.0f, 1.0f);
+                if (t >= 0.065f && t <= 0.125f) {
+                    e_zmin = std::min(e_zmin, p.z);
+                    e_zmax = std::max(e_zmax, p.z);
+                }
+            }
+            if (e_zmin > e_zmax) { e_zmin = head_zmin; e_zmax = head_zmax; }
+            float e_h = std::max(4.0f, e_zmax - e_zmin);
+            float eye_z = e_zmin + 0.56f * e_h;
+            float eye_r = std::clamp(0.082f * e_h, 1.5f, 9.0f);
+
             for (float side : {-1.0f, 1.0f}) {
+                // Find actual lateral skin surface right at (eye_t, eye_z) on this side!
+                std::vector<float> side_lats;
+                for (size_t i = 0; i < body_vert_count; ++i) {
+                    const auto& p = out.positions[i];
+                    float t = std::clamp((lmax - (along_y ? p.y : p.x)) / llen, 0.0f, 1.0f);
+                    float lat = along_y ? (p.x - cx) : (p.y - cy);
+                    if (std::fabs(t - eye_t) < 0.025f && std::fabs(p.z - eye_z) < 0.18f * e_h && lat * side > 0.0f) {
+                        side_lats.push_back(std::fabs(lat));
+                    }
+                }
+                float lat_surf = head_w * 0.72f;
+                if (!side_lats.empty()) {
+                    std::sort(side_lats.begin(), side_lats.end());
+                    // 75th percentile lateral surface (outer cheek skin without outlier fin spikes)
+                    lat_surf = side_lats[(side_lats.size() * 3) / 4];
+                }
+                // Recess eyeball 42% into the head socket so glossy cornea domes flush with skin!
+                Vec3f ec = to_shark_pos(eye_t, side * std::max(1.0f, lat_surf - 0.42f * eye_r), eye_z);
+                Vec3f edp = sample_jaw_delta(ec, false);
                 uint32_t base_v = uint32_t(vp.size());
-                Vec3f ec = to_shark_pos(eye_t, side * eye_lat, eye_z);
                 constexpr int NR = 8, NC = 10;
                 for (int r = 0; r <= NR; ++r) {
                     float theta = float(r) / float(NR) * 3.14159265f;
@@ -1781,7 +2081,7 @@ inline SrSkelData build_pmd_skeletal_mesh(const VirtualFS& vfs,
                                 eye_r * std::sin(theta) * std::sin(phi),
                                 eye_r * std::cos(theta)};
                         Vec3f bp = v3_add(ec, d);
-                        vp.push_back(bp); va.push_back(bp); vu.push_back({float(c) / NC, float(r) / NR});
+                        vp.push_back(bp); va.push_back(v3_add(bp, edp)); vu.push_back({float(c) / NC, float(r) / NR});
                     }
                 }
                 for (int r = 0; r < NR; ++r) {

@@ -201,7 +201,9 @@ $Stage2Scripts = @(
     @{ Name = "Stage 2.15 - Seat boats cleanly on water surface";        Path = "scripts\stage\r32\r31_seat_boats.py" },
     @{ Name = "Stage 2.16 - Apply level zero-flicker & border pass";     Path = "scripts\stage\r32\r32_fix_levels_zero_flicker.py" },
     @{ Name = "Stage 2.17 - Polish border-mirror material seams";        Path = "scripts\stage\r33\r33_polish_edge_seams.py" },
-    @{ Name = "Stage 2.18 - Build 9/9 procedural 10-bone shark ABPs";    Path = "scripts\stage\r32\r31_procedural_abps.py" }
+    @{ Name = "Stage 2.18 - Build 9/9 procedural 10-bone shark ABPs";    Path = "scripts\stage\r32\r31_procedural_abps.py" },
+    @{ Name = "Stage 2.19 - Apply 20ft pre-fog underwater blur & ripple"; Path = "scripts\stage\v105_pre_fog_blur_pp.py" },
+    @{ Name = "Stage 2.20 - Apply v1.0.5 material & shader fixes";       Path = "scripts\stage\v105_gfx_materials_fix.py" }
 )
 
 foreach ($st in $Stage2Scripts) {

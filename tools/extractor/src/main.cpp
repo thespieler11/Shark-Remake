@@ -31,6 +31,7 @@
 #include "iso_reader.h"
 #include "json_mini.h"
 #include "image_codec.h"
+#include "shark_tex.h"
 #include "audio_codec.h"
 #include "prism3d_parsers.h"
 #include "mesh_builders_v2.h"
@@ -40,7 +41,7 @@
 namespace fs = std::filesystem;
 
 static constexpr const char* kContractVersion  = "1.0.0";
-static constexpr const char* kExtractorVersion = "1.0.4.1";
+static constexpr const char* kExtractorVersion = "1.0.5.1";
 
 namespace {
 
@@ -730,17 +731,33 @@ bool process_texture_task(const shark::VirtualFS& vfs, const fs::path& stage_dir
         return shark::save_png_file(stage_dir / fs::path(t.cache_relpath), card, false);
     }
 
+    // Detect mirrored 2001 signage (`s24_signflip.py`: T_caution1 & T_bilboard1 read backwards without H-flip!)
+    std::string rel_lo = shark::to_lower_ascii(t.cache_relpath);
+    std::string src_lo = shark::to_lower_ascii(src_path);
+    bool is_flipped_sign = (rel_lo.find("caution1") != std::string::npos ||
+                            rel_lo.find("bilboard1") != std::string::npos ||
+                            src_lo.find("caution1") != std::string::npos ||
+                            src_lo.find("bilboard1") != std::string::npos);
+
     // Determine target resolution: honor orig_w x orig_h cleanly up to 2048px (min source size)
     uint32_t dst_w = img.width;
     uint32_t dst_h = img.height;
     if (!is_ui) {
-        if (t.orig_w > 0 && t.orig_h > 0) {
+        if (is_flipped_sign) {
+            dst_w = 2048;
+            dst_h = 2048;
+        } else if (t.orig_w > 0 && t.orig_h > 0) {
             dst_w = std::clamp<uint32_t>(t.orig_w, img.width, 2048);
             dst_h = std::clamp<uint32_t>(t.orig_h, img.height, 2048);
         } else if (t.recipe == "albedo_upscale_4x" || t.recipe == "loading_from_mapicon") {
             dst_w = std::min<uint32_t>(img.width * 4, 2048);
             dst_h = std::min<uint32_t>(img.height * 4, 2048);
         }
+    }
+
+    // Apply horizontal mirror BEFORE Lanczos upscale & normal synthesis so albedo + normal match 100%!
+    if (is_flipped_sign) {
+        shark::flip_image_horizontal(img, false);
     }
 
     if (img.has_meaningful_alpha()) {
@@ -752,44 +769,36 @@ bool process_texture_task(const shark::VirtualFS& vfs, const fs::path& stage_dir
     }
 
     if (is_normal) {
-        // Subtle Gold Master s28t_mk.py multi-band normal strength (T_sand1_N std ~1.0-3.0, zero harsh Sobel artifacts)
+        bool is_shark_normal = (t.recipe == "derive_normal_shark" ||
+                                !t.shark_species.empty() ||
+                                src_lo.find("models/shark/") != std::string::npos ||
+                                rel_lo.find("models_shark_") != std::string::npos);
+        if (is_shark_normal) {
+            // Full Gold Master s28t_mk.py shark normal map (de-ridged countershading, no gill slabs, denticle grain + scars!)
+            std::string sp = !t.shark_species.empty() ? t.shark_species : t.cache_relpath;
+            shark::ImageRGBA nrm = shark::synthesize_shark_normal_s28t(img, sp, t.flip_green);
+            return shark::save_png_file(stage_dir / fs::path(t.cache_relpath), nrm, false);
+        }
+        // Subtle Gold Master multi-band normal strength (T_sand1_N std ~1.0-3.0, zero harsh Sobel artifacts)
         float fine = 0.45f, med = 0.28f, macro = 0.15f;
         if (t.recipe == "derive_normal_n23") { fine = 0.40f; med = 0.22f; macro = 0.10f; }
         else if (t.recipe == "derive_normal_n24") { fine = 0.55f; med = 0.30f; macro = 0.14f; }
-        else if (t.recipe == "derive_normal_shark") { fine = 0.42f; med = 0.26f; macro = 0.12f; }
         shark::ImageRGBA nrm = shark::synthesize_multiscale_normal(img, fine, med, macro, t.flip_green);
         return shark::save_png_file(stage_dir / fs::path(t.cache_relpath), nrm, false);
     }
 
     if (t.recipe == "albedo_upscale_4x") {
-        // Subtle Gold Master sharpening (0.18, zero artificial micro-grain noise — M_LvlMaster_Ground provides crisp detail!)
-        shark::apply_unsharp_mask(img, 0.18f);
+        if (is_flipped_sign) {
+            // Crisp high-acutance edge-directed sign sharpening for readable 2048px billboards & warning signs
+            shark::sharpen_sign_texture(img);
+        } else {
+            // Subtle Gold Master sharpening (0.18, zero artificial micro-grain noise — M_LvlMaster_Ground provides crisp detail!)
+            shark::apply_unsharp_mask(img, 0.18f);
+        }
 
-        // R23/R29 photorealistic shark skin tone calibration (matches cand75 TexturesS6 *_R23_D / *_R29_D)
+        // S1c: Photorealistic Gold Master shark skin enhancement (make_modern.py port — removes destructive gamma crush!)
         if (!t.shark_region.empty()) {
-            float gamma = 1.0f, gain = 1.0f;
-            if (t.shark_region == "body") {
-                gamma = (t.shark_species == "lemon") ? 1.75f : ((t.shark_species == "bull") ? 1.95f : 1.80f);
-                gain  = (t.shark_species == "lemon") ? 0.96f : ((t.shark_species == "bull") ? 0.90f : 0.94f);
-            } else if (t.shark_region == "head") {
-                gamma = 2.25f;
-                gain  = 0.85f;
-            } else if (t.shark_region == "eye") {
-                gamma = 1.0f;
-                gain  = 0.12f;
-            }
-            if (gamma != 1.0f || gain != 1.0f) {
-                uint8_t lut[256];
-                for (int v = 0; v < 256; ++v) {
-                    float f = std::pow(float(v) / 255.0f, gamma) * gain * 255.0f;
-                    lut[v] = static_cast<uint8_t>(std::clamp(int(std::lround(f)), 0, 255));
-                }
-                for (size_t i = 0; i < img.pixels.size(); i += 4) {
-                    img.pixels[i + 0] = lut[img.pixels[i + 0]];
-                    img.pixels[i + 1] = lut[img.pixels[i + 1]];
-                    img.pixels[i + 2] = lut[img.pixels[i + 2]];
-                }
-            }
+            shark::enhance_shark_albedo(img, t.shark_species, t.shark_region);
         }
     } else if (t.recipe == "loading_from_mapicon") {
         shark::apply_unsharp_mask(img, 0.30f);
@@ -992,7 +1001,11 @@ void load_tasks_from_manifest(const fs::path& manifest_path,
         m.recipe = e.get("recipe").as_string();
         if (m.recipe.empty()) m.recipe = (src.find(".gdt") != std::string::npos) ? "gdt_terrain" : "pmd_static";
         m.world_scale = static_cast<float>(e.get("world_scale").as_double(1.5));
-        for (const auto& sm : e.get("static_materials").as_array()) {
+        // Prefer actual assigned material_interfaces when exported (fixes L_Mystery off-by-1 stale slot names!)
+        const auto& mat_arr = (e.has("material_interfaces") && !e.get("material_interfaces").as_array().empty())
+                                  ? e.get("material_interfaces").as_array()
+                                  : e.get("static_materials").as_array();
+        for (const auto& sm : mat_arr) {
             m.materials.push_back(sm.as_string());
         }
         std::string ctf = e.get("collision_trace_flag").as_string();
@@ -1184,14 +1197,12 @@ int wmain(int argc, wchar_t** argv) {
         float world_scale = 1.5f;
     };
     std::unordered_map<std::string, TerrainRef> terrain_by_uepath;
-    std::unordered_map<std::string, TerrainRef> terrain_by_source;
+    std::unordered_map<std::string, std::vector<TerrainRef>> terrains_by_source;
     for (const auto& mt : mesh_tasks) {
         if (mt.recipe == "gdt_terrain" || mt.recipe == "gdt_caribic_nohull") {
             TerrainRef tr{mt.materials, mt.recipe, mt.world_scale};
             if (!mt.ue_path.empty()) terrain_by_uepath[mt.ue_path] = tr;
-            if (mt.recipe == "gdt_terrain" || !terrain_by_source.count(mt.retail_source)) {
-                terrain_by_source[mt.retail_source] = tr;
-            }
+            terrains_by_source[mt.retail_source].push_back(std::move(tr));
         }
     }
 
@@ -1205,13 +1216,25 @@ int wmain(int argc, wchar_t** argv) {
                 tref.world_scale = mt.world_scale;
                 if (!mt.em_params.terrain_mesh.empty() && terrain_by_uepath.count(mt.em_params.terrain_mesh)) {
                     tref = terrain_by_uepath[mt.em_params.terrain_mesh];
-                } else if (terrain_by_source.count(mt.retail_source)) {
-                    tref = terrain_by_source[mt.retail_source];
+                } else if (terrains_by_source.count(mt.retail_source)) {
+                    const auto& cands = terrains_by_source[mt.retail_source];
+                    tref = cands.front();
+                    // Match exact terrain mesh when multiple share one GDT (e.g. CaribicWreck: SM_FidCW_TerrainNoHull
+                    // has 17 slots & world_scale=1.0 with tsx=1.5 vs legacy SM_CaribicWreck_Terrain 22 slots & 1.5!)
+                    for (const auto& cand : cands) {
+                        if (!mt.em_params.slot_ground.empty() && cand.materials.size() == mt.em_params.slot_ground.size()) {
+                            tref = cand;
+                            break;
+                        }
+                        if (mt.em_params.tsx > 1.25f && cand.world_scale < 1.25f) {
+                            tref = cand;
+                        }
+                    }
                 }
                 auto terr = shark::build_gdt_mesh(vfs, mt.retail_source, tref.world_scale, tref.materials, tref.recipe, false);
                 m = shark::build_edge_mirror_mesh(terr, mt.materials, tref.materials, mt.em_params);
             } else if (mt.recipe == "gdt_skybox_face") {
-                m = shark::build_skybox_face_mesh(mt.sky_face);
+                m = shark::build_skybox_face_mesh(vfs, mt.retail_source, mt.sky_face);
             } else if (mt.recipe.rfind("gdt_", 0) == 0) {
                 m = shark::build_gdt_mesh(vfs, mt.retail_source, mt.world_scale, mt.materials, mt.recipe, mt.complex_collision);
                 if (mt.recipe == "gdt_caribic_hull" && !m.positions.empty()) {
@@ -1237,11 +1260,15 @@ int wmain(int argc, wchar_t** argv) {
                 bool is_jelly = (mt.cache_relpath == "meshes/jelly_fish01.srmesh" ||
                                  mt.cache_relpath == "meshes/jelly_fish02.srmesh");
                 if (is_jelly) pmd_scale *= 2.04f;
+                // #11: User requested SM_SimpleBoat +30% larger across ALL 6 maps (waterline re-seated by shell-builder)
+                std::string lo_src = shark::to_lower_ascii(mt.retail_source);
+                if (lo_src.find("simple_boat.pmd") != std::string::npos) {
+                    pmd_scale *= 1.30f;
+                }
                 m = shark::build_pmd_static_mesh(vfs, mt.retail_source, pmd_scale, mt.materials,
                                                  smooth_cyl, mt.complex_collision, rot_z_neg90, is_jelly);
 
                 // High-detail organic foliage (s28v_dense2.py port: cupped/arched/twisted blades + Taubin coral/anemone)
-                std::string lo_src = shark::to_lower_ascii(mt.retail_source);
                 if (lo_src.rfind("models/plant/", 0) == 0 &&
                     lo_src.find("echinus") == std::string::npos &&
                     lo_src.find("flower_stone") == std::string::npos &&
