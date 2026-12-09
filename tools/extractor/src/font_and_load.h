@@ -615,4 +615,136 @@ inline void enhance_caution_sign(ImageRGBA& img) {
     stamp_line(L"By Order Amity P.D.",  L"Georgia",                        0.082f, FW_BOLD, true,  0.675f,  30,  34,  38);
 }
 
+// ---------------------------------------------------------------------------
+// Authentic 2001 Retail Splash Screen Builder (<retail_cache>/splash/Splash.png):
+//   Priority 1 (ISO or 2001 Install Folder): original 640x480 SETUP.BMP / background.bmp
+//              upscaled cleanly with Lanczos3 to 1280x960 + crisp "REMAKE" lettering!
+//   Priority 2 (bare shark_base.zipfs): textures/splash/start.png + original red
+//              textures/ui2/title_sign_{left,right}.png + crisp "REMAKE" lettering!
+//   ZERO AI art, ZERO cartoon shark silhouettes, 100% clean-room (never in Git/ZIP)!
+// ---------------------------------------------------------------------------
+inline bool build_retail_splash_image(const VirtualFS& vfs, ImageRGBA& out) {
+    ImageRGBA canvas;
+    bool from_setup_bmp = false;
+
+    // Priority 1: Original 2001 SETUP.BMP / background.bmp / BACKGR~1.BMP from ISO or install folder
+    static const char* kBmpCands[] = {
+        "__retail_splash/setup.bmp",
+        "__retail_splash/background.bmp",
+        "__retail_splash/backgr~1.bmp"
+    };
+    for (const char* cand : kBmpCands) {
+        if (!vfs.exists(cand)) continue;
+        try {
+            auto raw = vfs.read_bytes(cand);
+            ImageRGBA tmp;
+            if (decode_image_memory(raw.data(), raw.size(), ".bmp", tmp) && tmp.width >= 320 && tmp.height >= 240) {
+                canvas = resize_lanczos3(tmp, 1280, 960, false);
+                apply_unsharp_mask(canvas, 0.22f, false);
+                from_setup_bmp = true;
+                break;
+            }
+        } catch (...) {}
+    }
+
+    // Priority 2: bare shark_base.zipfs fallback (start.png + original red title_sign_left/right.png)
+    if (!from_setup_bmp) {
+        if (vfs.exists("textures/splash/start.png")) {
+            try {
+                auto raw = vfs.read_bytes("textures/splash/start.png");
+                ImageRGBA bg;
+                if (decode_image_memory(raw.data(), raw.size(), ".png", bg) && !bg.empty()) {
+                    canvas = resize_lanczos3(bg, 1280, 960, false);
+                    apply_unsharp_mask(canvas, 0.20f, false);
+                }
+            } catch (...) {}
+        }
+        if (canvas.empty()) return false;
+
+        // Composite authentic 2001 red "SHARK! Hunting The Great White" logo halves centered at top
+        if (vfs.exists("textures/ui2/title_sign_left.png") && vfs.exists("textures/ui2/title_sign_right.png")) {
+            try {
+                auto rl = vfs.read_bytes("textures/ui2/title_sign_left.png");
+                auto rr = vfs.read_bytes("textures/ui2/title_sign_right.png");
+                ImageRGBA il, ir;
+                if (decode_image_memory(rl.data(), rl.size(), ".png", il) &&
+                    decode_image_memory(rr.data(), rr.size(), ".png", ir) &&
+                    !il.empty() && !ir.empty() && il.height == ir.height) {
+                    ImageRGBA logo;
+                    logo.width = il.width + ir.width;
+                    logo.height = il.height;
+                    logo.pixels.assign(size_t(logo.width) * logo.height * 4, 0);
+                    for (uint32_t y = 0; y < il.height; ++y) {
+                        std::memcpy(&logo.pixels[(size_t(y) * logo.width) * 4],
+                                    &il.pixels[(size_t(y) * il.width) * 4], size_t(il.width) * 4);
+                        std::memcpy(&logo.pixels[(size_t(y) * logo.width + il.width) * 4],
+                                    &ir.pixels[(size_t(y) * ir.width) * 4], size_t(ir.width) * 4);
+                    }
+                    int dst_w = 880;
+                    int dst_h = std::max(1, int(std::lround(double(dst_w) * logo.height / double(logo.width))));
+                    auto logo_hd = resize_lanczos3(logo, uint32_t(dst_w), uint32_t(dst_h), false);
+                    int ox = (int(canvas.width) - dst_w) / 2;
+                    int oy = 32;
+                    blit_rgba(canvas, logo_hd, 0, 0, dst_w, dst_h, ox, oy, dst_w, dst_h);
+                }
+            } catch (...) {}
+        }
+    }
+
+    // Composite crisp bold "R E M A K E" cleanly in the open blue space directly below the original 2001 logo pill
+    const int W = int(canvas.width), H = int(canvas.height);
+    const int y_center = from_setup_bmp ? int(std::lround(H * 0.425f)) : int(std::lround(H * 0.445f));
+
+    // Soft dark ocean shadow behind text for effortless contrast
+    auto sh_img = gdi_render_text(L"R E M A K E", L"Bahnschrift SemiBold Condensed", 72, FW_BOLD,
+                                  680, 96, 4, 14, 28,
+                                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX, false);
+    auto fg_img = gdi_render_text(L"R E M A K E", L"Bahnschrift SemiBold Condensed", 72, FW_BOLD,
+                                  680, 96, 232, 244, 255,
+                                  DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX, false);
+
+    // Subtle dark glow blur on shadow alpha
+    std::vector<float> sa(size_t(sh_img.width) * sh_img.height, 0.0f);
+    for (size_t i = 0; i < sa.size(); ++i) sa[i] = sh_img.pixels[i * 4 + 3] / 255.0f;
+    gaussian_blur_f32(sa, int(sh_img.width), int(sh_img.height), 4.0f);
+    for (size_t i = 0; i < sa.size(); ++i) {
+        sh_img.pixels[i * 4 + 0] = 3;
+        sh_img.pixels[i * 4 + 1] = 12;
+        sh_img.pixels[i * 4 + 2] = 24;
+        sh_img.pixels[i * 4 + 3] = static_cast<uint8_t>(std::clamp(std::lround(sa[i] * 245.0f), 0L, 255L));
+    }
+
+    int ox = (W - int(fg_img.width)) / 2;
+    int oy = y_center - int(fg_img.height) / 2;
+    // Crisp horizontal flanking accent rules
+    int line_y = y_center;
+    for (int side : {-1, 1}) {
+        int x_start = (side < 0) ? (W / 2 - 275) : (W / 2 + 165);
+        int x_end   = (side < 0) ? (W / 2 - 165) : (W / 2 + 275);
+        for (int y = line_y - 1; y <= line_y + 1; ++y) {
+            if (y < 0 || y >= H) continue;
+            for (int x = x_start; x <= x_end; ++x) {
+                if (x < 0 || x >= W) continue;
+                float fade = (side < 0)
+                    ? float(x - x_start) / float(std::max(1, x_end - x_start))
+                    : float(x_end - x) / float(std::max(1, x_end - x_start));
+                float a = fade * ((y == line_y) ? 0.80f : 0.25f);
+                uint8_t* dp = &canvas.pixels[(size_t(y) * W + x) * 4];
+                dp[0] = static_cast<uint8_t>(std::clamp(std::lround(dp[0] * (1.0f - a) + 210.0f * a), 0L, 255L));
+                dp[1] = static_cast<uint8_t>(std::clamp(std::lround(dp[1] * (1.0f - a) + 234.0f * a), 0L, 255L));
+                dp[2] = static_cast<uint8_t>(std::clamp(std::lround(dp[2] * (1.0f - a) + 255.0f * a), 0L, 255L));
+            }
+        }
+    }
+
+    blit_rgba(canvas, sh_img, 0, 0, int(sh_img.width), int(sh_img.height), ox + 3, oy + 4, int(sh_img.width), int(sh_img.height), 1.0f, 1.0f, 1.0f, 0.92f);
+    blit_rgba(canvas, sh_img, 0, 0, int(sh_img.width), int(sh_img.height), ox,     oy + 1, int(sh_img.width), int(sh_img.height), 1.0f, 1.0f, 1.0f, 0.65f);
+    blit_rgba(canvas, fg_img, 0, 0, int(fg_img.width), int(fg_img.height), ox,     oy,     int(fg_img.width), int(fg_img.height));
+
+    // Ensure opaque alpha for PNG output
+    for (size_t i = 0; i < size_t(W) * H; ++i) canvas.pixels[i * 4 + 3] = 255;
+    out = std::move(canvas);
+    return true;
+}
+
 } // namespace shark

@@ -41,7 +41,7 @@
 namespace fs = std::filesystem;
 
 static constexpr const char* kContractVersion  = "1.0.0";
-static constexpr const char* kExtractorVersion = "1.0.6";
+static constexpr const char* kExtractorVersion = "1.0.7";
 
 namespace {
 
@@ -373,6 +373,11 @@ bool mount_from_iso(std::shared_ptr<shark::IsoArchive> iso, shark::VirtualFS& vf
 
     for (const auto& e : iso->entries()) {
         all_names.push_back(e.name);
+        std::string fname_lo = shark::to_lower_ascii(fs::path(e.name).filename().string());
+        if (fname_lo == "setup.bmp" || fname_lo == "background.bmp" || fname_lo == "backgr~1.bmp") {
+            shark::IsoEntry copy_e = e;
+            vfs.mount_custom_file("__retail_splash/" + fname_lo, [iso, copy_e]() { return iso->read_entry(copy_e); });
+        }
         std::string ext = shark::to_lower_ascii(fs::path(e.name).extension().string());
         if (ext == ".zipfs" || ext == ".scs") {
             zipfs_entries.push_back(e);
@@ -483,6 +488,23 @@ bool mount_and_validate_retail(const fs::path& input_path, shark::VirtualFS& vfs
             if (sib_data != fp && fs::is_regular_file(sib_data, ec)) {
                 vfs.mount_zip(sib_data);
             }
+            // Optional sibling original 2001 splash BMPs (SETUP.BMP / background.bmp)
+            for (const wchar_t* sname : {L"SETUP.BMP", L"setup.bmp", L"background.bmp", L"BACKGROUND.BMP"}) {
+                fs::path sbmp = fp.parent_path() / sname;
+                if (fs::is_regular_file(sbmp, ec)) {
+                    std::string key = "__retail_splash/" + shark::to_lower_ascii(sbmp.filename().string());
+                    vfs.mount_custom_file(key, [sbmp]() {
+                        std::ifstream ifs(sbmp, std::ios::binary | std::ios::ate);
+                        if (!ifs) return std::vector<uint8_t>{};
+                        std::streamsize sz = ifs.tellg();
+                        if (sz <= 0 || sz > (32 << 20)) return std::vector<uint8_t>{};
+                        std::vector<uint8_t> buf(static_cast<size_t>(sz));
+                        ifs.seekg(0);
+                        ifs.read(reinterpret_cast<char*>(buf.data()), sz);
+                        return buf;
+                    });
+                }
+            }
             if (!vfs.mount_zip(fp)) {
                 err_reason = "Selected archive is not a valid ZIP/Prism3D archive: " + fp.filename().string();
                 return false;
@@ -521,6 +543,20 @@ bool mount_and_validate_retail(const fs::path& input_path, shark::VirtualFS& vfs
             if (!fs::is_directory(sd, ec)) continue;
             for (const auto& e : fs::directory_iterator(sd, ec)) {
                 if (!e.is_regular_file(ec)) continue;
+                std::string fn_lo = shark::to_lower_ascii(e.path().filename().string());
+                if (fn_lo == "setup.bmp" || fn_lo == "background.bmp" || fn_lo == "backgr~1.bmp") {
+                    fs::path sbmp = e.path();
+                    vfs.mount_custom_file("__retail_splash/" + fn_lo, [sbmp]() {
+                        std::ifstream ifs(sbmp, std::ios::binary | std::ios::ate);
+                        if (!ifs) return std::vector<uint8_t>{};
+                        std::streamsize sz = ifs.tellg();
+                        if (sz <= 0 || sz > (32 << 20)) return std::vector<uint8_t>{};
+                        std::vector<uint8_t> buf(static_cast<size_t>(sz));
+                        ifs.seekg(0);
+                        ifs.read(reinterpret_cast<char*>(buf.data()), sz);
+                        return buf;
+                    });
+                }
                 std::string ext = shark::to_lower_ascii(e.path().extension().string());
                 if (ext == ".zipfs" || ext == ".scs") archives.push_back(e.path());
                 else if (ext == ".iso" || ext == ".bin" || ext == ".img") isos.push_back(e.path());
@@ -1265,30 +1301,10 @@ int wmain(int argc, wchar_t** argv) {
             } else if (mt.recipe.rfind("gdt_", 0) == 0) {
                 m = shark::build_gdt_mesh(vfs, mt.retail_source, mt.world_scale, mt.materials, mt.recipe, mt.complex_collision);
                 if (mt.recipe == "gdt_caribic_hull" && !m.positions.empty()) {
-                    // [06]/[09]: Preserve crisp 1:1 GDT steel plates & sharp surface normals (NO Taubin Play-Doh melt!)
-                    // and synthesize exact M_FidWreckRust vertex-color mask channels:
-                    //   R (0.45..0.85) = oxidized rust, G (0.05..0.35) = upward-deck algae/moss,
-                    //   B (0.00..0.08) = subtle edge wear (replaces 2001 white B=1.0 blowout!),
-                    //   A (0.55..0.90) = crevice/lower-hull AO darkening (0.5=neutral, 1.0=dark)!
-                    m.colors_bgra.resize(m.positions.size());
-                    for (size_t vi = 0; vi < m.positions.size(); ++vi) {
-                        const auto& p = m.positions[vi];
-                        const auto& n = (vi < m.normals.size()) ? m.normals[vi] : shark::Vec3f{0, 0, 1};
-                        float h_norm = std::clamp((p.z + 835.0f) / 610.0f, 0.0f, 1.0f); // 0=keel/seabed, 1=upper deck
-                        float up_k   = std::clamp(n.z, 0.0f, 1.0f);
-                        float n1 = 0.5f + 0.5f * std::sin(p.x * 0.023f + p.y * 0.017f) * std::cos(p.y * 0.029f - p.z * 0.037f);
-                        float n2 = 0.5f + 0.5f * std::cos(p.x * 0.061f - p.z * 0.053f);
-                        float r_f = std::clamp(0.48f + 0.28f * n1 + 0.09f * (1.0f - h_norm), 0.45f, 0.85f);
-                        float g_f = std::clamp(0.05f + 0.22f * up_k * (0.4f + 0.6f * n2) + 0.06f * (1.0f - h_norm), 0.05f, 0.35f);
-                        float b_f = std::clamp(0.01f + 0.05f * up_k * n2, 0.00f, 0.08f);
-                        float a_f = std::clamp(0.86f - 0.26f * h_norm - 0.08f * up_k + 0.06f * n1, 0.55f, 0.90f);
-                        uint8_t cr = static_cast<uint8_t>(std::lround(r_f * 255.0f));
-                        uint8_t cg = static_cast<uint8_t>(std::lround(g_f * 255.0f));
-                        uint8_t cb = static_cast<uint8_t>(std::lround(b_f * 255.0f));
-                        uint8_t ca = static_cast<uint8_t>(std::lround(a_f * 255.0f));
-                        // SRM1 vertex colors are stored as BGRA
-                        m.colors_bgra[vi] = {cb, cg, cr, ca};
-                    }
+                    // v1.0.7: Exact cand75 CaribicWreck shipwreck parity — adaptive subdivision (<=35u),
+                    // midship split, pitched/rolled bow transform, Breach 1 (Career Secret swim-in) &
+                    // Breach 3 cutouts, Slot 5 M_FidWreckInner lining, and localized M_FidWreckRust VC!
+                    shark::build_caribic_wreck_hull_v107(m, mt.materials);
                 }
             } else {
                 bool smooth_cyl = (mt.recipe == "pmd_weapon_smooth_cylinder");
@@ -1372,8 +1388,8 @@ int wmain(int argc, wchar_t** argv) {
         }
     });
 
-    // Step 9: Retail text & game data tables
-    emit_progress(0.96, "Extracting 2001 species, mission & UI tables...");
+    // Step 9: Retail text & game data tables + Authentic 2001 Launch Splash Screen
+    emit_progress(0.96, "Extracting 2001 species, mission, UI & splash art...");
     try {
         shark::extract_retail_text_tables(vfs, stage_dir / L"text");
     } catch (const std::exception& ex) {
@@ -1381,6 +1397,13 @@ int wmain(int argc, wchar_t** argv) {
         fs::remove_all(stage_dir, ec);
         return 1;
     }
+    try {
+        shark::ImageRGBA splash_img;
+        if (shark::build_retail_splash_image(vfs, splash_img)) {
+            fs::create_directories(stage_dir / L"splash", ec);
+            shark::save_png_file(stage_dir / L"splash" / L"Splash.png", splash_img, false);
+        }
+    } catch (...) {}
 
     // Step 10: Write cache_manifest.json LAST inside staging, then atomically swap into retail_cache
     emit_progress(0.98, "Finalizing local asset cache...");

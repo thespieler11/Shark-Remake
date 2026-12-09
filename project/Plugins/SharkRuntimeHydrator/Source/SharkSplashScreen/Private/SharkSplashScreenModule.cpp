@@ -1,6 +1,8 @@
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "CoreGlobals.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformProcess.h"
 #include "HAL/PlatformSplash.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -28,11 +30,63 @@ namespace
 {
 	FString ResolveSplashImagePath()
 	{
-		static const TCHAR* Extensions[] = { TEXT(".png"), TEXT(".jpg"), TEXT(".bmp") };
+		// Priority 1: Player-extracted authentic 2001 splash from <RetailCacheDir>/splash/Splash.{png,bmp,jpg}.
+		// Matches FSharkHydratorManifest::DiscoverRetailCacheDir priority order while keeping SharkSplashScreen zero-Engine.
+		TArray<FString> CacheCandidates;
 
+		FString CliCache;
+		if (FParse::Value(FCommandLine::Get(), TEXT("SharkRetailCache="), CliCache))
+		{
+			CliCache.TrimStartAndEndInline();
+			CliCache.TrimQuotesInline();
+			if (!CliCache.IsEmpty())
+			{
+				CacheCandidates.Add(CliCache);
+			}
+		}
+
+		FString EnvCache = FPlatformMisc::GetEnvironmentVariable(TEXT("SHARK_RETAIL_CACHE"));
+		EnvCache.TrimStartAndEndInline();
+		EnvCache.TrimQuotesInline();
+		if (!EnvCache.IsEmpty())
+		{
+			CacheCandidates.AddUnique(EnvCache);
+		}
+
+		CacheCandidates.AddUnique(FPaths::Combine(FPaths::ProjectUserDir(), TEXT("retail_cache")));
+		CacheCandidates.AddUnique(FPaths::Combine(FPaths::ProjectDir(), TEXT("retail_cache")));
+		CacheCandidates.AddUnique(FPaths::Combine(FPlatformProcess::BaseDir(), TEXT("retail_cache")));
+		CacheCandidates.AddUnique(FPaths::Combine(FPlatformProcess::BaseDir(), TEXT("../../../retail_cache")));
+		CacheCandidates.AddUnique(FPaths::Combine(FPaths::LaunchDir(), TEXT("retail_cache")));
+		CacheCandidates.AddUnique(FPaths::Combine(FPaths::LaunchDir(), TEXT("../../../retail_cache")));
+
+		static const TCHAR* CacheExtensions[] = { TEXT(".png"), TEXT(".bmp"), TEXT(".jpg") };
+		for (const FString& RawDir : CacheCandidates)
+		{
+			FString Dir = FPaths::ConvertRelativePathToFull(RawDir);
+			FPaths::NormalizeDirectoryName(Dir);
+			FPaths::CollapseRelativeDirectories(Dir);
+			if (!FPaths::DirectoryExists(Dir))
+			{
+				continue;
+			}
+
+			const FString SplashBase = FPaths::Combine(Dir, TEXT("splash"), TEXT("Splash"));
+			for (const TCHAR* Ext : CacheExtensions)
+			{
+				const FString Candidate = SplashBase + Ext;
+				if (FPaths::FileExists(Candidate))
+				{
+					return Candidate;
+				}
+			}
+		}
+
+		// Priority 2: Minimal clean-room fallback under Content/Splash/Splash.{png,jpg,bmp} if cache not prepared yet.
+		static const TCHAR* FallbackExtensions[] = { TEXT(".png"), TEXT(".jpg"), TEXT(".bmp") };
 		const FString ProjectSplashBase = FPaths::ConvertRelativePathToFull(
 			FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Splash"), TEXT("Splash")));
-		for (const TCHAR* Ext : Extensions)
+		for (const TCHAR* Ext : FallbackExtensions)
 		{
 			const FString Candidate = ProjectSplashBase + Ext;
 			if (FPaths::FileExists(Candidate))
@@ -41,10 +95,9 @@ namespace
 			}
 		}
 
-		// Fallback relative to LaunchDir in staged Shipping packages.
 		const FString LaunchSplashBase = FPaths::ConvertRelativePathToFull(
 			FPaths::Combine(FPaths::LaunchDir(), TEXT("SharkRemake"), TEXT("Content"), TEXT("Splash"), TEXT("Splash")));
-		for (const TCHAR* Ext : Extensions)
+		for (const TCHAR* Ext : FallbackExtensions)
 		{
 			const FString Candidate = LaunchSplashBase + Ext;
 			if (FPaths::FileExists(Candidate))
@@ -113,7 +166,7 @@ namespace
 
 								if (bOk)
 								{
-									// Guarantee full opacity on 24-bit BMP conversions.
+									// Guarantee full opacity on 24-bit BMP/PNG conversions.
 									const int32 TotalPixels = static_cast<int32>(W * H);
 									uint8* Ptr = OutBGRA.GetData();
 									for (int32 i = 0; i < TotalPixels; ++i)
@@ -190,7 +243,7 @@ private:
 		const FString SplashPath = ResolveSplashImagePath();
 		if (SplashPath.IsEmpty())
 		{
-			UE_LOG(LogSharkSplash, Warning, TEXT("Startup splash image not found under Content/Splash/Splash.{png,jpg,bmp}."));
+			UE_LOG(LogSharkSplash, Warning, TEXT("Startup splash image not found in retail_cache/splash/ or Content/Splash/."));
 			return;
 		}
 

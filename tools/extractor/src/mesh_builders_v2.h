@@ -471,6 +471,276 @@ inline SrMeshData build_gdt_mesh(const VirtualFS& vfs,
 }
 
 // ---------------------------------------------------------------------------
+// v1.0.7 Clean-Room CaribicWreck B5 Shipwreck Hull Builder (exact cand75 parity!):
+//   1. Adaptive subdivision (edge > 35u, linear interp, NO Taubin Play-Doh melt!)
+//   2. Midship jagged split across Y_local in [78..132]
+//   3. Bow rigid-body transform (Y_local > 110, pivot (576, 150, -700):
+//      Pitch +7.2 deg X, Roll -4.8 deg Y, Yaw -1.2 deg Z, Translate (-3, -16, -34))
+//   4. Cut Breach 1 (Port/West Bow Career Secret swim-in tunnel) & Breach 3 (Starboard Aft)
+//   5. Generate Slot 5 (M_FidWreckInner) reversed-winding interior steel lining (-3.5u along -N)
+//   6. Localized M_FidWreckRust vertex colors (R:0.12..0.48, G:0.04..0.32, B:0..0.06, A:0.50..0.80)
+// ---------------------------------------------------------------------------
+inline void build_caribic_wreck_hull_v107(SrMeshData& m, const std::vector<std::string>& static_materials) {
+    if (m.positions.empty() || m.indices.empty() || m.sections.empty()) return;
+
+    struct HVert {
+        Vec3f pos, nrm;
+        Vec2f uv0, uv1;
+    };
+    struct HTri {
+        uint32_t slot;
+        HVert v[3];
+    };
+
+    auto v_lerp = [](const HVert& a, const HVert& b) -> HVert {
+        HVert r;
+        r.pos = v3_mul(v3_add(a.pos, b.pos), 0.5f);
+        r.nrm = v3_norm(v3_add(a.nrm, b.nrm), a.nrm);
+        r.uv0 = {0.5f * (a.uv0.x + b.uv0.x), 0.5f * (a.uv0.y + b.uv0.y)};
+        r.uv1 = {0.5f * (a.uv1.x + b.uv1.x), 0.5f * (a.uv1.y + b.uv1.y)};
+        return r;
+    };
+    auto edge_len = [](const Vec3f& a, const Vec3f& b) -> float {
+        Vec3f d = v3_sub(b, a);
+        return std::sqrt(v3_dot(d, d));
+    };
+
+    // 1. Adaptive longest-edge subdivision (max edge <= 35u, exact flat planes & crisp normals!)
+    std::vector<HTri> sub_tris;
+    sub_tris.reserve(m.indices.size() * 2);
+
+    struct WorkItem { HTri tri; int depth; };
+    std::vector<WorkItem> stack;
+    stack.reserve(64);
+
+    for (const auto& sec : m.sections) {
+        uint32_t end_i = std::min<uint32_t>(sec.first_index + sec.num_triangles * 3,
+                                            static_cast<uint32_t>(m.indices.size()));
+        for (uint32_t ii = sec.first_index; ii + 2 < end_i; ii += 3) {
+            uint32_t i0 = m.indices[ii], i1 = m.indices[ii + 1], i2 = m.indices[ii + 2];
+            if (i0 >= m.positions.size() || i1 >= m.positions.size() || i2 >= m.positions.size()) continue;
+            auto make_hv = [&](uint32_t idx) -> HVert {
+                return {
+                    m.positions[idx],
+                    (idx < m.normals.size()) ? m.normals[idx] : Vec3f{0, 0, 1},
+                    (idx < m.uv0.size()) ? m.uv0[idx] : Vec2f{0, 0},
+                    (idx < m.uv1.size()) ? m.uv1[idx] : Vec2f{0, 0}
+                };
+            };
+            stack.push_back({{sec.material_index, {make_hv(i0), make_hv(i1), make_hv(i2)}}, 0});
+            while (!stack.empty()) {
+                WorkItem cur = stack.back();
+                stack.pop_back();
+                float l01 = edge_len(cur.tri.v[0].pos, cur.tri.v[1].pos);
+                float l12 = edge_len(cur.tri.v[1].pos, cur.tri.v[2].pos);
+                float l20 = edge_len(cur.tri.v[2].pos, cur.tri.v[0].pos);
+                float lmax = std::max({l01, l12, l20});
+                if (lmax <= 35.0f || cur.depth >= 5) {
+                    sub_tris.push_back(cur.tri);
+                    continue;
+                }
+                if (l01 >= l12 && l01 >= l20) {
+                    HVert mid = v_lerp(cur.tri.v[0], cur.tri.v[1]);
+                    stack.push_back({{cur.tri.slot, {cur.tri.v[0], mid, cur.tri.v[2]}}, cur.depth + 1});
+                    stack.push_back({{cur.tri.slot, {mid, cur.tri.v[1], cur.tri.v[2]}}, cur.depth + 1});
+                } else if (l12 >= l20) {
+                    HVert mid = v_lerp(cur.tri.v[1], cur.tri.v[2]);
+                    stack.push_back({{cur.tri.slot, {cur.tri.v[0], cur.tri.v[1], mid}}, cur.depth + 1});
+                    stack.push_back({{cur.tri.slot, {cur.tri.v[0], mid, cur.tri.v[2]}}, cur.depth + 1});
+                } else {
+                    HVert mid = v_lerp(cur.tri.v[2], cur.tri.v[0]);
+                    stack.push_back({{cur.tri.slot, {cur.tri.v[0], cur.tri.v[1], mid}}, cur.depth + 1});
+                    stack.push_back({{cur.tri.slot, {mid, cur.tri.v[1], cur.tri.v[2]}}, cur.depth + 1});
+                }
+            }
+        }
+    }
+
+    // 2 & 3. Midship split (Y_local in [78..132] +- 12u jag) + Bow rigid-body transform (Y_local > 110)
+    constexpr float kDeg2Rad = 3.14159265358979323846f / 180.0f;
+    const float cp = std::cos(7.2f * kDeg2Rad),  sp = std::sin(7.2f * kDeg2Rad);
+    const float cr = std::cos(-4.8f * kDeg2Rad), sr = std::sin(-4.8f * kDeg2Rad);
+    const float cy_r = std::cos(-1.2f * kDeg2Rad), sy_r = std::sin(-1.2f * kDeg2Rad);
+    const Vec3f kPivot{576.0f, 150.0f, -700.0f};
+    const Vec3f kTrans{-3.0f, -16.0f, -34.0f};
+
+    auto rot_bow = [&](const Vec3f& d) -> Vec3f {
+        // Pitch +7.2 deg about X
+        float x1 = d.x;
+        float y1 = d.y * cp - d.z * sp;
+        float z1 = d.y * sp + d.z * cp;
+        // Roll -4.8 deg about Y (starboard down)
+        float x2 = x1 * cr - z1 * sr;
+        float y2 = y1;
+        float z2 = z1 * cr + x1 * sr;
+        // Yaw -1.2 deg about Z
+        float x3 = x2 * cy_r - y2 * sy_r;
+        float y3 = x2 * sy_r + y2 * cy_r;
+        float z3 = z2;
+        return {x3, y3, z3};
+    };
+
+    std::vector<HTri> final_tris;
+    final_tris.reserve(sub_tris.size() * 2);
+
+    // Find slot 5 (M_FidWreckInner)
+    uint32_t slot_inner = 5u;
+    for (uint32_t i = 0; i < static_materials.size(); ++i) {
+        if (to_lower_ascii(static_materials[i]).find("inner") != std::string::npos) {
+            slot_inner = i;
+            break;
+        }
+    }
+    bool emit_inner = (static_materials.empty() || slot_inner < static_materials.size());
+
+    for (auto t : sub_tris) {
+        float cx = (t.v[0].pos.x + t.v[1].pos.x + t.v[2].pos.x) / 3.0f;
+        float cy = (t.v[0].pos.y + t.v[1].pos.y + t.v[2].pos.y) / 3.0f;
+        float cz = (t.v[0].pos.z + t.v[1].pos.z + t.v[2].pos.z) / 3.0f;
+
+        // 2. Midship jagged split chasm
+        float jag = std::clamp(8.5f * std::sin(cx * 0.025f + cz * 0.031f) +
+                               4.5f * std::cos(cx * 0.055f - cz * 0.043f), -12.0f, 12.0f);
+        float y_min = std::min({t.v[0].pos.y, t.v[1].pos.y, t.v[2].pos.y});
+        float y_max = std::max({t.v[0].pos.y, t.v[1].pos.y, t.v[2].pos.y});
+        if ((cy >= 78.0f + jag && cy <= 132.0f + jag) || (y_min < 78.0f + jag && y_max > 132.0f + jag)) {
+            continue;
+        }
+
+        // 3. Bow rigid-body transform (all bow triangles Y_local > 110)
+        if (cy > 110.0f) {
+            for (int k = 0; k < 3; ++k) {
+                Vec3f d = v3_sub(t.v[k].pos, kPivot);
+                t.v[k].pos = v3_add(v3_add(kPivot, rot_bow(d)), kTrans);
+                t.v[k].nrm = v3_norm(rot_bow(t.v[k].nrm), {0, 0, 1});
+            }
+            cx = (t.v[0].pos.x + t.v[1].pos.x + t.v[2].pos.x) / 3.0f;
+            cy = (t.v[0].pos.y + t.v[1].pos.y + t.v[2].pos.y) / 3.0f;
+            cz = (t.v[0].pos.z + t.v[1].pos.z + t.v[2].pos.z) / 3.0f;
+            // Re-trim bow edge after pitch/translate so pitched bow deck never slides back into midship chasm!
+            float jag_post = std::clamp(8.5f * std::sin(cx * 0.025f + cz * 0.031f) +
+                                        4.5f * std::cos(cx * 0.055f - cz * 0.043f), -12.0f, 12.0f);
+            if (cy <= 125.0f + jag_post) {
+                continue;
+            }
+        }
+
+        // 4a. Breach 1 (Port/West Bow — Career Secret swim-in tunnel to SM_Deathdiver / VOL[3]!)
+        //     Preserves forecastle deck roof (Z > -395), keel floor (Z < -590), starboard shell (X > 760)
+        float b1_j = 5.5f * std::sin(cy * 0.045f + cz * 0.055f);
+        if (cx < 730.0f &&
+            cy >= (370.0f + b1_j) && cy <= (665.0f + b1_j) &&
+            cz >= (-565.0f - b1_j) && cz <= (-405.0f + b1_j)) {
+            continue;
+        }
+
+        // 4b. Breach 3 (Starboard/East Aft hole)
+        float b3_j = 5.5f * std::sin(cy * 0.050f - cz * 0.060f);
+        if (cx > 650.0f &&
+            cy >= (-255.0f + b3_j) && cy <= (-45.0f + b3_j) &&
+            cz >= (-705.0f - b3_j) && cz <= (-540.0f + b3_j)) {
+            continue;
+        }
+
+        final_tris.push_back(t);
+
+        // 5. Slot 5 (M_FidWreckInner): reversed-winding interior lining (-3.5u along -normal)
+        if (emit_inner && cy >= -360.0f) {
+            HTri in_t;
+            in_t.slot = slot_inner;
+            for (int k = 0; k < 3; ++k) {
+                HVert hv = t.v[k];
+                hv.pos = v3_sub(hv.pos, v3_mul(hv.nrm, 3.5f));
+                hv.nrm = v3_mul(hv.nrm, -1.0f);
+                in_t.v[k] = hv;
+            }
+            std::swap(in_t.v[1], in_t.v[2]); // reverse winding so interior walls face inward!
+            final_tris.push_back(in_t);
+        }
+    }
+
+    if (final_tris.empty()) return;
+
+    // Group surviving triangles by material slot and emit clean SRM1 buffers with localized M_FidWreckRust VC
+    std::map<uint32_t, std::vector<const HTri*>> by_slot;
+    for (const auto& t : final_tris) by_slot[t.slot].push_back(&t);
+
+    SrMeshData out;
+    out.flags = m.flags | 1u | 2u; // UV1 + VertexColors + preserve complex_collision (bit2=4)
+    out.positions.reserve(final_tris.size() * 3);
+    out.normals.reserve(final_tris.size() * 3);
+    out.uv0.reserve(final_tris.size() * 3);
+    out.uv1.reserve(final_tris.size() * 3);
+    out.colors_bgra.reserve(final_tris.size() * 3);
+    out.indices.reserve(final_tris.size() * 3);
+
+    for (const auto& [slot_idx, tlist] : by_slot) {
+        uint32_t first_idx = static_cast<uint32_t>(out.indices.size());
+        uint32_t min_v = static_cast<uint32_t>(out.positions.size());
+        bool is_inner = (slot_idx == slot_inner);
+
+        for (const HTri* tp : tlist) {
+            uint32_t vbase = static_cast<uint32_t>(out.positions.size());
+            for (int k = 0; k < 3; ++k) {
+                const auto& hv = tp->v[k];
+                const Vec3f& p = hv.pos;
+                const Vec3f& n = hv.nrm;
+                out.positions.push_back(p);
+                out.normals.push_back(n);
+                out.uv0.push_back(hv.uv0);
+                out.uv1.push_back(hv.uv1);
+
+                // 6. Localized M_FidWreckRust vertex colors (BGRA):
+                //    R: 0.12..0.48 (rust concentrated at seams/breach rims/keel — keeps T_metal* plates crisp!)
+                //    G: 0.04..0.32 (upward-facing deck sea moss), B: 0.00..0.06, A: 0.50..0.80 (crevice AO)
+                float h_norm = std::clamp((p.z + 835.0f) / 560.0f, 0.0f, 1.0f);
+                float up_k = std::clamp(n.z, 0.0f, 1.0f);
+                float n1 = 0.5f + 0.5f * std::sin(p.x * 0.021f + p.y * 0.017f) * std::cos(p.y * 0.027f - p.z * 0.033f);
+                float n2 = 0.5f + 0.5f * std::cos(p.x * 0.053f - p.z * 0.047f);
+
+                // Boost rust near midship split & breach edges
+                float d_split = std::fabs(p.y - 105.0f);
+                float rim_split = std::clamp(1.0f - d_split / 90.0f, 0.0f, 1.0f);
+                float d_b1 = std::hypot(std::max(0.0f, std::fabs(p.y - 517.0f) - 145.0f),
+                                        std::max(0.0f, std::fabs(p.z + 485.0f) - 80.0f));
+                float rim_b1 = (p.x < 750.0f) ? std::clamp(1.0f - d_b1 / 75.0f, 0.0f, 1.0f) : 0.0f;
+                float rim_k = std::max(rim_split, rim_b1);
+
+                float r_f, g_f, b_f, a_f;
+                if (is_inner) {
+                    r_f = std::clamp(0.36f + 0.14f * n1, 0.34f, 0.52f);
+                    g_f = std::clamp(0.04f + 0.08f * n2, 0.04f, 0.14f);
+                    b_f = std::clamp(0.01f + 0.02f * n2, 0.00f, 0.04f);
+                    a_f = std::clamp(0.84f - 0.10f * h_norm, 0.70f, 0.88f);
+                } else {
+                    r_f = std::clamp(0.14f + 0.14f * n1 + 0.14f * rim_k + 0.08f * (1.0f - h_norm), 0.12f, 0.48f);
+                    g_f = std::clamp(0.04f + 0.22f * up_k * (0.45f + 0.55f * n2) + 0.05f * (1.0f - h_norm), 0.04f, 0.32f);
+                    b_f = std::clamp(0.01f + 0.04f * up_k * n2, 0.00f, 0.06f);
+                    a_f = std::clamp(0.76f - 0.22f * h_norm - 0.06f * up_k + 0.06f * rim_k, 0.50f, 0.80f);
+                }
+                uint8_t cr = static_cast<uint8_t>(std::lround(r_f * 255.0f));
+                uint8_t cg = static_cast<uint8_t>(std::lround(g_f * 255.0f));
+                uint8_t cb = static_cast<uint8_t>(std::lround(b_f * 255.0f));
+                uint8_t ca = static_cast<uint8_t>(std::lround(a_f * 255.0f));
+                out.colors_bgra.push_back({cb, cg, cr, ca});
+            }
+            out.indices.push_back(vbase + 0);
+            out.indices.push_back(vbase + 1);
+            out.indices.push_back(vbase + 2);
+        }
+
+        uint32_t added_idx = static_cast<uint32_t>(out.indices.size()) - first_idx;
+        if (added_idx >= 3) {
+            out.sections.push_back({slot_idx, first_idx, added_idx / 3,
+                                    min_v, static_cast<uint32_t>(out.positions.size() - 1)});
+        }
+    }
+
+    out.tangents = compute_tangents(out.positions, out.normals, out.uv0, out.indices);
+    m = std::move(out);
+}
+
+// ---------------------------------------------------------------------------
 // Recipe: Canonical 300,000 x 300,000 x 153,000 cm Skybox Dome Panel
 // ---------------------------------------------------------------------------
 // Recipe: Skybox Face (`gdt_skybox_face`) -> 1:1 Exact Gold Master `SM_SkyBox_sky1..9.glb`!

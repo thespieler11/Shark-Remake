@@ -655,32 +655,86 @@ def step_fix_ground_blending():
 
 
 # ---------------------------------------------------------------------------
-# 4. [06]/[09] M_FidWreckRust & M_FidWreckRustP: Reconnect Rust/Algae/AO + WorldBriK
+# 4. [06]/[09] M_FidWreckRust & M_FidWreckRustP: Smooth Trilinear Rust + Crisp Steel + MA Wiring
 # ---------------------------------------------------------------------------
 WRECK_RUST_HLSL = r"""
-// v1.0.6 (#06/#09 CaribicWreck): Dark oxidized shipwreck steel + algae + crevice AO scaled by WorldBriK!
-// V.r = rust (0..1), V.g = algae (0..1), V.b = bright wear (0..0.1), A = crevice AO (0.5 neutral .. 1.0 dark).
+// v1.0.7 (#06/#09 CaribicWreck): Smooth trilinear-noise oxidized rust + crisp 2001 T_metal1 steel plates!
+// V.r = localized rust (0.12..0.48), V.g = deck algae (0.04..0.32), V.b = edge wear (0..0.06), A = crevice AO (0.50..0.80).
 float3 c = max(C, 0.02);
 float l = dot(c, float3(0.3, 0.59, 0.11));
-float n1 = frac(sin(dot(floor(W / 40.0), float3(12.9898, 78.233, 37.719))) * 43758.5453);
-float st = pow(saturate(0.5 + 0.5 * sin(W.x * 0.11 + 3.0 * sin(W.y * 0.037) + 2.0 * sin(W.z * 0.021))), 5.0);
-float rm = saturate((V.r * 1.1 + st * 0.45 * saturate(V.r * 2.0 + 0.25)) * K);
-float3 rc = lerp(float3(0.28, 0.11, 0.04), float3(0.48, 0.23, 0.08), n1) * (0.50 + 0.85 * l);
+
+// Smooth trilinear value noise (eliminates 40cm floor() blocky grid squares!)
+float3 pN = W / 55.0;
+float3 iN = floor(pN);
+float3 fN = frac(pN);
+fN = fN * fN * (3.0 - 2.0 * fN);
+float3 hK = float3(12.9898, 78.233, 37.719);
+float n000 = frac(sin(dot(iN + float3(0, 0, 0), hK)) * 43758.5453);
+float n100 = frac(sin(dot(iN + float3(1, 0, 0), hK)) * 43758.5453);
+float n010 = frac(sin(dot(iN + float3(0, 1, 0), hK)) * 43758.5453);
+float n110 = frac(sin(dot(iN + float3(1, 1, 0), hK)) * 43758.5453);
+float n001 = frac(sin(dot(iN + float3(0, 0, 1), hK)) * 43758.5453);
+float n101 = frac(sin(dot(iN + float3(1, 0, 1), hK)) * 43758.5453);
+float n011 = frac(sin(dot(iN + float3(0, 1, 1), hK)) * 43758.5453);
+float n111 = frac(sin(dot(iN + float3(1, 1, 1), hK)) * 43758.5453);
+float n1 = lerp(
+  lerp(lerp(n000, n100, fN.x), lerp(n010, n110, fN.x), fN.y),
+  lerp(lerp(n001, n101, fN.x), lerp(n011, n111, fN.x), fN.y),
+  fN.z
+);
+
+float st = pow(saturate(0.5 + 0.5 * sin(W.x * 0.11 + 3.0 * sin(W.y * 0.037) + 2.0 * sin(W.z * 0.021))), 4.0);
+// Cap rust overlay <= 0.42 so crisp 2001 T_metal1/1a/1b/1c steel plates & rivets stay clearly visible!
+float rm = saturate((V.r * 1.15 + st * 0.35 * saturate(V.r * 2.0 + 0.18)) * K) * 0.42;
+float3 rc = lerp(float3(0.32, 0.13, 0.045), float3(0.52, 0.25, 0.085), n1) * (0.55 + 0.85 * l);
 float3 o = lerp(c, rc, rm);
-// Controlled deep sea-moss tint (never radioactive pale-green!)
-o = lerp(o, float3(0.07, 0.13, 0.05) * (0.55 + 0.85 * l), saturate(V.g * 0.55 * K));
-// Crevice AO darkening
-o = o * lerp(1.0, 0.52, saturate((A - 0.5) * 2.0 * K));
+// Controlled deep sea-moss tint on upward-facing crevices
+o = lerp(o, float3(0.08, 0.16, 0.06) * (0.60 + 0.80 * l), saturate(V.g * 0.55 * K) * 0.45);
+// Crevice AO darkening (A=0.5 neutral -> A=1.0 dark 0.58x)
+o = o * lerp(1.0, 0.58, saturate((A - 0.5) * 2.0 * K));
 // Subtle edge wear highlight
-o = lerp(o, min(o * 1.22 + 0.02, 0.85), saturate(V.b * 0.35));
-// Respect per-level WorldBriK (L_CaribicWreck = 0.672 -> rich dark oxidized wreck matching Ribs/Crust!)
-float wbK = clamp(WB, 0.25, 1.35) * 0.78;
+o = lerp(o, min(o * 1.25 + 0.03, 0.95), saturate(V.b * 0.40));
+// Gentle WorldBriK scaling (no extra 0.78 double-darkening!)
+float wbK = lerp(0.75, 1.05, saturate(WB));
 return clamp((o * wbK) / c, 0.0, 2.5);
 """
 
 
+def _wire_wreck_outputs(mat, mul_bc, mul_em, rgh_node):
+    """Wire BaseColor/Emissive/Roughness into MakeMaterialAttributes if use_material_attributes=True, else standard pins."""
+    use_ma = False
+    try:
+        use_ma = bool(mat.get_editor_property("use_material_attributes"))
+    except Exception:
+        use_ma = False
+
+    wired_ma = False
+    if use_ma:
+        mma = None
+        for e in get_exprs(mat):
+            if isinstance(e, unreal.MaterialExpressionMakeMaterialAttributes):
+                mma = e
+                break
+        if mma is not None:
+            if mul_bc is not None:
+                MEL.connect_material_expressions(mul_bc, "", mma, "BaseColor")
+            if mul_em is not None:
+                MEL.connect_material_expressions(mul_em, "", mma, "EmissiveColor")
+            if rgh_node is not None:
+                MEL.connect_material_expressions(rgh_node, "", mma, "Roughness")
+            wired_ma = True
+    if not wired_ma:
+        if mul_bc is not None:
+            MEL.connect_material_property(mul_bc, "", unreal.MaterialProperty.MP_BASE_COLOR)
+        if mul_em is not None:
+            MEL.connect_material_property(mul_em, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+        if rgh_node is not None:
+            MEL.connect_material_property(rgh_node, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    return {"use_ma": use_ma, "wired_ma": wired_ma}
+
+
 def step_fix_caribic_wreck_rust(mpc_dive):
-    # A. M_FidWreckRust: wire WB into Custom_12, reconnect Multiply_0 -> BaseColor, Multiply_4 -> Emissive, Custom_13 -> Roughness!
+    # A. M_FidWreckRust: wire WB into Custom_12 & wire Multiply_0/Multiply_4/Custom_13 into MakeMaterialAttributes_0!
     p_rust = "/Game/Shark/Test29/Fidelity/Mesh/Mat/M_FidWreckRust"
     m_rust = unreal.load_asset(p_rust)
     if m_rust:
@@ -692,34 +746,35 @@ def step_fix_caribic_wreck_rust(mpc_dive):
             n_wb = find_or_create_mpc_param(m_rust, mpc_dive, "WorldBriK", -1100, 920)
             set_custom_inputs(m_rust, c12, [("WB", n_wb, "")], explicit_pin_overrides={"V": "", "A": "A"})
             c12.set_editor_property("code", WRECK_RUST_HLSL)
-            MEL.connect_material_property(mul0, "", unreal.MaterialProperty.MP_BASE_COLOR)
-            MEL.connect_material_property(mul4, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
-            if c13:
-                MEL.connect_material_property(c13, "", unreal.MaterialProperty.MP_ROUGHNESS)
+            w_info = _wire_wreck_outputs(m_rust, mul0, mul4, c13)
             ok = compile_and_save_mat(p_rust, m_rust)
-            report["caribic_wreck_rust"][p_rust] = {"reconnected": True, "wb_wired": True, "saved": ok}
-            info(f"[09] Reconnected Custom_12/Custom_13 + wired WorldBriK in {p_rust} saved={ok}")
+            report["caribic_wreck_rust"][p_rust] = {"reconnected": True, "wb_wired": True, **w_info, "saved": ok}
+            info(f"[09] Updated {p_rust} (smooth trilinear rust, cap=0.42, {w_info}) saved={ok}")
         else:
             warn(f"Missing nodes in {p_rust}: c12={bool(c12)} mul0={bool(mul0)} mul4={bool(mul4)}")
     else:
         warn(f"Missing {p_rust}")
 
-    # B. M_FidWreckRustP: wire WB into Custom_11 & update rust/algae shader!
+    # B. M_FidWreckRustP: wire WB into Custom_11 & verify outputs!
     p_rustp = "/Game/Shark/Test29/Fidelity/Mesh/Mat/M_FidWreckRustP"
     m_rustp = unreal.load_asset(p_rustp)
     if m_rustp:
         c11 = find_expr(m_rustp, "MaterialExpressionCustom_11")
+        c12p = find_expr(m_rustp, "MaterialExpressionCustom_12")
+        c9p = find_expr(m_rustp, "MaterialExpressionCustom_9")
+        mul4p = find_expr(m_rustp, "MaterialExpressionMultiply_4")
         if c11:
             n_wbp = find_or_create_mpc_param(m_rustp, mpc_dive, "WorldBriK", -1100, 920)
             set_custom_inputs(m_rustp, c11, [("WB", n_wbp, "")], explicit_pin_overrides={"V": "", "A": "A"})
             c11.set_editor_property("code", WRECK_RUST_HLSL)
+            w_infop = _wire_wreck_outputs(m_rustp, c9p, mul4p, c12p)
             okp = compile_and_save_mat(p_rustp, m_rustp)
-            report["caribic_wreck_rust"][p_rustp] = {"wb_wired": True, "saved": okp}
-            info(f"[09] Updated {p_rustp} with WorldBriK & dark-rust curve saved={okp}")
+            report["caribic_wreck_rust"][p_rustp] = {"wb_wired": True, **w_infop, "saved": okp}
+            info(f"[09] Updated {p_rustp} (smooth trilinear rust, cap=0.42, {w_infop}) saved={okp}")
         else:
             warn(f"Missing Custom_11 in {p_rustp}")
 
-    # C. Tune all MI_FidB5_* metal MIs so they don't over-glow in deep water
+    # C. Restore cand75-calibrated MI_FidB5_* steel parameters (crisp 2001 T_metal1 plates, never over-darkened!)
     b5_mis = [
         "/Game/Shark/Test29/Fidelity/Mesh/Mat/MI_FidB5_brush_metal1",
         "/Game/Shark/Test29/Fidelity/Mesh/Mat/MI_FidB5_brush_metal1a",
@@ -734,12 +789,16 @@ def step_fix_caribic_wreck_rust(mpc_dive):
             warn(f"Missing {mip}")
             continue
         is_inner = mip.endswith("FidWreckInner")
-        MEL.set_material_instance_scalar_parameter_value(mi, "Ambient", 0.045 if is_inner else 0.055)
-        MEL.set_material_instance_scalar_parameter_value(mi, "Roughness", 0.90 if is_inner else 0.88)
-        MEL.set_material_instance_scalar_parameter_value(mi, "Specular", 0.14 if is_inner else 0.16)
-        MEL.set_material_instance_scalar_parameter_value(mi, "RustK", 1.35 if is_inner else 1.15)
+        amb = 0.055 if is_inner else 0.10
+        rgh = 0.88 if is_inner else 0.85
+        spc = 0.18 if is_inner else 0.22
+        rk = 1.05 if is_inner else 0.85
+        MEL.set_material_instance_scalar_parameter_value(mi, "Ambient", amb)
+        MEL.set_material_instance_scalar_parameter_value(mi, "Roughness", rgh)
+        MEL.set_material_instance_scalar_parameter_value(mi, "Specular", spc)
+        MEL.set_material_instance_scalar_parameter_value(mi, "RustK", rk)
         ok_i = save_mi(mip, mi)
-        report["caribic_wreck_rust"][mip.rsplit("/", 1)[-1]] = {"Ambient": 0.045 if is_inner else 0.055, "saved": ok_i}
+        report["caribic_wreck_rust"][mip.rsplit("/", 1)[-1]] = {"Ambient": amb, "Roughness": rgh, "Specular": spc, "RustK": rk, "saved": ok_i}
 
 
 # ---------------------------------------------------------------------------
