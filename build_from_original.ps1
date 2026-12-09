@@ -206,7 +206,8 @@ $Stage2Scripts = @(
     @{ Name = "Stage 2.20 - Apply v1.0.5 material & shader fixes";       Path = "scripts\stage\v105_gfx_materials_fix.py" },
     @{ Name = "Stage 2.21 - Apply v1.0.6 water/ray/terrain/wreck/LOD";   Path = "scripts\stage\v106_gfx_materials_fix.py" },
     @{ Name = "Stage 2.22 - Apply v1.0.6 foliage culling & perf pass";   Path = "scripts\stage\v106_level_perf_fix.py" },
-    @{ Name = "Stage 2.23 - Apply v1.0.7 CaribicWreck smooth rust pass"; Path = "scripts\stage\v107_caribic_wreck_mat.py" }
+    @{ Name = "Stage 2.23 - Apply v1.0.7 CaribicWreck smooth rust pass"; Path = "scripts\stage\v107_caribic_wreck_mat.py" },
+    @{ Name = "Stage 2.24 - Apply v1.0.8 surface clarity & moss pass";   Path = "scripts\stage\v108_surface_and_wreck_fix.py" }
 )
 
 foreach ($st in $Stage2Scripts) {

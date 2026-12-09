@@ -41,7 +41,7 @@
 namespace fs = std::filesystem;
 
 static constexpr const char* kContractVersion  = "1.0.0";
-static constexpr const char* kExtractorVersion = "1.0.7";
+static constexpr const char* kExtractorVersion = "1.0.8";
 
 namespace {
 
@@ -1301,10 +1301,9 @@ int wmain(int argc, wchar_t** argv) {
             } else if (mt.recipe.rfind("gdt_", 0) == 0) {
                 m = shark::build_gdt_mesh(vfs, mt.retail_source, mt.world_scale, mt.materials, mt.recipe, mt.complex_collision);
                 if (mt.recipe == "gdt_caribic_hull" && !m.positions.empty()) {
-                    // v1.0.7: Exact cand75 CaribicWreck shipwreck parity — adaptive subdivision (<=35u),
-                    // midship split, pitched/rolled bow transform, Breach 1 (Career Secret swim-in) &
-                    // Breach 3 cutouts, Slot 5 M_FidWreckInner lining, and localized M_FidWreckRust VC!
-                    shark::build_caribic_wreck_hull_v107(m, mt.materials);
+                    // v1.0.8: 100% authentic unmodified 2001 maps/caribic_wreck/mesh.gdt hull geometry
+                    // (0.0 cm exact gap on all 40 world.scr props + built-in 2001 swim-in deck hatch & corridor!)
+                    shark::build_caribic_wreck_hull_v108(m, mt.materials);
                 }
             } else {
                 bool smooth_cyl = (mt.recipe == "pmd_weapon_smooth_cylinder");

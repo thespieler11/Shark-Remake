@@ -107,7 +107,7 @@ vars_(GMbp, [('DevOn', B, 'false'), ('DevPaused', B, 'true'), ('DevTab', I, '0')
              ('DevBakeVals31', ARR(R), ''), ('DevBakeHas31', ARR(B), ''), ('DevBaked31', B, 'false'), ('DevRstConf31', B, 'false'), ('DevRstT031', R, '-100'),
              ('UserBright', R, '1.0'), ('UserWaterBri', R, '1.0')])
 vars_(GMbp, [('Difficulty', R, '1'), ('MatchState', I, '0'), ('Kills', I, '0'), ('KillsRequired', I, '1'), ('SharkCount', I, '0'),
-             ('FleeTimeSec', R, '20'), ('AttackTimeSec', R, '40'), ('FleeAt', R, '0'), ('AttackAt', R, '0'), ('WaterSurfaceZ', R, '0'), ('SharkSurfMarginCm', R, '250'),
+             ('FleeTimeSec', R, '20'), ('AttackTimeSec', R, '40'), ('FleeAt', R, '0'), ('AttackAt', R, '0'), ('WaterSurfaceZ', R, '37.5'), ('SharkSurfMarginCm', R, '250'),
              ('StartInMenu', B, 'true'), ('ScoreTotal', R, '0'), ('DeathReason', I, '0'), ('Success', B, 'false'), ('ResultText', S, ''),
              ('WeaponIndex', I, '2'), ('TankSeconds', R, '480'), ('O2ModSum', R, '0'), ('SpeedModSum', R, '0'),
              ('Weapons', ARR(OBJ(WD)), ''), ('SharkTypes', ARR(OBJ(SD)), ''), ('Diver', OBJ(DD), ''),
@@ -148,7 +148,7 @@ vars_(Dbp, [('Health', R, '100'), ('O2', R, '480'), ('O2Max', R, '480'), ('Ammo'
             ('FlashT', R, '0'), ('FlashDur', R, '1'), ('BreathNext', R, '0'), ('HeartNext', R, '0'), ('NearestDist', R, '100000'),
             ('Bob', R, '0'), ('BobDir', R, '1'), ('MsgText', S, ''), ('MsgUntil', R, '0'), ('DepthFt', R, '0'), ('Heading', R, '0'),
             ('LMBPrev', B, 'false'), ('SwimSpeed', R, '150'), ('GM', OBJ(GMc), ''), ('Now', R, '0'), ('Dt', R, '0'),
-            ('WaterZ', R, '0'), ('EyeHeight', R, '31'), ('HeadAboveCm', R, '44'), ('SurfaceDepthCm', R, '30'), ('Moving', B, 'false'),
+            ('WaterZ', R, '37.5'), ('EyeHeight', R, '31'), ('HeadAboveCm', R, '52'), ('SurfaceDepthCm', R, '30'), ('Moving', B, 'false'),
             ('SpottedShark', OBJ(Sc), ''), ('LastSuffocate', R, '0'), ('MPC', OBJ(unreal.MaterialParameterCollection), ''),
             ('MouseSens', R, '1.0'), ('InvertY28', B, 'false'), ('DepthMul', R, '1'), ('Fwd', R, '0'), ('Rgt', R, '0'), ('Upv', R, '0'), ('EyeZ', R, '0'), ('BestD', R, '0'), ('CausLvl', ARR(S), ''), ('CausMI', ARR(OBJ(unreal.MaterialInterface)), ''), ('CausI', I, '-1'), ('CausMID', OBJ(unreal.MaterialInstanceDynamic), ''), ('LampLvl', ARR(S), ''), ('LampI', I, '-1')])
 vars_(Dbp, [('LightOn', B, 'false'), ('FlashIdx', I, DL_DEF), ('KeyNames', ARR(S), ''), ('CtlSav', OBJ(CTc), '')])   # S25 F
@@ -1797,23 +1797,26 @@ try:
         g.call('/Script/Engine.Pawn:AddMovementInput', WorldDirection=g.pure(KM + ':GetRightVector', InRot=cr), ScaleValue=g.get('Rgt'))
         g.call('/Script/Engine.Pawn:AddMovementInput', WorldDirection=g.vec(0, 0, 1), ScaleValue=g.get('Upv'))
         g.set('Moving', g.expr('abs(Fwd) + abs(Rgt) + abs(Upv) > 0.0'))
-        # surface clamp: head may break the surface (camera = pos + wave + offset in FUN_10012130); diver stays at the waterline
+        # surface clamp + R38 (v1.0.8 D1): keep surfaced EyeZ cleanly above wave crests (WaterZ + max(52, WaveAmp * 1.7 + 22)) across ALL 16 maps!
         lb = g.brk(g.loc())
+        wa38_ = g.oget(g.get('GM'), 'WaveAmp75', GCP)
+        hc38_ = g.expr('max(max(HeadAboveCm, 48.0), min(92.0, wa * 1.7 + 22.0))', wa=wa38_)
+        maxz38_ = g.expr('WaterZ + hc - EyeHeight', hc=hc38_)
         def clamp():
-            g.call('/Script/Engine.Actor:K2_SetActorLocation', NewLocation=g.vec(lb['X'], lb['Y'], g.expr('WaterZ + HeadAboveCm - EyeHeight')), bSweep=False, bTeleport=False)
+            g.call('/Script/Engine.Actor:K2_SetActorLocation', NewLocation=g.vec(lb['X'], lb['Y'], maxz38_), bSweep=False, bTeleport=False)
             vel = g.get('Velocity', '/Script/Engine.MovementComponent'); g.put(vel, 'self', g.get('CharacterMovement'))
             vb = g.brk(vel)
             g.set('Velocity', g.vec(vb['X'], vb['Y'], g.pure(KM + ':FMin', A=vb['Z'], B=0.0)), '/Script/Engine.MovementComponent', target=g.get('CharacterMovement'))
-        g.IF(g.expr('z > WaterZ + HeadAboveCm - EyeHeight', z=lb['Z']), clamp)
+        g.IF(g.expr('z > mz', z=lb['Z'], mz=maxz38_), clamp)
         g.set('EyeZ', g.expr('z + EyeHeight', z=g.brk(g.loc())['Z']))
-        # CAND75r7: gentle buoyancy waterline deadzone so eye camera never parks straddling the Z=0 plane!
+        # CAND75r7+R38: gentle buoyancy waterline deadzone so eye camera never parks inside wave crests!
         def wl_nudge():
             lb7_ = g.brk(g.loc())
-            tgt_z7 = g.pure(KM + ':SelectFloat', A=g.expr('WaterZ + 42.0 - EyeHeight'), B=g.expr('WaterZ - 16.0 - EyeHeight'), bPickA=g.expr('EyeZ >= (WaterZ - 2.0)'))
+            tgt_z7 = g.pure(KM + ':SelectFloat', A=maxz38_, B=g.expr('WaterZ - 20.0 - EyeHeight'), bPickA=g.expr('EyeZ >= (WaterZ - 4.0)'))
             ez7_ = g.pure(KM + ':FInterpTo', Current=lb7_['Z'], Target=tgt_z7, DeltaTime=g.get('Dt'), InterpSpeed=5.5)
             g.call('/Script/Engine.Actor:K2_SetActorLocation', NewLocation=g.vec(lb7_['X'], lb7_['Y'], ez7_), bSweep=False, bTeleport=False)
             g.set('EyeZ', g.expr('q_z + EyeHeight', q_z=g.brk(g.loc())['Z']))
-        g.IF(g.expr('(abs(Upv) < 0.25) && (abs(EyeZ - WaterZ) < 24.0)'), wl_nudge)
+        g.IF(g.expr('(abs(Upv) < 0.25) && (EyeZ > (WaterZ - 22.0)) && (EyeZ < (WaterZ + hc - 1.0))', hc=hc38_), wl_nudge)
         g.set('AtSurface', g.expr('EyeZ > WaterZ - SurfaceDepthCm'))
         g.set('CamAbove', g.expr('EyeZ > WaterZ'))
         g.set('DepthFt', g.expr('max(0.0, WaterZ - EyeZ) / 30.48'))
@@ -6708,7 +6711,7 @@ try:
             'L_AustraliaReef':  [0.2,    0.0000,   7.5,     0.610652, 1.0814,  0.0,     0.5884, 0.58,   0.802,  0.005,  0.032,  0.0486,   0.4658,   21.9667,   0.0,      0.1,      1.0654,   1.372609, 0.5065,   0.4909, 0.065,    0.9284,   0.3109,   1.8848,   0.4275,   0.808,    0.08,     2.6761, 0.181957, 1.3389,   136.521739, 1.745652, 14.0,      0.75,     0.8039, 0.8196, 0.6943, 1.35,     1.9717, 0.865,  1.0,     1.0,      1.0, 1.0],
             'L_CaliforniaBeach':[1.1,    0.2000,   9.0,     1.0,      1.15,    6.6,     1.5,    0.92,   1.4125, 0.035,  0.14,   0.125,    0.74,     22.725,    0.0,      1.25,     1.75,     1.0,      1.0,      1.0,    1.75,     0.676812, 1.6,      1.0,      0.6,      0.0,      0.08,     1.0,    1.0,      1.0,      120.0,      1.0,       0.0,      2.0,      1.0,    1.0,    1.0,    1.35,     1.0,    1.0,    1.0,     1.0,      1.0, 0.921667],
             'L_CaribicReef':    [1.1,    0.2000,  12.0,     1.0,      1.15,    6.3,     1.813,  0.8978, 1.2159, 0.0239, 0.1611, 0.1923,   0.5808,   63.125,    0.0126,   1.25,     0.3728,   1.0,      1.0,      1.0,    0.1847,   0.7499,   1.6,      1.5283,   1.1522,   0.0,      0.1228,   1.7978, 0.7451,   1.245,    120.0,      1.0,       0.0,      1.042,    1.0,    1.0074, 1.0,    1.35,     1.0,    1.0,    1.0,     0.6996,   1.0, 0.4089],
-            'L_CaribicWreck':   [0.6281, 0.2000,  18.0,     1.0,      1.15,    6.684783,1.6,    0.92,   2.6449, 0.012,  0.0424, 0.1297,   0.423804, 27.1667,   0.0271,   0.9721,   0.672065, 1.0,      1.0,      1.0,    1.133804, 1.0988,   2.5457,   1.6761,   0.6,      0.0,      0.08,     1.0,    1.0,      1.0,      120.0,      1.0,       0.0,      1.395652, 1.0,    1.0,    1.1326, 1.569565, 1.0,    0.525,  1.0,     1.0,      1.0, 1.0],
+            'L_CaribicWreck':   [0.6281, 0.2000,  18.0,     1.0,      1.15,    6.684783,1.6,    0.92,   2.6449, 0.012,  0.0424, 0.1297,   0.423804, 27.1667,   0.0271,   0.9721,   0.672065, 1.0,      1.0,      1.0,    1.133804, 1.0988,   2.5457,   1.6761,   0.6,      0.0,      0.08,     1.34275,1.0,      1.0,      203.76812,  1.63261,   0.0,      1.395652, 1.0,    1.0,    1.1326, 1.569565, 1.0,    0.525,  1.0,     1.0,      1.0, 1.0],
             'L_CrackCanyon':    [0.8716, 0.1268,  12.9652,  1.1822,   1.15,    0.0,     0.0,    0.9529, 0.7956, 0.01,   0.026,  0.0572,   0.668877, 28.766667, 0.023043, 1.1822,   0.1505,   1.0,      1.0,      1.0,    0.1163,   1.058261, 1.6,      1.7457,   0.2826,   0.0,      0.217,    2.0761, 0.7956,   1.0,      267.536232, 2.25,      0.0,      1.088406, 1.0,    0.9917, 1.0,    0.8635,   0.3583, 0.2183, 0.80913, 0.741304, 1.0, 0.3837],
             'L_CubaCaves':      [0.72,   0.2000,  12.0,     1.0,      1.15,    6.2,     2.6,    0.92,   1.4125, 0.012,  0.078,  0.1,      0.4789,   25.3,      0.0,      1.25,     0.7747,   1.0,      1.0,      1.0,    0.2531,   0.6362,   1.6,      1.0,      0.6,      0.0,      0.1214,   2.2761, 0.3837,   2.9276,   120.0,      1.0,      14.0,      0.75,     1.0,    1.0,    1.0,    1.35,     1.0,    0.2,    1.0,     1.0,      1.0, 1.0],
             'L_FloridaPlatform':[0.2,    0.0000,  18.0,     1.0898,   0.4173,  0.2065,  0.2058, 0.8341, 0.4005, 0.007,  0.026,  0.048,    0.4183,   11.9667,   0.0068,   0.1,      0.0821,   0.4335,   0.5222,   0.3291, 0.1248,   0.7499,   1.05,     1.3022,   0.6,      0.0,      0.1286,   1.2065, 1.0,      0.8146,    86.6667,   0.8848,   14.0,      0.75,     0.2874, 0.3448, 0.4543, 1.35,     1.0,    1.0,    1.0,     1.0,      1.0, 1.0],

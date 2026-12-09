@@ -73,8 +73,8 @@ float st = pow(saturate(0.5 + 0.5 * sin(W.x * 0.11 + 3.0 * sin(W.y * 0.037) + 2.
 float rm = saturate((V.r * 1.15 + st * 0.35 * saturate(V.r * 2.0 + 0.18)) * K) * 0.42;
 float3 rc = lerp(float3(0.32, 0.13, 0.045), float3(0.52, 0.25, 0.085), n1) * (0.55 + 0.85 * l);
 float3 o = lerp(c, rc, rm);
-// Controlled deep sea-moss tint on upward-facing crevices
-o = lerp(o, float3(0.08, 0.16, 0.06) * (0.60 + 0.80 * l), saturate(V.g * 0.55 * K) * 0.45);
+// Controlled deep sea-moss tint on upward-facing crevices (capped <= 0.18 so steel reads warm iron, not green)
+o = lerp(o, float3(0.08, 0.14, 0.06) * (0.60 + 0.80 * l), saturate(V.g * 0.55 * K) * 0.18); // v1.0.8 (D3)
 // Crevice AO darkening (A=0.5 neutral -> A=1.0 dark 0.58x)
 o = o * lerp(1.0, 0.58, saturate((A - 0.5) * 2.0 * K));
 // Subtle edge wear highlight

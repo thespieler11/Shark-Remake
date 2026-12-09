@@ -25,6 +25,8 @@ try:
         cdo = unreal.get_default_object(bp.generated_class())
         ai = c.get('ai') or {}
         cdo.set_editor_property('FreezeDistCm', float(ai.get('freeze_dist', 800.0)) * 1.5)
+        if k != 'map_ui':
+            cdo.set_editor_property('WaterSurfaceZ', float(c.get('surf_z', 37.5)))
         if k in CAREER:
             n_, k_ = CAREER[k]; cdo.set_editor_property('MinSharks', n_); cdo.set_editor_property('MaxSharks', n_); cdo.set_editor_property('KillsRequired', k_)
         elif k != 'map_ui':   # random hunt defaults: Min=2, Max=4

@@ -1,5 +1,5 @@
 ========================================================================
-SHARK! HUNTING THE GREAT WHITE - REMASTERED v1.0.7 (Clean-Room Win64)
+SHARK! HUNTING THE GREAT WHITE - REMASTERED v1.0.8 (Clean-Room Win64)
 ========================================================================
 
 EFFORTLESS SETUP — PASTE Shark!.iso -> PLAY! (Zero UE5 / Zero Python)
@@ -20,7 +20,7 @@ OPTION A — STANDALONE PORTABLE (1-Step Paste & Play):
      Every launch after that starts instantly!
 
 OPTION B — RECOMPLAUNCHER (One-Click Easy Setup):
-  1. Add Shark-Remake-v1.0.7-Windows-x64.zip in RecompLauncher.
+  1. Add Shark-Remake-v1.0.8-Windows-x64.zip in RecompLauncher.
   2. Point Easy Setup at your Shark!.iso, shark_base.zipfs, .zip, or
      2001 install folder.
   3. Click Play! Saves, logs, and F3 screenshots stay inside {data}\Saved\.
