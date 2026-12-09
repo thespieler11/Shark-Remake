@@ -3202,15 +3202,15 @@ try:
                    NewRotation=g.pure(KM + ':ComposeRotators', A=g.pure(KM + ':MakeRotator', Roll=0.0, Pitch=0.0, Yaw=g.oget(g.get('Species'), 'MeshYaw', SDP)),
                                       B=g.pure(KM + ':MakeRotator', Roll=g.expr('8.0 * G35S2'), Pitch=lift_, Yaw=a35_)), bSweep=False, bTeleport=False)
         g.IF(g.expr('G35W > 0.5'), g35mesh)
-        # R18/R19 jaw & mouth: Meg keeps natural 0.24 cruise / 0 BiteLift; Jaws vertical breach opens wide 1.0 maw + full BiteLift!
+        # R18/R19/R40 (v1.0.10): Meg keeps mouth CLOSED (JawOpen=0.0, BiteLift=0.0) while cruising/stalking/idling — opens wide ONLY on close attack lunge, bite/grab, or DevTeeth!
         c2j_ = b2f(g, g.expr('AtkVar == 2')); c1j_ = b2f(g, g.expr('AtkVar == 1')); mgj_ = mg19_
         rb_ = b2f(g, g.expr('t < 2.5', t=tb_)); sw_ = b2f(g, g.expr('t < (0.7 + 0.6 * c)', t=tb_, c=c2j_))
         sw_ = g.expr('max(s, w) * (1.0 - q35 * r35)', q35=g.pure(KM + ':FClamp', Value=g.oget(g.get('GM'), 'GwGrab35', GCP), Min=0.0, Max=1.0), r35=b2f(g, g.expr('(Now - GrabT0) < 3.3')), s=sw_, w=b2f(g, g.get('GrabOn')))
-        kj_ = g.expr('k3 + c1 * (k5 - k3) + c2 * (ks - k3)', c1=c1j_, c2=c2j_, k3=g.pure(KM + ':FClamp', Value=g.expr('1.0 - (d - h) / ((3.0 + 1.2 * mg) * h)', d=dd_, h=g.expr('max(60.0, HalfLen * ScaleK)'), mg=mgj_), Min=0.0, Max=1.0),
+        kj_ = g.expr('k3 + c1 * (k5 - k3) + c2 * (ks - k3)', c1=c1j_, c2=c2j_, k3=g.pure(KM + ':FClamp', Value=g.expr('1.0 - (d - h) / (3.0 * min(h, 380.0))', d=dd_, h=g.expr('max(60.0, HalfLen * ScaleK)')), Min=0.0, Max=1.0),
                      k5=g.pure(KM + ':FClamp', Value=g.expr('1.0 - (d - h) / (5.0 * h)', d=dd_, h=g.expr('max(60.0, HalfLen * ScaleK)')), Min=0.0, Max=1.0), ks=g.pure(KM + ':FClamp', Value=g.expr('1.0 - (d - h - 230.0) / 450.0', d=dd_, h=g.expr('max(60.0, HalfLen * ScaleK)')), Min=0.0, Max=1.0))
         fj31_ = g.pure(KM + ':FClamp', Value=g.expr('(f - 0.45) / 0.35', f=g.vdot(g.pure('/Script/Engine.Actor:GetActorForwardVector'), g.vnorm(g.vsub(g.loc(dv), g.loc())))), Min=0.0, Max=1.0)
         ap_ = g.expr('a * k * (1.0 - r) * f * (1.0 - w)', a=atk_, r=rb_, k=kj_, f=fj31_, w=b2f(g, g.expr('Now < AwayUntil')))
-        jidle_ = g.expr('(1.0 - mg) * (0.07 * (0.5 + 0.5 * sin(Now * 0.6 + HalfLen))) + mg * (0.24 + 0.04 * sin(Now * 0.55 + HalfLen))', mg=mgj_)
+        jidle_ = g.expr('(1.0 - mg) * (0.04 * (0.5 + 0.5 * sin(Now * 0.6 + HalfLen)))', mg=mgj_)
         jaw_ = g.pure(KM + ':FClamp', Value=g.expr('max(max(ji, ja * b), p * (1.0 - w) + w * (0.5 + 0.5 * sin(Now * (26.0 - 11.0 * c))) + 0.3 * x)', ji=jidle_, ja=ja19_, b=b2f(g, g.expr('d < 1900.0', d=dd_)), p=ap_, w=sw_, x=thr_, c=c2j_), Min=0.0, Max=1.0)
         jaw_ = g.expr('j * (1.0 - G35W) + G35W * min(1.0, 0.18 + 0.12 * abs(G35S) + 0.62 * (max(0.0, 1.0 - abs(e - 0.86) / 0.16) + max(0.0, 1.0 - abs(e - 1.86) / 0.16)))', j=jaw_, e=g.expr('Now - GrabT0'))
         dt_teeth_ = g.oget(g.get('GM'), 'DevTeeth', GCP)
@@ -3218,7 +3218,7 @@ try:
         g.set('JawS', g.pure(KM + ':SelectFloat', A=1.0, B=g.pure(KM + ':FInterpTo', Current=g.get('JawS'), Target=jaw_, DeltaTime=g.get('Dt'), InterpSpeed=6.5), bPickA=dt_teeth_))
         jaw28(g, g.get('JawS'))
         g.call('/Script/Engine.SkeletalMeshComponent:SetMorphTarget', self=g.get('Mesh'), MorphTargetName='JawOpen', Value=g.get('JawS'), bRemoveZeroWeight=False)
-        blift_ = g.pure(KM + ':SelectFloat', A=1.0, B=g.expr('(1.0 - mg) * JawS + mg * max(0.0, min(1.0, (JawS - 0.34) / 0.66))', mg=mgj_), bPickA=dt_teeth_)
+        blift_ = g.pure(KM + ':SelectFloat', A=1.0, B=g.expr('(1.0 - mg) * JawS + mg * max(0.0, min(1.0, (JawS - 0.15) / 0.85))', mg=mgj_), bPickA=dt_teeth_)
         g.call('/Script/Engine.SkeletalMeshComponent:SetMorphTarget', self=g.get('Mesh'), MorphTargetName='BiteLift', Value=blift_, bRemoveZeroWeight=False)
         # SPEED34/FIX35: inserted after the jaw (JawS current), before the move. Baseline SpdS untouched.
         pc34 = g.pure(GS + ':GetPlayerController', PlayerIndex=0)
