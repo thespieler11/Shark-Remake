@@ -174,7 +174,8 @@ vars_(Sbp, [('AnimEnable', R, '0'), ('SpeedNorm', R, '0.5'), ('TurnRateNorm', R,
             ('JawsLvlOK', B, 'false'), ('JawsAmbush', B, 'false'), ('JawsCamFired', B, 'false'), ('JawsCheckT', R, '0'),
             ('CloseAtkT24', R, '0'), ('TunnelTight24', R, '0'), ('PrevSpd24', R, '240'), ('AccelNorm24', R, '0'), ('SpdMulS24', R, '1'), ('MenuPh24', R, '0'),
             ('WAvoidYaw32', R, '0'), ('WAvoidPit32', R, '0'), ('WAvoidPush32', V, ''),
-            ('StuckRefLoc35', V, ''), ('StuckRefT35', R, '0'), ('StuckEscUntil35', R, '-100'), ('StuckCnt35', I, '0'), ('StuckBestD35', R, '0'), ('StuckEscGoal35', V, '')])   # R19..R35: procedural AnimBP + 15ft cushion + whale avoidance + stuck escape
+            ('StuckRefLoc35', V, ''), ('StuckRefT35', R, '0'), ('StuckEscUntil35', R, '-100'), ('StuckCnt35', I, '0'), ('StuckBestD35', R, '0'), ('StuckEscGoal35', V, ''),
+            ('Fakeout39', B, 'false'), ('MissStreak39', I, '0'), ('FakeSide39', R, '1')])   # R19..R39: procedural AnimBP + 15ft cushion + whale avoidance + stuck escape + committed strike homing & fakeout cap
 vars_(Sbp, [('Species', OBJ(SD), ''), ('HP', R, '75'), ('HPMax', R, '75'), ('Speed', R, '200'), ('YawRate', R, '60'), ('PitchRate', R, '30'), ('YawVel', R, '0'), ('PitchVel', R, '0'), ('StalkDir', R, '1'), ('BendS', R, '0'), ('BankDeg', R, '0'), ('AvoidR', R, '300'), ('AvoidStr', R, '0'), ('AvoidBias', R, '0'), ('AvoidPitch', R, '0'), ('AtkT0', R, '-100'), ('PrevBeh', I, '3'), ('BiteT0', R, '-100'), ('HitT0', R, '-100'), ('SpdS', R, '1'), ('JawS', R, '0'), ('AwayUntil', R, '-100'), ('AwayGoal', V, ''), ('CloseT', R, '0'), ('LogSpdT', R, '0'),
             ('Behaviour', I, '3'), ('NextDecide', R, '0'), ('Goal', V, ''), ('NextRetarget', R, '0'), ('PatrolUntil', R, '0'),
             ('FleeUntil', R, '0'), ('Dead', B, 'false'), ('Fear', R, '0'), ('BiteCD', R, '0'), ('Score', R, '0'), ('ScaleK', R, '1'), ('ColPushN', R, '0'), ('BiteGap', R, '999'), ('BiteD', R, '-999'), ('BiteN', R, '0'), ('FlinchT0', R, '-100'), ('FlinchSgn', R, '1'), ('RateS', R, '1'), ('HitN', R, '0'), ('FleeDistS', R, '3000'), ('FleeSide', R, '1'), ('FleeT0', R, '-100'), ('RoamUntil', R, '0'), ('StalkUntil', R, '0'), ('ApprMode', I, '0'), ('ApprPick', B, 'false'), ('ApprSide', R, '1'), ('ApprT0', R, '0'), ('ApprGoal', V, ''), ('CoverPt', V, ''), ('CovOK', B, 'false'), ('CovA', R, '0'), ('StrikeT0', R, '-100'), ('MinD', R, '99999'), ('Bold', R, '0.6'), ('FleeK', R, '1'), ('RoamK', R, '1'), ('StalkK', R, '1'), ('StalkRadK', R, '1'), ('DisengageK', R, '1'), ('PBelow', R, '0.3'), ('PCover', R, '0.3'), ('RiseK', R, '0'), ('RiseOn', B, 'false'), ('RiseHold', R, '0'), ('UTurnT0', R, '-100'), ('UTurnSgn', R, '1'), ('AvoidC', R, '99999'), ('Desp', B, 'false'), ('AmbHold', R, '0'), ('RiseEnd', R, '-100'), ('FloorZ26', R, '-99999'), ('AtkVar', I, '0'), ('FleeAll', B, 'false'), ('CamFwd', V, ''), ('CamLoc', V, ''), ('ViewDot', R, '0'), ('Rnd', R, '0'), ('BoneBend', B, 'false'), ('Effort', R, '0.5'), ('PitchLead', R, '0'), ('YawLead', R, '0'), ('TmpV20', V, ''), ('InspT', R, '-100'), ('LungeT0', R, '-100'), ('LungeSgn', R, '1'), ('OneShotEnd', R, '-100'), ('OSk', R, '0'), ('SB30', R, '0'),   # STEP20 / AI30 side bite flag
@@ -2539,8 +2540,11 @@ try:
             g.IF(g.expr('av > 0.5', av=g.oget(g.get('GM'), 'AtkVarOn', GCP)), lambda: g.IF(g.expr('ApprMode == 3'), lambda: g.set('AtkVar', 1), lambda: g.IF(g.expr('Rnd < 0.4'), lambda: g.set('AtkVar', 2), lambda: g.IF(g.expr('Rnd < 0.7'), lambda: g.set('AtkVar', 3)))))
             g.call(KS + ':PrintString', InString=cat(g, '[ai26] atkvar ', g.pure(KStr + ':Conv_IntToString', InInt=g.get('AtkVar'))), bPrintToScreen=False, bPrintToLog=True)
             g.set('Behaviour', 1); g.set('StrikeT0', g.get('Now')); g.set('MinD', 99999.0); g.set('NextRetarget', 0.0); g.set('AwayUntil', 0.0); g.set('CloseT', 0.0); g.set('CloseAtkT24', 0.0); g.set('AtkT0', g.get('Now'))
+            # R39 (v1.0.9): ~22% dramatic fakeout pass ONLY when MissStreak39 == 0 (never back-to-back); after 1 fakeout or miss -> 100% committed head-on bite strike!
+            g.set('Fakeout39', g.expr('(MissStreak39 == 0) && !JawsAmbush && !MegAI && (r < 0.22)', r=g.pure(KM + ':RandomFloat')))
+            g.set('FakeSide39', g.pure(KM + ':SelectFloat', A=1.0, B=-1.0, bPickA=g.expr('r < 0.5', r=g.pure(KM + ':RandomFloat'))))
             clip21('A21_Charge', 0.733, 1.0)   # STR32: Charge speeds up with the strike   # pm28anim: wire the charge one-shot at strike start
-            g.call(KS + ':PrintString', InString=cat(g, '[ai20] strike mode ', g.pure(KStr + ':Conv_IntToString', InInt=g.get('ApprMode')), ' viewdot ', S20(g.get('ViewDot')), ' dist ', S20(d20), ' dz ', S20(g.expr('a - b', a=g.brk(g.loc())['Z'], b=g.brk(g.loc(dv))['Z']))), bPrintToScreen=False, bPrintToLog=True)
+            g.call(KS + ':PrintString', InString=cat(g, '[ai20] strike mode ', g.pure(KStr + ':Conv_IntToString', InInt=g.get('ApprMode')), ' fake39 ', g.pure(KStr + ':Conv_BoolToString', InBool=g.get('Fakeout39')), ' streak ', g.pure(KStr + ':Conv_IntToString', InInt=g.get('MissStreak39')), ' viewdot ', S20(g.get('ViewDot')), ' dist ', S20(d20), ' dz ', S20(g.expr('a - b', a=g.brk(g.loc())['Z'], b=g.brk(g.loc(dv))['Z']))), bPrintToScreen=False, bPrintToLog=True)
         def apprchk20():
             def arrived20():
                 # R23 #07: shorten face-to-face standoff (30s -> 6.5s) so sharks never linger passively in front of the diver!
@@ -2573,27 +2577,32 @@ try:
             def overshoot24():
                 fb24 = g.brk(fw24_); rb24 = g.brk(rt24_)
                 bsg24_ = g.pure(KM + ':SelectFloat', A=1.0, B=-1.0, bPickA=g.expr('YawVel >= 0.0'))
+                g.set('MissStreak39', g.expr('MissStreak39 + 1')); g.set('Fakeout39', False)
                 g.set('Behaviour', 7); g.set('AwayUntil', g.expr('Now + 3.2 + 1.3 * r', r=g.pure(KM + ':RandomFloat'))); g.set('NextRetarget', 0.0); g.set('CloseAtkT24', 0.0)
                 ag24_ = g.vadd(g.loc(), g.vec(g.expr('(fx * 0.90 + rx * 0.43 * s) * 2400.0', fx=fb24['X'], rx=rb24['X'], s=bsg24_), g.expr('(fy * 0.90 + ry * 0.43 * s) * 2400.0', fy=fb24['Y'], ry=rb24['Y'], s=bsg24_), -90.0))
                 g.set('AwayGoal', ag24_)
-                g.call(KS + ':PrintString', InString=cat(g, '[r24] ballistic overshoot pull-out d ', S20(d20), ' fdot ', S20(fd24_), ' cat ', S20(g.get('CloseAtkT24'))), bPrintToScreen=False, bPrintToLog=True)
+                g.call(KS + ':PrintString', InString=cat(g, '[r24] ballistic overshoot pull-out d ', S20(d20), ' fdot ', S20(fd24_), ' cat ', S20(g.get('CloseAtkT24')), ' streak ', g.pure(KStr + ':Conv_IntToString', InInt=g.get('MissStreak39'))), bPrintToScreen=False, bPrintToLog=True)
                 g.IF(g.get('MegAI'), megpeel30)
             def retreat20():
                 fb20 = g.brk(g.pure('/Script/Engine.Actor:GetActorForwardVector'))
+                g.set('MissStreak39', g.expr('MissStreak39 + 1')); g.set('Fakeout39', False)
                 g.set('Behaviour', 7); g.set('AwayUntil', g.expr('Now + (3.6 + 1.4 * r) * RoamK', r=g.pure(KM + ':RandomFloat'))); g.set('NextRetarget', 0.0); g.set('CloseAtkT24', 0.0)
                 g.set('AwayGoal', g.vadd(g.loc(), g.vec(g.expr('x * 2600.0', x=fb20['X']), g.expr('y * 2600.0', y=fb20['Y']), 0.0)))
-                g.call(KS + ':PrintString', InString=cat(g, '[ai20] retreat pass mind ', S20(g.get('MinD'))), bPrintToScreen=False, bPrintToLog=True)
+                g.call(KS + ':PrintString', InString=cat(g, '[ai20] retreat pass mind ', S20(g.get('MinD')), ' streak ', g.pure(KStr + ':Conv_IntToString', InInt=g.get('MissStreak39'))), bPrintToScreen=False, bPrintToLog=True)
                 g.IF(g.get('MegAI'), megpeel30)   # MEG30
-            ovr_cond24_ = g.expr('!GrabOn && !JawsAmbush && (((d < 750.0) && (f < 0.20)) || ((d < 420.0) && (f < 0.45) && (CloseAtkT24 > 0.35)) || (CloseAtkT24 > 1.2))', d=d20, f=fd24_)
-            g.IF(g.expr('(Now < BiteCD) || ((Now - lb) < 12.0)', lb=g.oget(g.get('GM'), 'LastBiteAt', GCP)), lambda: g.IF(g.get('MegAI'), megpeel30, stalkagain20),
+            # R39: Fakeout pulls out cleanly abeam; committed head-on strikes only abort if genuinely passed behind diver (f < -0.15) or prolonged circling without facing!
+            ovr_fk39_ = g.expr('Fakeout39 && (((d < 540.0) && (f < 0.28)) || ((MinD < 380.0) && (d > MinD + 140.0)))', d=d20, f=fd24_)
+            ovr_cm39_ = g.expr('!Fakeout39 && (((d < 550.0) && (f < (0.0 - 0.15))) || ((CloseAtkT24 > 2.6) && (f < 0.55)))', d=d20, f=fd24_)
+            ovr_cond24_ = g.expr('!GrabOn && !JawsAmbush && (a || b)', a=ovr_fk39_, b=ovr_cm39_)
+            g.IF(g.expr('(Now < BiteCD) || ((Now - lb) < 5.5)', lb=g.oget(g.get('GM'), 'LastBiteAt', GCP)), lambda: g.IF(g.get('MegAI'), megpeel30, stalkagain20),
                  lambda: g.IF(ovr_cond24_, overshoot24, lambda: g.IF(g.expr('!GrabOn && (((Now - StrikeT0) > 14.0) || ((MinD < HalfLen * ScaleK + 250.0) && (d > MinD + 350.0)))', d=d20), retreat20)))
         g.IF(g.expr('(Behaviour == 1) && (Now >= AwayUntil)'), strikechk20, lambda: g.set('CloseAtkT24', 0.0))
-        g.IF(g.expr('MegAI && (Behaviour == 1) && (Now >= AwayUntil) && !GrabOn && ((Now - StrikeT0) > 2.0) && (MinD < 1500.0) && (d > MinD + 250.0)', d=d20), megpeel30)   # MEG30: missed -> peel, no turn-back circle
+        g.IF(g.expr('MegAI && (Behaviour == 1) && (Now >= AwayUntil) && !GrabOn && ((Now - StrikeT0) > 2.0) && (MinD < 1500.0) && (d > MinD + 250.0)', d=d20), lambda: (g.set('MissStreak39', g.expr('MissStreak39 + 1')), megpeel30()))   # MEG30: missed -> peel, no turn-back circle
         g.IF(g.expr('(Behaviour == 7) && (Now >= AwayUntil)'), stalkagain20)
         def megstrike30():   # MEG30: quick straight strike out of the open-water hold
             g.set('ApprMode', 0); g.set('AmbHold', 0.0); g.set('RiseHold', 0.0)
             strike20()
-            g.set('AtkVar', 0); g.set('RiseOn', False); g.set('ApprSide', 1.0)
+            g.set('AtkVar', 0); g.set('RiseOn', False); g.set('ApprSide', 1.0); g.set('Fakeout39', False)
             g.call(KS + ':PrintString', InString=cat(g, '[meg30] strike d ', S20(d20), ' viewdot ', S20(g.get('ViewDot')), ' hold_over ', S20(g.expr('Now - MegHoldT'))), bPrintToScreen=False, bPrintToLog=True)
         g.IF(g.expr('MegAI && (Behaviour == 9) && (Now >= oru) && (Now >= MegHoldT) && ((ViewDot < 0.3) || (Now >= MegHoldT + 4.0)) && (LosOK || (Now >= MegHoldT + 10.0)) && (Now >= BiteCD) && ((Now - lb) >= 12.0) && ((Now >= aa) || ((Now >= fa) && (d < AttackDist))) && !x',
                      oru=g.oget(g.get('GM'), 'OpenRoamUntil', GCP), lb=g.oget(g.get('GM'), 'LastBiteAt', GCP), aa=g.oget(g.get('GM'), 'AttackAt', GCP), fa=g.oget(g.get('GM'), 'FleeAt', GCP), d=d20, x=g.oget(dv, 'Dead', DCP)), megstrike30)
@@ -2604,7 +2613,7 @@ try:
                 g.set('MissT32', g.get('Now')); g.oset(gm32, 'MissChgAt', g.get('Now'), GCP)
                 g.set('ApprMode', 0); g.set('AmbHold', 0.0); g.set('RiseHold', 0.0)
                 strike20()
-                g.set('AtkVar', 0); g.set('RiseOn', False); g.set('ApprSide', 1.0)
+                g.set('AtkVar', 0); g.set('RiseOn', False); g.set('ApprSide', 1.0); g.set('Fakeout39', False)
                 g.call(KS + ':PrintString', InString=cat(g, '[miss32] charge d ', S20(d20), ' viewdot ', S20(g.get('ViewDot'))), bPrintToScreen=False, bPrintToLog=True)
             g.IF(el32_, chg32,
                  lambda: g.call(KS + ':PrintString', InString=cat(g, '[miss32] stamp stale beh ', g.pure(KStr + ':Conv_IntToString', InInt=g.get('Behaviour'))), bPrintToScreen=False, bPrintToLog=True))
@@ -2648,12 +2657,17 @@ try:
                 fr26_ = g.brk(g.pure('/Script/Engine.Actor:GetActorForwardVector'))
                 t30_ = g.brk(g.vsub(g.loc(dv), g.loc())); l30_ = g.expr('sqrt(x * x + y * y + 0.0001)', x=t30_['X'], y=t30_['Y'])
                 sg30_ = g.pure(KM + ':SelectFloat', A=1.0, B=-1.0, bPickA=g.expr('(0.0 - ty * fx + tx * fy) >= 0.0', tx=t30_['X'], ty=t30_['Y'], fx=fr26_['X'], fy=fr26_['Y']))
-                of30_ = g.expr('s * min(1.2 * HalfLen * ScaleK, 450.0) * max(0.0, min(1.0, (l - 2.0 * HalfLen * ScaleK) / max(1.0, 2.0 * HalfLen * ScaleK))) * b / l', s=sg30_, l=l30_, b=b2f(g, g.expr('(Behaviour == 1) && !MegAI && !JawsAmbush')))
-                side30_ = g.vadd(g.loc(dv), g.vec(g.expr('0.0 - ty * o', ty=t30_['Y'], o=of30_), g.expr('tx * o', tx=t30_['X'], o=of30_), 0.0))   # AI30 side-entry aim point
+                # R39 (v1.0.9): Committed head-on strikes aim straight at diver chest (ZERO lateral offset <= 1000 cm; tiny <= 150 cm organic curve > 1000 cm);
+                # intentional Fakeout39 passes aim cleanly past the diver's flank!
+                of_cm39_ = g.expr('s * min(0.45 * HalfLen * ScaleK, 150.0) * max(0.0, min(1.0, (l - 1000.0) / 900.0)) * b / l', s=sg30_, l=l30_, b=b2f(g, g.expr('(Behaviour == 1) && !MegAI && !JawsAmbush')))
+                cm_pt39_ = g.vadd(g.loc(dv), g.vec(g.expr('0.0 - ty * o', ty=t30_['Y'], o=of_cm39_), g.expr('tx * o', tx=t30_['X'], o=of_cm39_), 0.0))
+                of_fk39_ = g.expr('FakeSide39 * max(165.0, 0.72 * HalfLen * ScaleK) / l', l=l30_)
+                fk_pt39_ = g.vadd(g.loc(dv), g.vec(g.expr('0.0 - ty * o + tx * 220.0 / l', tx=t30_['X'], ty=t30_['Y'], o=of_fk39_, l=l30_), g.expr('tx * o + ty * 220.0 / l', tx=t30_['X'], ty=t30_['Y'], o=of_fk39_, l=l30_), 0.0))
+                side30_ = g.pure(KM + ':SelectVector', A=fk_pt39_, B=cm_pt39_, bPickA=g.get('Fakeout39'))
                 jaws_pt19_ = g.vadd(g.loc(dv), g.vec(0.0, 0.0, -20.0))   # R19 Jaws vertical surge: straight up underneath diver torso/waterline!
                 rise_pt19_ = g.pure(KM + ':SelectVector', A=jaws_pt19_, B=g.vadd(g.loc(dv), g.vec(g.expr('x * 120.0', x=fr26_['X']), g.expr('y * 120.0', y=fr26_['Y']), 0.0)), bPickA=g.get('JawsAmbush'))
                 g.IF(g.expr('Now < AwayUntil'), lambda: g.set('Goal', g.get('AwayGoal')), lambda: g.set('Goal', g.pure(KM + ':SelectVector', A=rise_pt19_, B=side30_, bPickA=g.get('RiseOn'))))   # original substate 2: after a pass/bite swim 100 m past the target for 15 s, then re-approach
-                g.set('NextRetarget', g.expr('Now + 0.5'))
+                g.set('NextRetarget', g.expr('Now + dt_rt', dt_rt=g.pure(KM + ':SelectFloat', A=0.08, B=0.50, bPickA=g.expr('(Behaviour == 1) && (Now >= AwayUntil) && !Fakeout39'))))
             def stalk():
                 # A21 t71u surprise side lunge: low random chance while circling / inspecting close -> existing strike path (classic), tight turn, UTurn one-shot
                 f21_ = g.brk(g.pure('/Script/Engine.Actor:GetActorForwardVector')); t21_ = g.brk(g.vsub(g.loc(dv), g.loc()))
@@ -2977,19 +2991,23 @@ try:
                 g.IF(g.pure(KS + ':IsValid', Object=wel), chk_wh32)
             g.FOREACH(g.oget(g.get('GM'), 'Whales32', GCP), one_wh32)
         g.IF(g.expr('(Behaviour != 5) && !GrabOn'), whale_avoid32)
+        # R39 (v1.0.9): Committed close-range homing window (1150 -> 700 cm) suppresses spurious horizontal wall push when LOS to diver is clear!
+        dd_ev19_ = g.vdist(g.loc(dv), g.loc())
+        commit39_ = b2f(g, g.expr('(Behaviour == 1) && (Now >= AwayUntil) && !Fakeout39 && !GrabOn && !Dead'))
+        close39_ = g.expr('c * max(0.0, min(1.0, (1150.0 - d) / 450.0))', c=commit39_, d=dd_ev19_)
+        av_k39_ = g.expr('AvoidStr * (1.0 - 0.65 * cl * los)', cl=close39_, los=b2f(g, g.get('LosOK')))
         dy = g.expr('d + WAvoidYaw32', d=dy)
-        dy = g.expr('d * (1.0 - 0.88 * AvoidStr) + AvoidBias * AvoidStr * 98.0', d=dy)   # max ~32 deg heading pull at full strength ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â within one YawRate second, no snap
+        dy = g.expr('d * (1.0 - 0.88 * av) + AvoidBias * av * 98.0', d=dy, av=av_k39_)   # max ~32 deg heading pull at full strength ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Â within one YawRate second, no snap
         # AI29 wall U-turn (HOLD gate AiV29): smooth eased envelope (0.22s in, 0.38s out) instead of hard 0/1 snap!
         def uturn29():
             g.set('UTurnT0', g.get('Now')); g.set('UTurnSgn', g.pure(KM + ':SelectFloat', A=1.0, B=-1.0, bPickA=g.expr('AvoidBias >= 0.0')))
             g.IF(g.expr('UTurnSgn > 0.0'), lambda: clip21('A21_UTurn_R', 1.2), lambda: clip21('A21_UTurn_L', 1.2))
             g.call(KS + ':PrintString', InString=cat(g, '[ai29] wall uturn sgn ', S20(g.get('UTurnSgn')), ' c ', S20(g.get('AvoidC')), ' beh ', g.pure(KStr + ':Conv_IntToString', InInt=g.get('Behaviour'))), bPrintToScreen=False, bPrintToLog=True)
-        g.IF(g.expr('(q > 0.5) && (Behaviour != 5) && (Now >= StuckEscUntil35) && ((Now - UTurnT0) > 4.5) && (AvoidStr > 0.72) && (AvoidC < max(440.0, 1.5 * HalfLen * ScaleK + 180.0)) && ((Now - BiteT0) > 1.6) && ((Now - LungeT0) > 1.6)', q=g.oget(g.get('GM'), 'AiV29', GCP)), uturn29)
+        g.IF(g.expr('(q > 0.5) && (Behaviour != 5) && (Now >= StuckEscUntil35) && !((cl > 0.35) && LosOK) && ((Now - UTurnT0) > 4.5) && (AvoidStr > 0.72) && (AvoidC < max(440.0, 1.5 * HalfLen * ScaleK + 180.0)) && ((Now - BiteT0) > 1.6) && ((Now - LungeT0) > 1.6)', q=g.oget(g.get('GM'), 'AiV29', GCP), cl=close39_), uturn29)
         utt29_ = g.expr('Now - UTurnT0')
         ut29_ = g.expr('e * min(1.0, max(0.0, t / 0.28)) * min(1.0, max(0.0, (1.45 - t) / 0.45))', e=b2f(g, g.expr('(q > 0.5) && (t >= 0.0) && (t < 1.45)', q=g.oget(g.get('GM'), 'AiV29', GCP), t=utt29_)), t=utt29_)
         dy = g.expr('d * (1.0 - u) + u * UTurnSgn * 135.0', d=dy, u=ut29_)
         # R19 NON-SNAKEY 3D LOCOMOTION + SMALL/LARGE COMBAT IDENTITY + JAWS VERTICAL SURGE!
-        dd_ev19_ = g.vdist(g.loc(dv), g.loc())
         ja19_ = b2f(g, g.expr('JawsAmbush && (Behaviour == 1) && (Now >= AwayUntil) && !GrabOn'))
         sm19_ = b2f(g, g.get('IsSmall'))
         lg19_ = b2f(g, g.get('IsLarge'))
@@ -3009,17 +3027,18 @@ try:
         ycap_ = g.expr('c * (1.0 + 1.6 * w)', c=ycap_, w=ut29_)
         ycap_ = g.expr('c * (1.0 + SB30)', c=ycap_)
         ycap_ = g.expr('c * (1.0 + 0.8 * AvoidStr * max(0.0, min(1.0, (AvoidStr - 0.25) / 0.50)))', c=ycap_)
-        # R24+R27 #13: Moderate close-range turn clamp (-36% instead of -68%) so sharks can track a sidestepping diver while keeping clean ballistic overshoot pull-out!
-        bal_k24_ = g.expr('a * max(0.0, min(1.0, (620.0 - d) / 300.0))', a=b2f(g, g.expr('(Behaviour == 1) && (Now >= AwayUntil) && !GrabOn && !JawsAmbush')), d=dd_ev19_)
+        # R39 (v1.0.9): Keep ballistic -36% sweep-by clamp ONLY on Fakeout39; BOOST close-range homing authority on committed strikes so sharks lock cleanly head-on!
+        bal_k24_ = g.expr('a * max(0.0, min(1.0, (620.0 - d) / 300.0))', a=b2f(g, g.expr('(Behaviour == 1) && (Now >= AwayUntil) && Fakeout39 && !GrabOn && !JawsAmbush')), d=dd_ev19_)
         ycap_ = g.expr('c * (1.0 - 0.36 * b)', c=ycap_, b=bal_k24_)
+        ycap_ = g.expr('max(c * (1.0 + 0.55 * cl), 85.0 * cl * (1.0 - 0.30 * mg))', c=ycap_, cl=close39_, mg=mg19_)
         ph26_ = g.expr('Now - BiteT0')
         ycap_ = g.expr('c * (1.0 - 0.9 * h0) + 75.0 * h1', c=ycap_, h0=b2f(g, g.expr('(AtkVar == 2) && (t < 1.8)', t=ph26_)), h1=b2f(g, g.expr('(AtkVar == 2) && (t > 0.6) && (t < 1.8)', t=ph26_)))
         ycap_ = g.expr('c + v * max(0.0, 80.0 - c)', c=ycap_, v=b2f(g, g.expr('(AtkVar != 2) && (t >= 0.0) && (t < 1.6)', t=ph26_)))
         ycap_ = g.expr('c + v * max(0.0, 140.0 - c)', c=ycap_, v=g.expr('b * max(0.0, min(1.0, (p - 30.0) / 25.0))', b=b2f(g, g.expr('RiseOn && (Behaviour == 1) && (Now >= AwayUntil)')), p=cb['Pitch']))
         ycap_ = g.expr('c + w * max(0.0, 210.0 - c)', c=ycap_, w=jaw_al19_)
-        ry18_ = g.pure(KM + ':SelectFloat', A=28.0, B=44.0, bPickA=g.expr('(Behaviour == 1) || (u > 0.1) || ((Now - FlinchT0) < 1.5)', u=ut29_))
+        ry18_ = g.pure(KM + ':SelectFloat', A=20.0, B=g.pure(KM + ':SelectFloat', A=28.0, B=44.0, bPickA=g.expr('(Behaviour == 1) || (u > 0.1) || ((Now - FlinchT0) < 1.5)', u=ut29_)), bPickA=g.expr('cl > 0.35', cl=close39_))
         cmd = g.pure(KM + ':FClamp', Value=g.expr('d * c / r', d=dy, c=ycap_, r=ry18_), Min=g.expr('0.0 - c', c=ycap_), Max=ycap_)
-        yvspd18_ = g.expr('(2.2 + 1.5 * a + 1.2 * u + 1.0 * AvoidStr) * (1.0 + 0.18 * sm) * (1.0 - 0.25 * mg)', a=b2f(g, g.expr('Behaviour == 1')), u=ut29_, sm=sm19_, mg=mg19_)
+        yvspd18_ = g.expr('(2.2 + 1.5 * a + 3.0 * cl + 1.2 * u + 1.0 * AvoidStr) * (1.0 + 0.18 * sm) * (1.0 - 0.25 * mg)', a=b2f(g, g.expr('Behaviour == 1')), cl=close39_, u=ut29_, sm=sm19_, mg=mg19_)
         g.set('YawVel', g.pure(KM + ':FInterpTo', Current=g.get('YawVel'), Target=cmd, DeltaTime=g.get('Dt'), InterpSpeed=yvspd18_))
         # Material BENDARC kept for legacy non-BoneBend fallback only (zeroed when BoneBend=True)
         g.set('BendS', g.pure(KM + ':FInterpTo', Current=g.get('BendS'), Target=g.pure(KM + ':FClamp', Value=g.expr('YawVel / 57.3 * 2.0 * HalfLen * ScaleK / max(Speed * SpdS, 60.0)'), Min=-1.0, Max=1.0), DeltaTime=g.get('Dt'), InterpSpeed=3.2))
@@ -3034,10 +3053,10 @@ try:
         sf26_ = g.expr('(w - 125.0 - z) / max(80.0, 1.25 * HalfLen * ScaleK)', w=g.oget(g.get('GM'), 'WaterSurfaceZ', GCP), z=g.brk(g.loc())['Z'])
         pu26_base_ = g.pure(KM + ':FMin', A=g.expr('52.0 + 30.0 * r', r=ri26_), B=g.expr('max(4.0, 82.0 * max(0.0, s))', s=sf26_))
         pu26_ = g.pure(KM + ':SelectFloat', A=85.0, B=pu26_base_, bPickA=g.expr('ja > 0.5', ja=ja19_))   # R19: Jaws breach holds +75..+85 deg all the way to surface impact!
-        tp = g.pure(KM + ':FClamp', Value=g.expr('p + AvoidPitch * 42.0 * (1.0 - 0.85 * r) + WAvoidPit32', p=wb['Pitch'], r=ri26_), Min=-55.0, Max=pu26_)
-        maxp18_ = g.expr('max(PitchRate, max(82.0 * r, 115.0 * ja))', r=rr26_, ja=ja19_)
-        pcmd18_ = g.pure(KM + ':FClamp', Value=g.expr('(t - c) * m / 26.0', t=tp, c=cb['Pitch'], m=maxp18_), Min=g.expr('0.0 - m', m=maxp18_), Max=maxp18_)
-        g.set('PitchVel', g.pure(KM + ':FInterpTo', Current=g.get('PitchVel'), Target=pcmd18_, DeltaTime=g.get('Dt'), InterpSpeed=g.expr('2.8 + 1.8 * r + 2.4 * ja + 0.6 * sm', r=rr26_, ja=ja19_, sm=sm19_)))
+        tp = g.pure(KM + ':FClamp', Value=g.expr('p + AvoidPitch * 42.0 * (1.0 - 0.85 * r) * (1.0 - 0.55 * cl * los) + WAvoidPit32', p=wb['Pitch'], r=ri26_, cl=close39_, los=b2f(g, g.get('LosOK'))), Min=-55.0, Max=pu26_)
+        maxp18_ = g.expr('max(PitchRate + 28.0 * cl, max(82.0 * r, 115.0 * ja))', cl=close39_, r=rr26_, ja=ja19_)
+        pcmd18_ = g.pure(KM + ':FClamp', Value=g.expr('(t - c) * m / 22.0', t=tp, c=cb['Pitch'], m=maxp18_), Min=g.expr('0.0 - m', m=maxp18_), Max=maxp18_)
+        g.set('PitchVel', g.pure(KM + ':FInterpTo', Current=g.get('PitchVel'), Target=pcmd18_, DeltaTime=g.get('Dt'), InterpSpeed=g.expr('2.8 + 2.2 * cl + 1.8 * r + 2.4 * ja + 0.6 * sm', cl=close39_, r=rr26_, ja=ja19_, sm=sm19_)))
         np_ = g.pure(KM + ':FClamp', Value=g.expr('c + PitchVel * Dt', c=cb['Pitch']), Min=-55.0, Max=pu26_)
         # R23 #11 Head-Led Steering Contract -> ABP_Spine54_* (+Right / -Left, +Up / -Down): head & neck proactively point INTO where the shark wants to swim!
         hsy_tgt23_ = g.pure(KM + ':FClamp', Value=g.expr('(d * 0.48 + YawVel * 0.14) * (1.0 - gr)', d=dy, gr=b2f(g, g.get('GrabOn'))), Min=-25.0, Max=25.0)
@@ -3439,13 +3458,18 @@ try:
             # ahead of the centre, radius 55 % of the body half-width + 20 cm; diver capsule r 34, half-height 55 (segment +-21 cm).
             fw29 = g.pure('/Script/Engine.Actor:GetActorForwardVector')
             mc29 = g.vadd(g.loc(), g.vmul(fw29, g.expr('0.85 * HalfLen * ScaleK')))
+            mc39 = g.vadd(g.loc(), g.vmul(fw29, g.expr('0.60 * HalfLen * ScaleK')))
             dl29 = g.brk(g.vsub(g.loc(dv), mc29))
+            dl39 = g.brk(g.vsub(g.loc(dv), mc39))
             be29 = g.brk(g.pure('/Script/Engine.BoxComponent:GetUnscaledBoxExtent', self=g.get('Body')))
             dz29 = g.expr('max(0.0, max(z, 0.0 - z) - 21.0)', z=dl29['Z'])
+            dz39 = g.expr('max(0.0, max(z, 0.0 - z) - 21.0)', z=dl39['Z'])
             cd29 = g.pure(KM + ':Sqrt', A=g.expr('x * x + y * y + z * z + 0.000001', x=dl29['X'], y=dl29['Y'], z=dz29))
-            g.set('BiteGap', g.expr('c - 34.0 - (0.55 * b * ScaleK + 20.0)', c=cd29, b=be29['Y']))
+            cd39 = g.pure(KM + ':Sqrt', A=g.expr('x * x + y * y + z * z + 0.000001', x=dl39['X'], y=dl39['Y'], z=dz39))
+            g.set('BiteGap', g.expr('min(c1, c2) - 34.0 - (0.55 * b * ScaleK + 20.0)', c1=cd29, c2=cd39, b=be29['Y']))
             def dobite():
-                # R19: seamless handoff from Jaws pre-impact camera focus into GWGRAB35 / bite!
+                # R19+R39: reset miss/fakeout streak on hit + seamless handoff from Jaws pre-impact camera focus into GWGRAB35 / bite!
+                g.set('MissStreak39', 0); g.set('Fakeout39', False)
                 g.set('JawsAmbush', False); g.set('JawsCamFired', False); g.oset(dv, 'JawsFocus', False, DCP)
                 bm = g.call(GCP + ':BiteMult', self=g.get('GM'), _exec=False)['M']
                 g.set('BiteD', g.get('BiteGap')); g.set('BiteN', g.expr('BiteN + 1.0'))   # HC29 QA: contact gap at the bite
@@ -3468,7 +3492,7 @@ try:
                 see_dot31_ = g.vdot(cf_g31_, g.vnorm(g.vsub(g.loc(), g.loc(dv))))
                 g.call(KS + ':PrintString', InString=cat(g, '[grab31] blindside dot=', g.pure(KStr + ':Conv_DoubleToString', InDouble=see_dot31_), ' grab29=', g.pure(KStr + ':Conv_BoolToString', InBool=g.get('Grab29'))), bPrintToScreen=False, bPrintToLog=True)
                 g.IF(g.expr('Grab29 && (q > 0.5) && (sd < 0.35)', q=g.oget(g.get('GM'), 'GrabV29', GCP), sd=see_dot31_), grab0, bite1)
-            g.IF(g.expr('(p >= 0.0) && (BiteGap <= 42.0) && (Now >= BiteCD) && (Now - lb >= 5.5) && !bk', p=pr, bk=bkB_, lb=g.oget(g.get('GM'), 'LastBiteAt', GCP)), dobite)   # HC29: contact (was centre dist <= half-length + 120 (+120 AtkVar 2), cos > 0.8)   # presentation pacing: sharks never bite within 9 s of each other
+            g.IF(g.expr('(p >= 0.0) && !Fakeout39 && (BiteGap <= 56.0) && (Now >= BiteCD) && (Now - lb >= 5.5) && !bk', p=pr, bk=bkB_, lb=g.oget(g.get('GM'), 'LastBiteAt', GCP)), dobite)   # HC29+R39: reliable frontal jaw contact (never on Fakeout39!)
         g.IF(g.expr('(Behaviour == 1) && !x', x=g.oget(dv, 'Dead', DCP)), bitechk)
         # PM28 col (author): no shark<->diver swim-through either way. The shark moves by teleport offsets whose sweep ignores the diver (bites need
         # contact), so the diver capsule ended up inside / passed through the body. Body = tapered elliptic cylinder in the shark's local space

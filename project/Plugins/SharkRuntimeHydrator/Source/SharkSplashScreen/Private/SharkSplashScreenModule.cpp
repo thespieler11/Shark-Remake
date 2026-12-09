@@ -30,8 +30,32 @@ namespace
 {
 	FString ResolveSplashImagePath()
 	{
-		// Priority 1: Player-extracted authentic 2001 splash from <RetailCacheDir>/splash/Splash.{png,bmp,jpg}.
-		// Matches FSharkHydratorManifest::DiscoverRetailCacheDir priority order while keeping SharkSplashScreen zero-Engine.
+		// Priority 1: Shipped Content/Splash/Splash.{png,jpg,bmp} (v1.0.9 cover-art REMAKE splash).
+		// Checked BEFORE retail_cache so users upgrading from v1.0.8 immediately see the v1.0.9 splash!
+		static const TCHAR* PrimaryExtensions[] = { TEXT(".png"), TEXT(".jpg"), TEXT(".bmp") };
+		const FString ProjectSplashBase = FPaths::ConvertRelativePathToFull(
+			FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Splash"), TEXT("Splash")));
+		for (const TCHAR* Ext : PrimaryExtensions)
+		{
+			const FString Candidate = ProjectSplashBase + Ext;
+			if (FPaths::FileExists(Candidate))
+			{
+				return Candidate;
+			}
+		}
+
+		const FString LaunchSplashBase = FPaths::ConvertRelativePathToFull(
+			FPaths::Combine(FPaths::LaunchDir(), TEXT("SharkRemake"), TEXT("Content"), TEXT("Splash"), TEXT("Splash")));
+		for (const TCHAR* Ext : PrimaryExtensions)
+		{
+			const FString Candidate = LaunchSplashBase + Ext;
+			if (FPaths::FileExists(Candidate))
+			{
+				return Candidate;
+			}
+		}
+
+		// Priority 2: Fallback to <RetailCacheDir>/splash/Splash.{png,bmp,jpg} if Content/Splash is absent.
 		TArray<FString> CacheCandidates;
 
 		FString CliCache;
@@ -79,30 +103,6 @@ namespace
 				{
 					return Candidate;
 				}
-			}
-		}
-
-		// Priority 2: Minimal clean-room fallback under Content/Splash/Splash.{png,jpg,bmp} if cache not prepared yet.
-		static const TCHAR* FallbackExtensions[] = { TEXT(".png"), TEXT(".jpg"), TEXT(".bmp") };
-		const FString ProjectSplashBase = FPaths::ConvertRelativePathToFull(
-			FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Splash"), TEXT("Splash")));
-		for (const TCHAR* Ext : FallbackExtensions)
-		{
-			const FString Candidate = ProjectSplashBase + Ext;
-			if (FPaths::FileExists(Candidate))
-			{
-				return Candidate;
-			}
-		}
-
-		const FString LaunchSplashBase = FPaths::ConvertRelativePathToFull(
-			FPaths::Combine(FPaths::LaunchDir(), TEXT("SharkRemake"), TEXT("Content"), TEXT("Splash"), TEXT("Splash")));
-		for (const TCHAR* Ext : FallbackExtensions)
-		{
-			const FString Candidate = LaunchSplashBase + Ext;
-			if (FPaths::FileExists(Candidate))
-			{
-				return Candidate;
 			}
 		}
 
@@ -243,7 +243,7 @@ private:
 		const FString SplashPath = ResolveSplashImagePath();
 		if (SplashPath.IsEmpty())
 		{
-			UE_LOG(LogSharkSplash, Warning, TEXT("Startup splash image not found in retail_cache/splash/ or Content/Splash/."));
+			UE_LOG(LogSharkSplash, Warning, TEXT("Startup splash image not found in Content/Splash/ or retail_cache/splash/."));
 			return;
 		}
 
