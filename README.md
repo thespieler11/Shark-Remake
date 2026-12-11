@@ -1,15 +1,35 @@
-# Shark! Remake — Clean-Room UE 5.8 Recompiler
+# Shark! Remake
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-A public, clean-room **Unreal Engine 5.8** remaster & automated recompiler for the classic 2001 underwater hunting game ***Shark! Hunting the Great White*** (SCS Software / ValuSoft).
-
-- **Display Title**: `Shark! Remake`
-- **GitHub Repository Slug**: `Shark-Remake` (Public)
+A clean-room **Unreal Engine 5.8** remaster of the classic 2001 underwater hunting game ***Shark! Hunting the Great White*** (SCS Software / ValuSoft).
 
 > **Clean-Room Legal Notice**
-> This repository contains **ZERO** copyrighted retail assets, textures, 3D models, audio files, `.uasset`/`.umap` binaries, `.pak` archives, mission text, or compiled executables from the 2001 game.
-> You **must own a legitimate retail copy of *Shark! Hunting the Great White* (2001)** to build and play this remaster. The build pipeline reads your local 2001 installation directory, converts its Prism3D assets into Unreal Engine 5.8, generates all gameplay Blueprints, shaders, levels, and procedural Animation Blueprints from source, and cooks a standalone Windows 64-bit Shipping build.
+> This repository and its release builds contain **ZERO** copyrighted retail assets (no textures, 3D models, audio files, or mission data from the 2001 game).
+> You **must own a legitimate retail copy of *Shark! Hunting the Great White* (2001)** to play. On first launch, the built-in extractor reads your local 2001 disc image or install folder and unpacks your assets locally on your PC.
+
+---
+
+## How to Play (No Unreal Engine or Python Required)
+
+### What You Need
+1. **Windows 10 or 11 (64-bit)** with a DirectX 12 GPU.
+2. **The latest Windows Release ZIP** (`Shark-Remake-v1.0.10-Windows-x64.zip`, ~379 MB) from [**GitHub Releases**](https://github.com/thespieler11/Shark-Remake/releases) — *or install directly via [RecompLauncher](https://recomplauncher.com)*.
+3. **Your legally owned 2001 copy** of *Shark! Hunting the Great White* (`Shark!.iso`, `shark_base.zipfs`, `.zip`, or 2001 install folder).
+
+**You do NOT need to install Unreal Engine, Python, or any developer tools to play.** Everything needed is self-contained in the Release ZIP.
+
+### Option A — [RecompLauncher](https://recomplauncher.com) (One-Click Easy Setup)
+1. Open **Shark! Remake** in RecompLauncher (or add **`Shark-Remake-v1.0.10-Windows-x64.zip`**).
+2. Point Easy Setup at your 2001 **`Shark!.iso`**, `shark_base.zipfs`, `.zip`, or 2001 install folder.
+3. Click **Play**! Saves, logs, and `F3` instant screenshots stay cleanly inside `{data}\Saved\`.
+
+### Option B — Standalone Portable (Paste `Shark!.iso` -> Play!)
+1. Extract **`Shark-Remake-v1.0.10-Windows-x64.zip`** anywhere on your PC.
+2. Paste your 2001 **`Shark!.iso`** (or `shark_base.zipfs` / `.zip` / install folder) right into the extracted folder — **or drag-and-drop it onto `Setup_and_Play.bat`**.
+3. Double-click **`Setup_and_Play.bat`** (if nothing is pasted yet, it opens a Windows file picker). First-time setup runs the bundled native `shark_extract.exe` and launches `SharkRemake.exe` automatically. Every launch after that starts immediately.
+
+> See [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for open-licensed coral/sky attributions.
 
 ---
 
@@ -19,82 +39,15 @@ A public, clean-room **Unreal Engine 5.8** remaster & automated recompiler for t
 - **AAA Ocean & Underwater Rendering**:
   - Above-water multi-scale capillary ocean surface with GGX sun specular, wave-crest subsurface scattering, and contact foam.
   - Underwater Snell's window ceiling with RGB chromatic dispersion, volumetric Voronoi sun shafts, band-limited zero-flicker seabed caustics, physical depth darkening, and deterministic Cascaded Shadow Maps.
-- **9 Shark Species with Procedural 10-Bone Spine Swimming (`ABP_Spine54_*`)**:
-  - Lemon, Blue, Oceanic Whitetip, Mako, Bull, Great Hammerhead, Tiger, Great White, and Megalodon.
-  - Travelling sinusoidal tail waves, head-led steering, banking turns, ambush-only jaws grab attacks with interactive knife/spear counter-escape, and whale avoidance.
+- **9 Shark Species with Procedural 10-Bone Spine Swimming**:
+  - Travelling sinusoidal tail waves, head-led steering, banking turns, ambush jaws grab attacks with interactive knife/spear counter-escape, and whale avoidance.
 - **Native Frosted Ocean-Glass UI & Instant Screenshots**:
   - Three tuned difficulty levels (**Easy**, **Medium**, **Hard**).
-  - Native frosted ocean-glass **Customize Sharks** selector inside Random Mission (global Min/Max + per-species ON/OFF & exact quantity).
+  - Native frosted ocean-glass **Customize Sharks** selector inside Random Mission (global Min/Max + per-species ON/OFF & exact quantity, saved across sessions).
   - Optional **Developer Settings (`F8`)** toggle in `Settings -> Performance` (disabled by default) allowing players to tune and save their own custom per-map presets while defaults preserve the author-tuned map presets.
-  - Standalone **`F3`** instant screenshot hotkey (menus & gameplay) saving full-resolution PNGs directly to `%LOCALAPPDATA%\SharkRemake\Saved\Screenshots\Windows\`.
+  - Standalone **`F3`** instant screenshot hotkey (menus & gameplay) saving full-resolution PNGs directly to `data\Saved\Screenshots\Windows\` (or `{data}\Saved\Screenshots\Windows\`).
   - Full **Keyboard + Mouse** and **Xbox Controller** support across all menus, Equipment Select, and underwater gameplay.
-- **100% Python-Generated Blueprints (Zero C++ Game Module)**:
-  - All gameplay systems (`BP_SharkGameMode`, `BP_Diver`, `BP_Shark`, `BP_Spear`, `BP_ResupplyBoat`, `BP_Fish`, `BP_Critter`, `BP_SharkHUD`) are generated cleanly from readable Python DSL scripts (`scripts/core_build/s2_test.py`).
-- **Built-In Mod Support**: Drop JSON mods in `project/Mods/<YourMod>/` and validate offline with `python scripts/core_build/mod_validate.py`. See [docs/MODDING.md](docs/MODDING.md).
-
----
-
-## Effortless Play — Paste `Shark!.iso` -> Play! (Zero UE5 / Zero Python)
-
-Want to play immediately **without installing Unreal Engine 5.8 or Python**? Download **`Shark-Remake-v1.0.10-Windows-x64.zip`** (~379 MB — contains ZERO copyrighted 2001 retail assets) from [**GitHub Releases**](https://github.com/thespieler11/Shark-Remake/releases):
-
-### Option A — Standalone Portable (Paste `Shark!.iso` -> Double-Click `Setup_and_Play.bat`)
-1. Extract **`Shark-Remake-v1.0.10-Windows-x64.zip`** anywhere on your PC.
-2. Paste your legally owned 2001 **`Shark!.iso`** CD image (or `shark_base.zipfs` / `.zip` / install folder) right into the extracted folder — **or drag-and-drop it onto `Setup_and_Play.bat`**!
-3. Double-click **`Setup_and_Play.bat`** (if nothing is pasted yet, it opens a native Windows file picker). First-time setup runs our native C++20 `shark_extract.exe` (zero Python) and launches `SharkRemake.exe` immediately! Every launch after that starts instantly.
-
-### Option B — [RecompLauncher](https://recomplauncher.com) One-Click Easy Setup
-1. Add **`Shark-Remake-v1.0.10-Windows-x64.zip`** in RecompLauncher.
-2. Point Easy Setup at your 2001 **`Shark!.iso`**, `shark_base.zipfs` (`107.7 MB`, CRC32 `1df904cf`), `.zip`, or 2001 install folder.
-3. Click **Play**! Saves, logs, and `F3` instant screenshots stay cleanly inside `{data}\Saved\`.
-
-> See [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for open-licensed coral/sky attributions.
-
----
-
-## Building From Source (UE 5.8 + Python)
-
-### Prerequisites
-
-1. **Windows 10 or 11 (64-bit)** with a DirectX 12 GPU.
-2. **Unreal Engine 5.8** installed via Epic Games Launcher (default: `C:\Program Files\Epic Games\UE_5.8`).
-3. **Python 3.10+** on `PATH` with `numpy` and `Pillow` installed:
-   ```powershell
-   pip install numpy pillow
-   ```
-4. **Legally owned retail installation** of *Shark! Hunting the Great White* (2001), containing `shark_base.zipfs` / `base.scs` (or unpacked `maps/`, `models/`, `textures/`, `sound/`, `scripts/` folders).
-
----
-
-## Quick Start (One-Command Build)
-
-Clone **`Shark-Remake`** and run `build_from_original.ps1` pointing to your legally owned 2001 game folder and UE 5.8 installation:
-
-```powershell
-git clone https://github.com/thespieler11/Shark-Remake.git
-cd Shark-Remake
-
-.\build_from_original.ps1 `
-    -OriginalGameDir "C:\Games\Shark2001" `
-    -UE5Dir "C:\Program Files\Epic Games\UE_5.8"
-```
-
-### Optional Flags
-
-| Parameter | Description |
-|---|---|
-| `-OriginalGameDir <path>` | **(Required)** Path to your 2001 retail install folder (containing `base.scs` or unpacked Prism3D directories). |
-| `-UE5Dir <path>` | Path to Unreal Engine 5.8 root (auto-detects `C:\Program Files\Epic Games\UE_5.8` if omitted). |
-| `-WorkDir <path>` | Working directory for intermediate extracted assets & UE project (default: `.\build`). |
-| `-OutputDir <path>` | Destination folder for the cooked Windows Shipping build (default: `.\Packaged`). |
-| `-SkipExtract` | Skip Stage 0 extraction if `build\extracted_fs` & `build\ue5_export` already exist. |
-| `-SkipCook` | Build & verify all UE5 assets, levels, and Blueprints without running the Shipping `RunUAT` cook. |
-| `-DryRun` | Validate inputs, tools, and stage plan without modifying files or launching UE5. |
-
-When finished, launch your newly compiled game from:
-```
-Packaged\Windows\SharkRemake.exe
-```
+- **Built-In Mod Support**: Drop JSON mods in `Mods/<YourMod>/` (see [docs/MODDING.md](docs/MODDING.md)).
 
 ---
 
@@ -111,7 +64,7 @@ Packaged\Windows\SharkRemake.exe
 | Use Equipped Tool / Bait | `B` |
 | Toggle Dive Flashlight | `F` (rebindable in Controls) |
 | Show Mission Objectives (Career) | `F1` |
-| Save Instant Screenshot | `F3` (PNG saved to `%LOCALAPPDATA%\SharkRemake\Saved\Screenshots\Windows\`) |
+| Save Instant Screenshot | `F3` (PNG saved to `Saved\Screenshots\Windows\`) |
 | Resupply at Boat | Swim near the boat hull (Air, Ammo & Tools — never heals HP) |
 | Toggle Fullscreen | `F11` or `Alt+Enter` |
 | Pause / Menu | `Esc` or `P` |
@@ -133,46 +86,57 @@ Packaged\Windows\SharkRemake.exe
 
 ---
 
-## Repository Structure
+## For Developers (Optional — Not Needed to Play)
 
+<details>
+<summary>Click to expand: Rebuilding the remaster from source code (only if modifying the project)</summary>
+
+Players do **not** need anything in this section — just download the pre-built Release ZIP above.
+
+### Developer Build Requirements
+1. **Windows 10 or 11 (64-bit)** with a DirectX 12 GPU.
+2. **Unreal Engine 5.8** installed via Epic Games Launcher (default: `C:\Program Files\Epic Games\UE_5.8`).
+3. **Python 3.10+** on `PATH` with `numpy` and `Pillow` (`pip install numpy pillow`).
+4. **Legally owned retail installation** of *Shark! Hunting the Great White* (2001).
+
+### One-Command Source Build
+```powershell
+git clone https://github.com/thespieler11/Shark-Remake.git
+cd Shark-Remake
+
+.\build_from_original.ps1 `
+    -OriginalGameDir "C:\Games\Shark2001" `
+    -UE5Dir "C:\Program Files\Epic Games\UE_5.8"
 ```
-├── build_from_original.ps1     # 1-command clean-room recompiler pipeline
+
+| Parameter | Description |
+|---|---|
+| `-OriginalGameDir <path>` | **(Required)** Path to your 2001 retail install folder (containing `shark_base.zipfs` / `base.scs` or unpacked directories). |
+| `-UE5Dir <path>` | Path to Unreal Engine 5.8 root (auto-detects `C:\Program Files\Epic Games\UE_5.8` if omitted). |
+| `-WorkDir <path>` | Working directory for intermediate extracted assets & UE project (default: `.\build`). |
+| `-OutputDir <path>` | Destination folder for the cooked Windows Shipping build (default: `.\Packaged`). |
+| `-SkipExtract` | Skip Stage 0 extraction if `build\extracted_fs` & `build\ue5_export` already exist. |
+| `-SkipCook` | Build & verify all UE5 assets, levels, and Blueprints without running the Shipping `RunUAT` cook. |
+| `-DryRun` | Validate inputs, tools, and stage plan without modifying files or launching UE5. |
+
+### Repository Structure
+```
+├── build_from_original.ps1     # Clean-room source build pipeline
 ├── package_desktop_zip.ps1     # Portable Windows release ZIP packager
 ├── verify_cleanroom.py         # Automated legal/clean-room & hygiene auditor
-├── README_PLAY.txt             # Concise player quick-start bundled with release builds
-├── project/
-│   ├── SharkRemake.uproject    # Clean UE 5.8 project descriptor (no C++, no DLSS bloat)
-│   └── Config/*.ini            # Deterministic DX12/SM6 rendering, input & scalability configs
-├── tools/
-│   ├── paths.py                # Dynamic environment-driven path resolver (zero hardcoded user paths)
-│   ├── run_ue_script.py        # Headless UE 5.8 Python script runner
-│   ├── prism3d/                # Clean-room .scs, .pmd, .gdt parsers & glTF 2.0 exporter
-│   └── generators/             # Clean-room procedural textures (denticles, bubbles, frosted ocean-glass UI)
-├── scripts/
-│   ├── ue5/                    # Base glTF & material importers
-│   ├── levels/                 # Batch level, water, storm & vegetation builders + numeric presets
-│   ├── core_build/             # Blueprint DSL, s2_test.py gameplay generator & mod system
-│   └── stage/                  # Remaster polish passes (water, shaders, level seams, wildlife, 9x ABPs & UI)
-└── docs/
-    ├── ARCHITECTURE.md         # Technical breakdown of the Prism3D -> UE 5.8 pipeline
-    └── MODDING.md              # JSON modding reference
+├── README_PLAY.txt             # Player quick-start bundled with release builds
+├── project/                    # Clean UE 5.8 project & runtime C++ asset hydrator
+├── tools/                      # Clean-room Prism3D parsers, native extractor & generators
+├── scripts/                    # Level builders, Blueprint DSL & remaster passes
+└── docs/                       # Architecture & JSON modding reference
 ```
 
----
-
-## Verifying Clean-Room Compliance
-
-Before committing or pushing any changes, run:
-
+### Verifying Clean-Room Compliance
 ```powershell
 python verify_cleanroom.py
 ```
 
-It verifies:
-- `0` copyrighted retail formats (`.scs`, `.pmd`, `.gdt`, `.uasset`, `.umap`, `.pak`, `.ucas`, `.utoc`, `.exe`, `.dll`, media binaries)
-- `0` hardcoded local developer home paths or personal directories
-- `0` embedded secrets/tokens or verbatim 2001 mission text strings
-- `0` Python syntax errors across the entire repository
+</details>
 
 ---
 
