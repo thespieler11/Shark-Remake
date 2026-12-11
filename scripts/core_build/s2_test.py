@@ -285,10 +285,16 @@ try:
     ca_ = comp(CAbp, unreal.BoxComponent, 'Area'); ca_.set_collision_profile_name('OverlapAllDynamic'); ca_.set_editor_property('box_extent', unreal.Vector(100, 100, 100))   # C1 career (invisible trigger)
     fm = comp(Fbp, unreal.SkeletalMeshComponent, 'Mesh')
     fm.set_editor_property('ld_max_draw_distance', 9500.0)   # CAND75r9: let distant Humpback Whales, Whale Sharks, Orcas & pelagics emerge smoothly out of the deep murk!
-    # fishopt (author): fish were CPU-bound (BP tick + anim tick every frame). URO, pose only when rendered, 30 Hz mesh tick. 28 m cull kept.
+    # fishopt + v1.0.11: 30 Hz mesh tick, fixed skel bounds, URO, pose only when rendered, zero DFL/DynGI cost!
     fm.set_editor_property('enable_update_rate_optimizations', True)
     fm.set_editor_property('visibility_based_anim_tick_option', unreal.VisibilityBasedAnimTickOption.ONLY_TICK_POSE_WHEN_RENDERED)
-    _fmt = fm.get_editor_property('primary_component_tick'); _fmt.set_editor_property('tick_interval', 0.0); fm.set_editor_property('primary_component_tick', _fmt)
+    _fmt = fm.get_editor_property('primary_component_tick'); _fmt.set_editor_property('tick_interval', 0.033); fm.set_editor_property('primary_component_tick', _fmt)
+    try:
+        fm.set_editor_property('component_use_fixed_skel_bounds', True)
+        fm.set_editor_property('affect_distance_field_lighting', False)
+        fm.set_editor_property('affect_dynamic_indirect_lighting', False)
+    except Exception:
+        pass
     fm.set_editor_property('relative_scale3d', unreal.Vector(2.8, 2.8, 2.8)); fm.set_editor_property('cast_shadow', False)   # fix42c: 5 cm mesh read as dots; ~15 cm reef fish
     fm.set_editor_property('skeletal_mesh_asset', A('/Game/Shark/Fish/SK_CoralFish07/SK_CoralFish07/SkeletalMeshes/SK_CoralFish07'))
     fm.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION)
@@ -4065,14 +4071,14 @@ try:
         f_astr_ = g.pure(KM + ':FMax', A=g.pure(KM + ':FClamp', Value=g.expr('(p - d) / max(1.0, p - 130.0)', p=fplen_, d=fdC_), Min=0.0, Max=1.0), B=g.pure(KM + ':FClamp', Value=g.expr('(p - min(l, r)) / max(1.0, p - 120.0)', p=fplen_s_, l=fdLv_, r=fdRv_), Min=0.0, Max=1.0))
         f_ayaw_ = g.pure(KM + ':SelectFloat', A=1.0, B=-1.0, bPickA=g.expr('r >= l', r=fdRv_, l=fdLv_))
         f_apit_ = g.pure(KM + ':SelectFloat', A=g.pure(KM + ':FClamp', Value=g.expr('(220.0 - d) / 140.0', d=g.vdist(g.loc(), fhbD['Location'])), Min=0.0, Max=1.0), B=0.0, bPickA=fnd_(ftrD, fhbD))
-        dt4_ = g.expr('t * 4.0', t=fdt31_)
+        dt4_ = g.expr('t * 8.0', t=fdt31_)
         g.set('AvoidStrF', g.pure(KM + ':FInterpTo', Current=g.get('AvoidStrF'), Target=f_astr_, DeltaTime=dt4_, InterpSpeed=4.0))
         g.set('AvoidYawF', g.pure(KM + ':FInterpTo', Current=g.get('AvoidYawF'), Target=f_ayaw_, DeltaTime=dt4_, InterpSpeed=3.2))
         g.set('AvoidPitchF', g.pure(KM + ':FInterpTo', Current=g.get('AvoidPitchF'), Target=f_apit_, DeltaTime=dt4_, InterpSpeed=3.2))
         g.set('WallHit27', fokC_); g.set('WallDist27', fdC_); g.set('WallNorm27', fhbC['Normal'])
         g.IF(g.expr('ok && (d < 280.0)', ok=fokC_, d=fdC_), lambda: (g.set('Goal', fcz25(g.vadd(fhbC['Location'], g.vmul(fhbC['Normal'], 560.0)), 140.0)), g.set('NextGoal', g.expr('Now + 4.0'))))
-    g.IF(g.expr('(dd <= 4500.0) && (m == 0)', dd=d, m=g.pure(KM + ':Percent_IntInt', A=g.get('TickN27'), B=4)), fish_probe27)
-    g.IF(g.expr('dd > 4500.0', dd=d), lambda: g.set('WallHit27', False))
+    g.IF(g.expr('(dd <= 2800.0) && (m == 0)', dd=d, m=g.pure(KM + ':Percent_IntInt', A=g.get('TickN27'), B=8)), fish_probe27)
+    g.IF(g.expr('dd > 2800.0', dd=d), lambda: g.set('WallHit27', False))
     floc_cur25_ = g.brk(g.loc())
     surf_c_f25_ = g.pure(KM + ':FClamp', Value=g.expr('(z - (w - 140.0)) / 70.0', z=floc_cur25_['Z'], w=g.get('WaterZF')), Min=0.0, Max=1.0)
     def steer_non_giant13():
@@ -4108,7 +4114,7 @@ try:
             g.call('/Script/Engine.MeshComponent:SetScalarParameterValueOnMaterials', self=g.get('Mesh'), ParameterName='FishBend', ParameterValue=g.pure(KM + ':SelectFloat', A=g.expr('FishBendF * 0.35'), B=g.get('FishBendF'), bPickA=g.expr('EcoKind == 18')))
             g.call('/Script/Engine.MeshComponent:SetScalarParameterValueOnMaterials', self=g.get('Mesh'), ParameterName='FishSwimK', ParameterValue=g.expr('0.95 + 1.35 * (Radius - 600.0) / 400.0'))
             g.call('/Script/Engine.SkeletalMeshComponent:SetPlayRate', self=g.get('Mesh'), Rate=g.pure(KM + ':SelectFloat', A=0.85, B=g.pure(KM + ':SelectFloat', A=1.10, B=g.expr('0.85 + 1.85 * (Radius - 600.0) / 400.0'), bPickA=g.expr('(EcoKind >= 16) && (EcoKind <= 17)')), bPickA=g.expr('EcoKind == 18')))
-        g.IF(g.expr('dd <= 4500.0', dd=d), fish_vis27)
+        g.IF(g.expr('(dd <= 2600.0) && (m == 0)', dd=d, m=g.pure(KM + ':Percent_IntInt', A=g.get('TickN27'), B=3)), fish_vis27)
         sp = g.expr('SpeedCmS * (1.0 + 2.5 * (Radius - 600.0) / 400.0) * (1.0 + 1.5 * c) * t', t=fdt31_, c=g.expr('min(1.0, gd / 240.0) * v', gd=g.vdist(g.get('Goal'), g.loc()), v=b2f(g, g.pure(KS + ':IsValid', Object=g.get('School')))))   # fix45b + R23 smooth catch-up
         fmvd_ = g.vmul(g.pure('/Script/Engine.Actor:GetActorForwardVector'), sp)
         def fslide_():
@@ -4125,7 +4131,7 @@ try:
             fr_cl25_ = g.pure(KM + ':BreakRotator', InRot=g.pure('/Script/Engine.Actor:K2_GetActorRotation'))
             g.IF(g.expr('p > 0.0', p=fr_cl25_['Pitch']), lambda: g.call('/Script/Engine.Actor:K2_SetActorRotation', NewRotation=g.pure(KM + ':MakeRotator', Roll=fr_cl25_['Roll'], Pitch=0.0, Yaw=fr_cl25_['Yaw']), bTeleportPhysics=False))
         g.IF(g.expr('z > c', z=fpost25_['Z'], c=fceil25_), fclamp_surf25_)
-    g.IF(g.expr('(dd <= 4800.0) || ((EcoKind >= 16) && (EcoKind <= 18))', dd=d), fish_active31)
+    g.IF(g.expr('(dd <= 3800.0) || ((EcoKind >= 16) && (EcoKind <= 18))', dd=d), fish_active31)
     BEL.compile_blueprint(Fbp); log('Fish errors', errors(Fbp))
     try:   # fishopt + R31 (00296 FPS): 30 Hz actor tick on BP_Fish (saves massive CPU on dense maps like CaliforniaBeach!)
         _cdo = unreal.get_default_object(Fbp.generated_class()); _tk = _cdo.get_editor_property('primary_actor_tick'); _tk.set_editor_property('tick_interval', 0.033); _cdo.set_editor_property('primary_actor_tick', _tk)
@@ -4185,6 +4191,10 @@ try:
         g.IF(g.expr('z > (WaterZFS - 100.0)', z=fsp25_['Z']), lambda: g.call('/Script/Engine.Actor:K2_SetActorLocation', NewLocation=g.vec(fsp25_['X'], fsp25_['Y'], g.expr('WaterZFS - 100.0')), bSweep=False, bTeleport=False))
     g.IF(g.get('Spawned'), swim45)
     BEL.compile_blueprint(FSbp); log('FishSchool errors', errors(FSbp))
+    try:   # v1.0.11 perf: 10 Hz actor tick on BP_FishSchool (saves 30x complex line traces on dense maps!)
+        _fscdo = unreal.get_default_object(FSbp.generated_class()); _fstk = _fscdo.get_editor_property('primary_actor_tick'); _fstk.set_editor_property('tick_interval', 0.10); _fscdo.set_editor_property('primary_actor_tick', _fstk)
+        log('fishschool actor tick', _fscdo.get_editor_property('primary_actor_tick').get_editor_property('tick_interval'))
+    except Exception as _e: log('fishschool actor tick ERR', _e)
 except Exception:
     log('FISH FAIL', traceback.format_exc())
 # ============ 7b. Ambient life (rays / turtles / jellyfish) + blood clouds (presentation only)
