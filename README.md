@@ -2,7 +2,7 @@
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-A clean-room **Unreal Engine 5.8** remaster of the classic 2001 underwater hunting game ***Shark! Hunting the Great White*** (SCS Software / ValuSoft).
+A clean-room **Unreal Engine 5.8** remake of the classic 2001 underwater hunting game ***Shark! Hunting the Great White*** (SCS Software / ValuSoft).
 
 > **Clean-Room Legal Notice**
 > This repository and its release builds contain **ZERO** copyrighted retail assets (no textures, 3D models, audio files, or mission data from the 2001 game).
@@ -22,32 +22,33 @@ A clean-room **Unreal Engine 5.8** remaster of the classic 2001 underwater hunti
 ### Option A — [RecompLauncher](https://recomplauncher.com) (One-Click Easy Setup)
 1. Open **Shark! Remake** in RecompLauncher (or add **`Shark-Remake-v1.0.11-Windows-x64.zip`**).
 2. Point Easy Setup at your 2001 **`Shark!.iso`**, `shark_base.zipfs`, `.zip`, or 2001 install folder.
-3. Click **Play**! Saves, logs, and `F3` instant screenshots stay cleanly inside `{data}\Saved\`.
+3. Click **Play**! Saves, logs, and `F3` screenshots stay cleanly inside `{data}\Saved\`.
 
 ### Option B — Standalone Portable (Paste `Shark!.iso` -> Play!)
 1. Extract **`Shark-Remake-v1.0.11-Windows-x64.zip`** anywhere on your PC.
 2. Paste your 2001 **`Shark!.iso`** (or `shark_base.zipfs` / `.zip` / install folder) right into the extracted folder — **or drag-and-drop it onto `Setup_and_Play.bat`**.
-3. Double-click **`Setup_and_Play.bat`** (if nothing is pasted yet, it opens a Windows file picker). First-time setup runs the bundled native `shark_extract.exe` and launches `SharkRemake.exe` automatically. Every launch after that starts immediately.
+3. Double-click **`Setup_and_Play.bat`** (if nothing is pasted yet, it opens a Windows file picker). First-time setup unpacks your local 2001 assets via the bundled `shark_extract.exe` and launches `SharkRemake.exe` automatically. Every launch after that starts immediately.
 
-> See [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for open-licensed coral/sky attributions.
+> See [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md) for open-licensed coral and sky attributions.
 
 ---
 
 ## Features
 
-- **16 Classic Levels + Sunken City** rebuilt in Unreal Engine 5.8 (DirectX 12 SM6, 4K & Ultrawide 21:9/32:9 support).
-- **AAA Ocean & Underwater Rendering**:
-  - Above-water multi-scale capillary ocean surface with GGX sun specular, wave-crest subsurface scattering, and contact foam.
-  - Underwater Snell's window ceiling with RGB chromatic dispersion, volumetric Voronoi sun shafts, band-limited zero-flicker seabed caustics, physical depth darkening, and deterministic Cascaded Shadow Maps.
-- **9 Shark Species with Procedural 10-Bone Spine Swimming**:
-  - Travelling sinusoidal tail waves, head-led steering, banking turns, ambush jaws grab attacks with interactive knife/spear counter-escape, and whale avoidance.
-- **Native Frosted Ocean-Glass UI & Instant Screenshots**:
-  - Three tuned difficulty levels (**Easy**, **Medium**, **Hard**).
-  - Native frosted ocean-glass **Customize Sharks** selector inside Random Mission (global Min/Max + per-species ON/OFF & exact quantity, saved across sessions).
-  - Optional **Developer Settings (`F8`)** toggle in `Settings -> Performance` (disabled by default) allowing players to tune and save their own custom per-map presets while defaults preserve the author-tuned map presets.
-  - Standalone **`F3`** instant screenshot hotkey (menus & gameplay) saving full-resolution PNGs directly to `data\Saved\Screenshots\Windows\` (or `{data}\Saved\Screenshots\Windows\`).
-  - Full **Keyboard + Mouse** and **Xbox Controller** support across all menus, Equipment Select, and underwater gameplay.
-- **Built-In Mod Support**: Drop JSON mods in `Mods/<YourMod>/` (see [docs/MODDING.md](docs/MODDING.md)).
+- **All 16 Classic Dive Locations** rebuilt in Unreal Engine 5.8 with full 4K and Ultrawide (21:9 / 32:9) support.
+- **Enhanced & Original Visual Modes**:
+  - Modern underwater lighting, volumetric sun shafts, seabed caustics, Snell's window surface refractions, dynamic ocean waves, dense underwater vegetation, and optional diver goggles view.
+  - Switch between **Enhanced** and **Original** styles anytime in Settings.
+- **Authentic Career & Random Mission Modes**:
+  - Full 8-mission Career campaign with hidden secrets, equipment unlocks, and Sharkopaedia.
+  - Three difficulty levels (**Easy**, **Medium**, **Hard**).
+  - **Customize Sharks** menu inside Random Mission to set Min/Max shark counts, toggle individual species on/off, or pin exact counts (saved across sessions).
+- **Modernized Shark Behavior & Animation**:
+  - Smooth procedural swimming, banking turns, ambush grab attacks with interactive spear/knife counter-escape, and living reef wildlife.
+- **Full Input & Utility Support**:
+  - Complete **Keyboard + Mouse** and **Xbox Controller** support across all menus, Equipment Select, and underwater gameplay.
+  - Instant **`F3`** screenshot hotkey (works in menus and underwater) saving full-resolution PNGs to `Saved\Screenshots\Windows\`.
+  - Optional **Developer Settings (`F8`)** toggle under `Settings -> Performance` (off by default) for players who want to fine-tune water/lighting presets or stage shark photos.
 
 ---
 
@@ -65,10 +66,10 @@ A clean-room **Unreal Engine 5.8** remaster of the classic 2001 underwater hunti
 | Toggle Dive Flashlight | `F` (rebindable in Controls) |
 | Show Mission Objectives (Career) | `F1` |
 | Save Instant Screenshot | `F3` (PNG saved to `Saved\Screenshots\Windows\`) |
-| Resupply at Boat | Swim near the boat hull (Air, Ammo & Tools — never heals HP) |
+| Resupply at Boat | Swim near the boat hull (Air, Ammo & Tools — does not heal HP) |
 | Toggle Fullscreen | `F11` or `Alt+Enter` |
 | Pause / Menu | `Esc` or `P` |
-| Developer Settings (Optional) | Enable under `Settings -> Performance`, then press `F8` in-game (`F9` save preset / `Backspace` reset) |
+| Developer Settings (Optional) | Enable under `Settings -> Performance`, then press `F8` in-game (`F9` save / `Backspace` reset) |
 
 ### Xbox Controller
 | Action | Button |
@@ -89,7 +90,7 @@ A clean-room **Unreal Engine 5.8** remaster of the classic 2001 underwater hunti
 ## For Developers (Optional — Not Needed to Play)
 
 <details>
-<summary>Click to expand: Rebuilding the remaster from source code (only if modifying the project)</summary>
+<summary>Click to expand: Rebuilding the remake from source code (only if modifying the project)</summary>
 
 Players do **not** need anything in this section — just download the pre-built Release ZIP above.
 
@@ -127,9 +128,11 @@ cd Shark-Remake
 ├── README_PLAY.txt             # Player quick-start bundled with release builds
 ├── project/                    # Clean UE 5.8 project & runtime C++ asset hydrator
 ├── tools/                      # Clean-room Prism3D parsers, native extractor & generators
-├── scripts/                    # Level builders, Blueprint DSL & remaster passes
+├── scripts/                    # Level builders, Blueprint DSL & remake polish passes
 └── docs/                       # Architecture & JSON modding reference
 ```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/MODDING.md](docs/MODDING.md) for developer details.
 
 ### Verifying Clean-Room Compliance
 ```powershell
@@ -144,4 +147,4 @@ python verify_cleanroom.py
 
 All original source code, build scripts, shaders, procedural generators, and documentation in this repository are licensed under the [MIT License](LICENSE).
 
-*Shark! Hunting the Great White* and its original 2001 game assets are the intellectual property of their respective copyright holders (SCS Software / ValuSoft). This project is an independent, non-commercial clean-room fan remaster tool and is not affiliated with or endorsed by the original publisher or developer.
+*Shark! Hunting the Great White* and its original 2001 game assets are the intellectual property of their respective copyright holders (SCS Software / ValuSoft). This project is an independent, non-commercial clean-room fan remake and is not affiliated with or endorsed by the original publisher or developer.

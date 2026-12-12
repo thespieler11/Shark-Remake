@@ -1,4 +1,4 @@
-# Modding Shark! Remake (UE 5.8 Clean-Room Remaster)
+# Modding Shark! Remake (UE 5.8 Clean-Room Remake)
 
 > **Clean-Room Rule.** Original 2001 game assets (models, textures, sounds, maps, texts) are **not redistributable**.
 > A mod may *reference* built-in UE asset paths created locally by `build_from_original.ps1`, but must never bundle original 2001 retail files. Only share your own JSON definitions and your own original art.
@@ -131,20 +131,10 @@ Put new art in a **content-only plugin per mod**: `SharkRemake/Plugins/Mods/<Mod
 
 `core_build/mod_tests/` has a broken fixture (`BadMod`) and a valid one (`GoodMod`) for `mod_validate.py`.
 
-## Graphics > VEGETATION (fix37, first pass)
+## Graphics > VEGETATION
 
-* `DEFAULT`: the original layout, with no extra actors shown.
-* `DENSE`: 2x the level's own plants, corals and stones.
-* `MORE DENSE`: 4x.
+* `DEFAULT`: the original layout, with no extra vegetation actors shown.
+* `DENSE`: 2x seabed plants, corals, and stones.
+* `MORE DENSE`: 4x seabed plants, corals, and stones (enabled by default).
 
 The setting is saved in the `SharkSave` slot (`GfxVeg`) and applied on every level load, and immediately when you change it.
-
-`levels/veg_build.py` places the extra copies ahead of time:
-
-* traced onto the seabed and sunk a few cm,
-* within ±`max_dz_cm` of the source plant's depth and below `min_depth_cm`,
-* slope-limited,
-* outside the keep-out radius around player starts, shark spawns and the boat,
-* with no collision, hidden by default, and tagged `Veg1` / `Veg2`.
-
-Movement, texture work and smarter density come later. Stones get no collision in this first pass.
