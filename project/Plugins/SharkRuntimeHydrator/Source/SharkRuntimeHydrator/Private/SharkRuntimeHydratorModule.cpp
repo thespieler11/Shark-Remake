@@ -1,4 +1,5 @@
 #include "SharkRuntimeHydratorModule.h"
+#include "SharkAchievements.h"
 #include "SharkAudioHydrator.h"
 #include "SharkHydratorManifest.h"
 #include "SharkSkeletalMeshHydrator.h"
@@ -165,6 +166,8 @@ void FSharkRuntimeHydratorModule::StartupModule()
 	Manifest = MakeUnique<FSharkHydratorManifest>();
 	AudioOverride = MakeUnique<FSharkAudioDecoderOverride>();
 	TextHydrator = MakeUnique<FSharkTextHydrator>();
+	AchievementManager = MakeUnique<FSharkAchievementManager>();
+	AchievementManager->Initialize(TEXT("1.0.12"));
 
 	TryInitializeRuntime();
 
@@ -189,6 +192,10 @@ void FSharkRuntimeHydratorModule::StartupModule()
 		FTickerDelegate::CreateLambda([this](float DeltaTime) -> bool
 		{
 			EnsureScreenshotHotkeyRegistered();
+			if (AchievementManager.IsValid())
+			{
+				AchievementManager->Tick(DeltaTime);
+			}
 
 #if PLATFORM_WINDOWS
 			static bool bWasF3Down = false;
@@ -237,6 +244,12 @@ void FSharkRuntimeHydratorModule::ShutdownModule()
 
 	UnregisterScreenshotHotkey();
 	UnregisterHotfixClasses();
+
+	if (AchievementManager.IsValid())
+	{
+		AchievementManager->Shutdown();
+		AchievementManager.Reset();
+	}
 
 	if (AudioOverride.IsValid())
 	{
@@ -797,6 +810,10 @@ void FSharkRuntimeHydratorModule::OnWorldReady(UWorld* World)
 
 	// 0. Ensure Shipping-safe F3 screenshot input hook is active once Slate is ready.
 	EnsureScreenshotHotkeyRegistered();
+	if (AchievementManager.IsValid())
+	{
+		AchievementManager->OnWorldReady(World);
+	}
 
 	// 1. Ensure all assets loaded with this world are hydrated.
 	SweepLoadedAssets();

@@ -1,0 +1,151 @@
+{
+  "format": 1,
+  "game": "shark-remake",
+  "source": "events",
+  "versions": ">=1.0.12",
+  "achievements": [
+    {
+      "id": 1,
+      "title": "Beach Patrol",
+      "description": "Complete Career Mission 1: California Beach",
+      "points": 10,
+      "type": "progression",
+      "icon": "medal:gold",
+      "event": "career_m1_california"
+    },
+    {
+      "id": 2,
+      "title": "Temple Guardian",
+      "description": "Complete Career Mission 2: Ajanta Temple",
+      "points": 10,
+      "type": "progression",
+      "icon": "medal:gold",
+      "event": "career_m2_ajanta"
+    },
+    {
+      "id": 3,
+      "title": "Cave Diver",
+      "description": "Complete Career Mission 3: Cuba Caves",
+      "points": 10,
+      "type": "progression",
+      "icon": "medal:gold",
+      "event": "career_m3_cuba"
+    },
+    {
+      "id": 4,
+      "title": "Wreck Explorer",
+      "description": "Complete Career Mission 4: Caribbean Wreck",
+      "points": 10,
+      "type": "progression",
+      "icon": "anchor:gold",
+      "event": "career_m4_caribic_wreck"
+    },
+    {
+      "id": 5,
+      "title": "Reel Hero",
+      "description": "Complete Career Mission 5: Rhodos Temple",
+      "points": 25,
+      "type": "progression",
+      "icon": "medal:gold",
+      "event": "career_m5_rhodos"
+    },
+    {
+      "id": 6,
+      "title": "Against the Current",
+      "description": "Complete Career Mission 6: Australia Reef",
+      "points": 25,
+      "type": "progression",
+      "icon": "medal:gold",
+      "event": "career_m6_australia"
+    },
+    {
+      "id": 7,
+      "title": "Deep Recovery",
+      "description": "Complete Career Mission 7: Florida Platform",
+      "points": 25,
+      "type": "progression",
+      "icon": "compass:gold",
+      "event": "career_m7_florida"
+    },
+    {
+      "id": 8,
+      "title": "Apex Legend",
+      "description": "Complete Career Mission 8: Mystery",
+      "points": 50,
+      "type": "win",
+      "icon": "trophy:gold",
+      "event": "career_m8_mystery"
+    },
+    {
+      "id": 9,
+      "title": "Lost Glamour",
+      "description": "Find the hidden secret in California Beach",
+      "points": 10,
+      "type": "missable",
+      "icon": "gem:cyan",
+      "event": "secret_m1_california"
+    },
+    {
+      "id": 10,
+      "title": "Relic Hunter",
+      "description": "Find the hidden secret in Ajanta Temple",
+      "points": 10,
+      "type": "missable",
+      "icon": "secret:cyan",
+      "event": "secret_m2_ajanta"
+    },
+    {
+      "id": 11,
+      "title": "Pirate's Hoard",
+      "description": "Find the hidden secret in Cuba Caves",
+      "points": 10,
+      "type": "missable",
+      "icon": "coins:cyan",
+      "event": "secret_m3_cuba"
+    },
+    {
+      "id": 12,
+      "title": "Final Rest",
+      "description": "Find the hidden secret inside the Caribbean Wreck",
+      "points": 25,
+      "type": "missable",
+      "icon": "secret:cyan",
+      "event": "secret_m4_caribic_wreck"
+    },
+    {
+      "id": 13,
+      "title": "Sunken Amphoras",
+      "description": "Find the hidden secret in Rhodos Temple",
+      "points": 25,
+      "type": "missable",
+      "icon": "gem:cyan",
+      "event": "secret_m5_rhodos"
+    },
+    {
+      "id": 14,
+      "title": "Shutterbug",
+      "description": "Find the hidden secret in Australia Reef",
+      "points": 25,
+      "type": "missable",
+      "icon": "secret:cyan",
+      "event": "secret_m6_australia"
+    },
+    {
+      "id": 15,
+      "title": "Master Diver",
+      "description": "Complete all 8 Career missions",
+      "points": 50,
+      "type": "win",
+      "icon": "crown:gold",
+      "event": "career_master"
+    },
+    {
+      "id": 16,
+      "title": "Treasure Seeker",
+      "description": "Collect all 6 hidden Career secrets",
+      "points": 50,
+      "icon": "star:gold",
+      "event": "secrets_master"
+    }
+  ]
+}

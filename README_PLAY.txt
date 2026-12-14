@@ -1,5 +1,5 @@
 ========================================================================
-SHARK! REMAKE v1.0.11 (Clean-Room Win64)
+SHARK! REMAKE v1.0.12 (Clean-Room Win64)
 ========================================================================
 
 EFFORTLESS SETUP — PASTE Shark!.iso -> PLAY! (Zero UE5 / Zero Python)
@@ -10,7 +10,7 @@ White (Shark!.iso CD image, shark_base.zipfs, .zip, or install folder):
 
 OPTION A — RECOMPLAUNCHER (One-Click Easy Setup):
   1. Open Shark! Remake in RecompLauncher (or add
-     Shark-Remake-v1.0.11-Windows-x64.zip).
+     Shark-Remake-v1.0.12-Windows-x64.zip).
   2. Point Easy Setup at your Shark!.iso, shark_base.zipfs, .zip, or
      2001 install folder.
   3. Click Play! Saves, logs, and F3 screenshots stay inside {data}\Saved\.

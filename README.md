@@ -14,18 +14,18 @@ A clean-room **Unreal Engine 5.8** remake of the classic 2001 underwater hunting
 
 ### What You Need
 1. **Windows 10 or 11 (64-bit)** with a DirectX 12 GPU.
-2. **The latest Windows Release ZIP** (`Shark-Remake-v1.0.11-Windows-x64.zip`, ~379 MB) from [**GitHub Releases**](https://github.com/thespieler11/Shark-Remake/releases) — *or install directly via [RecompLauncher](https://recomplauncher.com)*.
+2. **The latest Windows Release ZIP** (`Shark-Remake-v1.0.12-Windows-x64.zip`, ~379 MB) from [**GitHub Releases**](https://github.com/thespieler11/Shark-Remake/releases) — *or install directly via [RecompLauncher](https://recomplauncher.com)*.
 3. **Your legally owned 2001 copy** of *Shark! Hunting the Great White* (`Shark!.iso`, `shark_base.zipfs`, `.zip`, or 2001 install folder).
 
 **You do NOT need to install Unreal Engine, Python, or any developer tools to play.** Everything needed is self-contained in the Release ZIP.
 
 ### Option A — [RecompLauncher](https://recomplauncher.com) (One-Click Easy Setup)
-1. Open **Shark! Remake** in RecompLauncher (or add **`Shark-Remake-v1.0.11-Windows-x64.zip`**).
+1. Open **Shark! Remake** in RecompLauncher (or add **`Shark-Remake-v1.0.12-Windows-x64.zip`**).
 2. Point Easy Setup at your 2001 **`Shark!.iso`**, `shark_base.zipfs`, `.zip`, or 2001 install folder.
 3. Click **Play**! Saves, logs, and `F3` screenshots stay cleanly inside `{data}\Saved\`.
 
 ### Option B — Standalone Portable (Paste `Shark!.iso` -> Play!)
-1. Extract **`Shark-Remake-v1.0.11-Windows-x64.zip`** anywhere on your PC.
+1. Extract **`Shark-Remake-v1.0.12-Windows-x64.zip`** anywhere on your PC.
 2. Paste your 2001 **`Shark!.iso`** (or `shark_base.zipfs` / `.zip` / install folder) right into the extracted folder — **or drag-and-drop it onto `Setup_and_Play.bat`**.
 3. Double-click **`Setup_and_Play.bat`** (if nothing is pasted yet, it opens a Windows file picker). First-time setup unpacks your local 2001 assets via the bundled `shark_extract.exe` and launches `SharkRemake.exe` automatically. Every launch after that starts immediately.
 
@@ -45,6 +45,9 @@ A clean-room **Unreal Engine 5.8** remake of the classic 2001 underwater hunting
   - **Customize Sharks** menu inside Random Mission to set Min/Max shark counts, toggle individual species on/off, or pin exact counts (saved across sessions).
 - **Modernized Shark Behavior & Animation**:
   - Smooth procedural swimming, banking turns, ambush grab attacks with interactive spear/knife counter-escape, and living reef wildlife.
+- **Retro-Style Achievements & RecompAchievements Support**:
+  - 16 built-in achievements (360 pts) covering all 8 Career missions, all 6 hidden level secrets, and 2 mastery goals, with classic slide-in popups and local persistence (`Saved\SaveGames\SharkAchievements.json`).
+  - Native **RecompLauncher** (`RecompAchievements` SPEC v1) pipe integration with rich presence and official event list at [`docs/recomp_achievements.json`](docs/recomp_achievements.json).
 - **Full Input & Utility Support**:
   - Complete **Keyboard + Mouse** and **Xbox Controller** support across all menus, Equipment Select, and underwater gameplay.
   - Instant **`F3`** screenshot hotkey (works in menus and underwater) saving full-resolution PNGs to `Saved\Screenshots\Windows\`.

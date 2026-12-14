@@ -14,6 +14,7 @@ class USkeletalMesh;
 class FSharkHydratorManifest;
 class FSharkAudioDecoderOverride;
 class FSharkTextHydrator;
+class FSharkAchievementManager;
 class IInputProcessor;
 
 class SHARKRUNTIMEHYDRATOR_API FSharkRuntimeHydratorModule : public IModuleInterface
@@ -66,6 +67,7 @@ private:
 	TUniquePtr<FSharkHydratorManifest> Manifest;
 	TUniquePtr<FSharkAudioDecoderOverride> AudioOverride;
 	TUniquePtr<FSharkTextHydrator> TextHydrator;
+	TUniquePtr<FSharkAchievementManager> AchievementManager;
 	TSharedPtr<IInputProcessor> ScreenshotInputProcessor;
 
 	// Tracks UObject instances already hydrated (keyed by FObjectKey so GC/reload re-hydrates cleanly).
