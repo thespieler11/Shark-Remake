@@ -217,7 +217,7 @@ namespace
 		using namespace SharkMurk;
 
 		// 1. ComputeEffectiveBoundaryWallM preserves approved Tahiti / CaribicReef / RhodosTemple exactly,
-		//    caps clearer 2001 maps at 8.25 m, and tightens to terrain overhang down to 7.0 m.
+		//    caps clearer 2001 maps at 8.25 m, and tightens to 0.85 * overhang down to 6.0 m.
 		const double TahitiRawD95 = std::sqrt(3.0) / (3.20 / 15.0);     // ~8.11899 m
 		const double RhodosRawD95 = std::sqrt(3.0) / (3.50 / 15.0);     // ~7.42307 m
 		const double RockGateRawD95 = std::sqrt(3.0) / (2.30 / 15.0);   // ~11.29598 m
@@ -226,13 +226,13 @@ namespace
 		CheckNear(ComputeEffectiveBoundaryWallM(TahitiRawD95, 6.5), TahitiRawD95, 1e-9, "tahiti_unchanged");
 		CheckNear(ComputeEffectiveBoundaryWallM(RhodosRawD95, 6.0), RhodosRawD95, 1e-9, "rhodos_unchanged");
 		CheckNear(ComputeEffectiveBoundaryWallM(RockGateRawD95, 0.0), 8.25, 1e-9, "rockgate_uncapped_overhang_uses_825");
-		CheckNear(ComputeEffectiveBoundaryWallM(RockGateRawD95, 6.95), 7.0, 1e-9, "rockgate_overhang_tightens_to_70");
-		CheckNear(ComputeEffectiveBoundaryWallM(RockGateRawD95, 7.91), 7.91, 1e-9, "rockgate_overhang_791");
+		CheckNear(ComputeEffectiveBoundaryWallM(RockGateRawD95, 6.95), 6.0, 1e-9, "rockgate_overhang_tightens_to_60");
+		CheckNear(ComputeEffectiveBoundaryWallM(RockGateRawD95, 7.91), 7.91 * 0.85, 1e-9, "rockgate_overhang_791_safety_margin");
 		CheckNear(ComputeEffectiveBoundaryWallM(HawaiiRawD95, 10.5), 8.25, 1e-9, "hawaii_capped_at_825");
-		CheckNear(ComputeEffectiveBoundaryWallM(HawaiiRawD95, 3.0), 7.0, 1e-9, "hawaii_floored_at_70");
+		CheckNear(ComputeEffectiveBoundaryWallM(HawaiiRawD95, 3.0), 6.0, 1e-9, "hawaii_floored_at_60");
 
-		// 2. L_RockGate exact flagged camera pos (3332, 1695) -> d = 101 cm <= OuterMarginCm (200 cm) -> t == 1.0,
-		//    and MPC_DiveLight AbyssStartM / AbyssGradStr / SurfFogK ramp to boundary target even under F8 cheats.
+		// 2. L_RockGate Round 3 seabed shot POS (3300, 1386, -470) -> d = 133 cm <= OuterMarginCm (200 cm) -> t == 1.0,
+		//    and DepthDarkenPerM / CamDarkPerM / WorldBriK / AbyssStartM / AbyssGradStr / SurfFogK ramp cleanly even under F8 cheats.
 		const FPlayableBounds2D RockBounds{ -1489.0, 3433.0, -1441.0, 3865.0 };
 		const FBandConfig RockBand = ComputeAdaptiveBandConfig(RockBounds);
 		const double RockEffWall = ComputeEffectiveBoundaryWallM(RockGateRawD95, 6.95);
@@ -242,9 +242,12 @@ namespace
 		RockCanon.FogTurbidity = 1.0;
 		RockCanon.MurkPerM = 0.065;
 		RockCanon.FogRhoPerM = 0.065;
+		RockCanon.DepthDarkenPerM = 0.0;
+		RockCanon.CamDarkPerM = 0.0;
 		RockCanon.AbyssStartM = 14.0;
 		RockCanon.AbyssGradStr = 0.75;
 		RockCanon.SurfFogK = 0.0;
+		RockCanon.WorldBriK = 2.7926;
 
 		FVisibilityParams RockOrig = RockCanon;
 		RockOrig.FogEndM = RockEffWall;
@@ -252,44 +255,81 @@ namespace
 		RockOrig.MurkPerM = 3.5 / RockEffWall;
 		RockOrig.MurkReplace = 1.0;
 		RockOrig.EdgeDistM = RockEffWall;
+		RockOrig.DepthDarkenPerM = 0.045;
+		RockOrig.CamDarkPerM = 0.020;
 		RockOrig.AbyssStartM = 0.0;
 		RockOrig.AbyssGradStr = 1.65;
 		RockOrig.SurfFogK = 0.15;
+		RockOrig.WorldBriK = 1.15;
 
-		// F8 DevStudio cheat trying to push AbyssStartM=60m, AbyssGradStr=0, FogEndM=50m
+		// F8 DevStudio cheat trying to push AbyssStartM=60m, AbyssGradStr=0, FogEndM=50m, WorldBriK=5.5
 		FVisibilityParams RockCheat = RockCanon;
 		RockCheat.FogEndM = 50.0;
+		RockCheat.DepthDarkenPerM = 0.0;
+		RockCheat.CamDarkPerM = 0.0;
 		RockCheat.AbyssStartM = 60.0;
 		RockCheat.AbyssGradStr = 0.0;
 		RockCheat.SurfFogK = 0.0;
+		RockCheat.WorldBriK = 5.5;
 
-		const FBlendResult RockEdge = EvaluateBoundaryMurk(3332.0, 1695.0, RockBounds, RockBand, RockCanon, RockOrig, RockCheat);
-		CheckNear(RockEdge.Factor.DistanceCm, 101.0, 1e-9, "rockgate_shot_dist");
+		const FBlendResult RockEdge = EvaluateBoundaryMurk(3300.0, 1386.0, RockBounds, RockBand, RockCanon, RockOrig, RockCheat);
+		CheckNear(RockEdge.Factor.DistanceCm, 133.0, 1e-9, "rockgate_shot_dist");
 		CheckNear(RockEdge.Factor.T, 1.0, 1e-12, "rockgate_shot_t");
-		CheckNear(RockEdge.Blended.FogEndM, 7.0, 1e-9, "rockgate_shot_fogend");
+		CheckNear(RockEdge.Blended.FogEndM, 6.0, 1e-9, "rockgate_shot_fogend");
+		CheckNear(RockEdge.Blended.DepthDarkenPerM, 0.045, 1e-9, "rockgate_shot_dd");
+		CheckNear(RockEdge.Blended.CamDarkPerM, 0.020, 1e-9, "rockgate_shot_cdk");
 		CheckNear(RockEdge.Blended.AbyssStartM, 0.0, 1e-9, "rockgate_shot_abyss_start");
 		CheckNear(RockEdge.Blended.AbyssGradStr, 1.65, 1e-9, "rockgate_shot_abyss_grad");
 		CheckNear(RockEdge.Blended.SurfFogK, 0.15, 1e-9, "rockgate_shot_surf_fog");
+		CheckNear(RockEdge.Blended.WorldBriK, 1.15, 1e-9, "rockgate_shot_world_bri");
 
 		// Center of L_RockGate remains completely untouched
 		const FBlendResult RockCenter = EvaluateBoundaryMurk(972.0, 1212.0, RockBounds, RockBand, RockCanon, RockOrig, RockCanon);
 		CheckNear(RockCenter.Factor.T, 0.0, 1e-12, "rockgate_center_t");
+		CheckNear(RockCenter.Blended.DepthDarkenPerM, 0.0, 1e-9, "rockgate_center_dd");
+		CheckNear(RockCenter.Blended.WorldBriK, 2.7926, 1e-9, "rockgate_center_world_bri");
 		CheckNear(RockCenter.Blended.AbyssStartM, 14.0, 1e-9, "rockgate_center_abyss_start");
 		CheckNear(RockCenter.Blended.AbyssGradStr, 0.75, 1e-9, "rockgate_center_abyss_grad");
 
-		// L_TahitiIsland preserves AbyssGradStr=2.0 (murkier than 1.65 floor)
+		// 3. Murk color blend shifts RockGate clear royal blue into murky 2001 teal at t=1 without brightening dark maps
+		const FLinearRgb RgDeepInt{ 0.0257, 0.0899, 0.1643 };
+		const FLinearRgb Rg2001{ 0.0000, 0.0343, 0.0423 };
+		const FLinearRgb RgCenterCol = BlendBoundaryMurkColor(RgDeepInt, Rg2001, 0.0, 0.60);
+		CheckNear(RgCenterCol.B, RgDeepInt.B, 1e-12, "rockgate_color_interior_exact");
+		const FLinearRgb RgEdgeCol = BlendBoundaryMurkColor(RgDeepInt, Rg2001, 1.0, 0.60);
+		CheckTrue(RgEdgeCol.B < 0.10, "rockgate_color_no_longer_clear_blue");
+		CheckNear(RgEdgeCol.G, RgDeepInt.G + (Rg2001.G - RgDeepInt.G) * 0.60, 1e-9, "rockgate_color_edge_g");
+		const FLinearRgb NightInt{ 0.0005, 0.0010, 0.0020 };
+		const FLinearRgb NightEdge = BlendBoundaryMurkColor(NightInt, FLinearRgb{ 0.01, 0.02, 0.03 }, 1.0, 0.60);
+		CheckNear(NightEdge.R, NightInt.R, 1e-12, "night_color_never_brightens_r");
+		CheckNear(NightEdge.B, NightInt.B, 1e-12, "night_color_never_brightens_b");
+
+		// 4. Delay(0.2) PPV promotion guard prevents racing BP_SharkGameMode::DevInit
+		CheckTrue(!ShouldPromoteNonMidBlendable(false, 0.05, false), "no_promote_during_delay02");
+		CheckTrue(!ShouldPromoteNonMidBlendable(false, 0.25, false), "no_promote_before_fallback");
+		CheckTrue(!ShouldPromoteNonMidBlendable(true, 0.25, true), "no_promote_when_gm_owns_mid");
+		CheckTrue(ShouldPromoteNonMidBlendable(true, 0.25, false), "promote_when_devready_without_gm_mid");
+		CheckTrue(ShouldPromoteNonMidBlendable(false, 1.50, false), "promote_after_fallback_timeout");
+
+		// L_TahitiIsland preserves AbyssGradStr=2.0 (murkier than 1.65 floor) and 8.12m wall
 		const FPlayableBounds2D TahitiBounds{ -3313.0, 3841.0, -25.0, 4081.0 };
 		const FBandConfig TahitiBand = ComputeAdaptiveBandConfig(TahitiBounds);
 		FVisibilityParams TahitiCanon = RockCanon;
 		TahitiCanon.FogEndM = 36.9;
+		TahitiCanon.DepthDarkenPerM = 0.0225;
+		TahitiCanon.CamDarkPerM = 0.0225 * 0.45;
 		TahitiCanon.AbyssStartM = 0.0;
 		TahitiCanon.AbyssGradStr = 2.0;
 		TahitiCanon.SurfFogK = 0.103623;
+		TahitiCanon.WorldBriK = 3.0;
 		FVisibilityParams TahitiOrig = TahitiCanon;
 		TahitiOrig.FogEndM = TahitiRawD95;
+		TahitiOrig.DepthDarkenPerM = 0.045;
+		TahitiOrig.CamDarkPerM = 0.020;
 		TahitiOrig.AbyssStartM = 0.0;
 		TahitiOrig.AbyssGradStr = 1.65;
 		TahitiOrig.SurfFogK = 0.15;
+		TahitiOrig.WorldBriK = 1.15;
 		const FBlendResult TahitiEdge = EvaluateBoundaryMurk(212.0, 3955.0, TahitiBounds, TahitiBand, TahitiCanon, TahitiOrig, TahitiCanon);
 		CheckNear(TahitiEdge.Factor.T, 1.0, 1e-12, "tahiti_shot_t");
 		CheckNear(TahitiEdge.Blended.FogEndM, TahitiRawD95, 1e-6, "tahiti_shot_fogend");
@@ -314,6 +354,39 @@ namespace
 
 		// Deep underwater seabed outside bounds (MaxZ < -100 cm) -> kept in main terrain, occluded naturally by fog
 		CheckTrue(!IsOutOfBoundsCoastalBackdropTriangle(-800.0, 3700.0, -350.0, AfricaBounds), "africa_deep_seabed_kept");
+
+		// 3-vertex classifier: straddling properties_stone1 quad whose centroid sits >50 cm inside bounds
+		CheckTrue(IsOutOfBoundsTerrainBackdropTriangle(
+			-1296.0, 3200.0, -57.0,
+			-288.0, 3200.0, -57.0,
+			-792.0, 3450.0, 744.0,
+			AfricaBounds, true), "africa_straddling_backdrop_quad_split");
+
+		// Non-backdrop ground/coral coastal slab strictly outside +Y=3361 rising near/above water -> split
+		CheckTrue(IsOutOfBoundsTerrainBackdropTriangle(
+			-1200.0, 3380.0, -120.0,
+			-900.0, 3390.0, -40.0,
+			-1050.0, 3650.0, 280.0,
+			AfricaBounds, false), "africa_oob_ground_slab_split");
+
+		// Non-backdrop deep seabed overhang outside +Y=3361 (MaxZ < -60 cm) -> kept in main terrain
+		CheckTrue(!IsOutOfBoundsTerrainBackdropTriangle(
+			-1200.0, 3400.0, -250.0,
+			-900.0, 3400.0, -240.0,
+			-1050.0, 3700.0, -280.0,
+			AfricaBounds, false), "africa_oob_deep_seabed_kept");
+
+		// Interior shallow rock on non-backdrop slot -> kept
+		CheckTrue(!IsOutOfBoundsTerrainBackdropTriangle(
+			-800.0, 1400.0, -50.0,
+			-700.0, 1400.0, -50.0,
+			-750.0, 1500.0, 180.0,
+			AfricaBounds, false), "africa_interior_ground_kept");
+
+		// Tightened 5 cm near-surface submerged threshold
+		CheckTrue(IsSubmergedForOobBackdrop(-64.0, 37.5), "africa_cam_z_neg64_submerged");
+		CheckTrue(IsSubmergedForOobBackdrop(20.0, 37.5), "shallow_underwater_z20_submerged");
+		CheckTrue(!IsSubmergedForOobBackdrop(35.0, 37.5), "at_surface_z35_visible");
 	}
 }
 

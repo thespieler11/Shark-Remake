@@ -132,6 +132,8 @@ class VisibilityParams:
     abyss_start_m: float = 14.0
     abyss_grad_str: float = 0.75
     surf_fog_k: float = 0.0
+    cam_dark_per_m: float = 0.0054
+    world_bri_k: float = 1.0
 
     def __post_init__(self) -> None:
         m = _require_finite("murk_per_m", self.murk_per_m)
@@ -140,11 +142,13 @@ class VisibilityParams:
         rep = _require_finite("murk_replace", self.murk_replace)
         turb = _require_finite("fog_turbidity", self.fog_turbidity)
         dd = _require_finite("depth_darken_per_m", self.depth_darken_per_m)
+        cdk = _require_finite("cam_dark_per_m", self.cam_dark_per_m)
         fs = _require_finite("fog_start_m", self.fog_start_m)
         ed = _require_finite("edge_dist_m", self.edge_dist_m)
         ab_s = _require_finite("abyss_start_m", self.abyss_start_m)
         ab_g = _require_finite("abyss_grad_str", self.abyss_grad_str)
         sf_k = _require_finite("surf_fog_k", self.surf_fog_k)
+        wb_k = _require_finite("world_bri_k", self.world_bri_k)
         if m < 0.0:
             raise ValueError(f"murk_per_m must be >= 0, got {m}")
         if rho < 0.0:
@@ -157,6 +161,8 @@ class VisibilityParams:
             raise ValueError(f"fog_turbidity must be > 0, got {turb}")
         if dd < 0.0:
             raise ValueError(f"depth_darken_per_m must be >= 0, got {dd}")
+        if cdk < 0.0:
+            raise ValueError(f"cam_dark_per_m must be >= 0, got {cdk}")
         if fs < 0.0:
             raise ValueError(f"fog_start_m must be >= 0, got {fs}")
         if fs > fe:
@@ -169,6 +175,8 @@ class VisibilityParams:
             raise ValueError(f"abyss_grad_str must be >= 0, got {ab_g}")
         if not (0.0 <= sf_k <= 1.0):
             raise ValueError(f"surf_fog_k must be in [0, 1], got {sf_k}")
+        if wb_k <= 0.0:
+            raise ValueError(f"world_bri_k must be > 0, got {wb_k}")
 
     @property
     def effective_fog_wall_m(self) -> float:
@@ -297,11 +305,13 @@ def normalize_boundary_target(
         murk_replace=max(interior.murk_replace, original_murk.murk_replace),
         fog_turbidity=max(interior.fog_turbidity, original_murk.fog_turbidity),
         depth_darken_per_m=max(interior.depth_darken_per_m, original_murk.depth_darken_per_m),
+        cam_dark_per_m=max(interior.cam_dark_per_m, original_murk.cam_dark_per_m),
         fog_start_m=fog_start_m,
         edge_dist_m=min(interior.edge_dist_m, original_murk.edge_dist_m),
         abyss_start_m=min(interior.abyss_start_m, original_murk.abyss_start_m),
         abyss_grad_str=max(interior.abyss_grad_str, original_murk.abyss_grad_str),
         surf_fog_k=max(interior.surf_fog_k, original_murk.surf_fog_k),
+        world_bri_k=max(0.05, min(interior.world_bri_k, original_murk.world_bri_k)),
     )
 
 
@@ -315,11 +325,13 @@ def _lerp_visibility(a: VisibilityParams, b: VisibilityParams, t: float) -> Visi
         murk_replace=clamp(lerp(a.murk_replace, b.murk_replace, t), 0.0, 1.0),
         fog_turbidity=lerp(a.fog_turbidity, b.fog_turbidity, t),
         depth_darken_per_m=lerp(a.depth_darken_per_m, b.depth_darken_per_m, t),
+        cam_dark_per_m=lerp(a.cam_dark_per_m, b.cam_dark_per_m, t),
         fog_start_m=fog_start_m,
         edge_dist_m=lerp(a.edge_dist_m, b.edge_dist_m, t),
         abyss_start_m=max(0.0, lerp(a.abyss_start_m, b.abyss_start_m, t)),
         abyss_grad_str=max(0.0, lerp(a.abyss_grad_str, b.abyss_grad_str, t)),
         surf_fog_k=clamp(lerp(a.surf_fog_k, b.surf_fog_k, t), 0.0, 1.0),
+        world_bri_k=max(0.05, lerp(a.world_bri_k, b.world_bri_k, t)),
     )
 
 
@@ -369,11 +381,13 @@ def apply_visibility_settings(
         murk_replace=murk_replace,
         fog_turbidity=fog_turbidity,
         depth_darken_per_m=depth_darken_per_m,
+        cam_dark_per_m=depth_darken_per_m * 0.45,
         fog_start_m=fog_start_m,
         edge_dist_m=edge_dist_m,
         abyss_start_m=base.abyss_start_m,
         abyss_grad_str=base.abyss_grad_str,
         surf_fog_k=base.surf_fog_k,
+        world_bri_k=max(0.05, base.world_bri_k * wb),
     )
 
 
@@ -396,19 +410,50 @@ def enforce_murk_floor(
         murk_replace=max(user_params.murk_replace, boundary_floor.murk_replace),
         fog_turbidity=max(user_params.fog_turbidity, boundary_floor.fog_turbidity),
         depth_darken_per_m=max(user_params.depth_darken_per_m, boundary_floor.depth_darken_per_m),
+        cam_dark_per_m=max(user_params.cam_dark_per_m, boundary_floor.cam_dark_per_m),
         fog_start_m=fog_start_m,
         edge_dist_m=min(user_params.edge_dist_m, boundary_floor.edge_dist_m),
         abyss_start_m=min(user_params.abyss_start_m, boundary_floor.abyss_start_m),
         abyss_grad_str=max(user_params.abyss_grad_str, boundary_floor.abyss_grad_str),
         surf_fog_k=max(user_params.surf_fog_k, boundary_floor.surf_fog_k),
+        world_bri_k=max(0.05, min(user_params.world_bri_k, boundary_floor.world_bri_k)),
     )
+
+
+def blend_boundary_murk_color(
+    interior_rgb: Tuple[float, float, float],
+    orig_2001_rgb: Tuple[float, float, float],
+    t: float,
+    max_blend_weight: float = 0.60,
+) -> Tuple[float, float, float]:
+    """Mirror of `SharkMurk::BlendBoundaryMurkColor` in `SharkBoundaryMurkMath.h`."""
+    w = clamp(t, 0.0, 1.0) * clamp(max_blend_weight, 0.0, 1.0)
+    return (
+        max(0.0, lerp(interior_rgb[0], min(interior_rgb[0], orig_2001_rgb[0]), w)),
+        max(0.0, lerp(interior_rgb[1], min(interior_rgb[1], orig_2001_rgb[1]), w)),
+        max(0.0, lerp(interior_rgb[2], min(interior_rgb[2], orig_2001_rgb[2]), w)),
+    )
+
+
+def should_promote_non_mid_blendable(
+    dev_ready: bool,
+    world_elapsed_sec: float,
+    has_gm_dev_mid: bool,
+    fallback_delay_sec: float = 1.5,
+) -> bool:
+    """Mirror of `SharkMurk::ShouldPromoteNonMidBlendable` in `SharkBoundaryMurkMath.h`."""
+    if has_gm_dev_mid:
+        return False
+    if dev_ready:
+        return True
+    return math.isfinite(world_elapsed_sec) and (world_elapsed_sec >= fallback_delay_sec)
 
 
 def compute_effective_boundary_wall_m(
     raw_orig_d95_m: float,
     min_open_overhang_m: float = 0.0,
     max_wall_cap_m: float = 8.25,
-    min_safe_wall_m: float = 7.0,
+    min_safe_wall_m: float = 6.0,
 ) -> float:
     """Mirror of `SharkMurk::ComputeEffectiveBoundaryWallM` in `SharkBoundaryMurkMath.h`."""
     if not math.isfinite(raw_orig_d95_m) or raw_orig_d95_m <= 0.5:
@@ -417,7 +462,7 @@ def compute_effective_boundary_wall_m(
         return raw_orig_d95_m
     eff = max_wall_cap_m
     if math.isfinite(min_open_overhang_m) and min_open_overhang_m > 1.0:
-        eff = min(eff, clamp(min_open_overhang_m, min_safe_wall_m, max_wall_cap_m))
+        eff = min(eff, clamp(min_open_overhang_m * 0.85, min_safe_wall_m, max_wall_cap_m))
     return max(0.5, eff)
 
 
@@ -434,6 +479,42 @@ def is_oob_coastal_backdrop_triangle(
     cy = _require_finite("centroid_y", centroid_y)
     mz = _require_finite("max_vertex_z", max_vertex_z)
     return (bounds.signed_distance_to_edge(cx, cy) <= edge_margin_cm) and (mz >= min_top_z_cm)
+
+
+def is_oob_terrain_backdrop_triangle(
+    p0: Tuple[float, float, float],
+    p1: Tuple[float, float, float],
+    p2: Tuple[float, float, float],
+    bounds: PlayableBounds,
+    is_backdrop_slot: bool,
+) -> bool:
+    """Mirror of `SharkMurk::IsOutOfBoundsTerrainBackdropTriangle` in `SharkBoundaryMurkMath.h`."""
+    x0, y0, z0 = (_require_finite("x0", p0[0]), _require_finite("y0", p0[1]), _require_finite("z0", p0[2]))
+    x1, y1, z1 = (_require_finite("x1", p1[0]), _require_finite("y1", p1[1]), _require_finite("z1", p1[2]))
+    x2, y2, z2 = (_require_finite("x2", p2[0]), _require_finite("y2", p2[1]), _require_finite("z2", p2[2]))
+    cx = (x0 + x1 + x2) / 3.0
+    cy = (y0 + y1 + y2) / 3.0
+    max_z = max(z0, z1, z2)
+    centroid_dist = bounds.signed_distance_to_edge(cx, cy)
+    if is_backdrop_slot:
+        min_vert_dist = min(
+            bounds.signed_distance_to_edge(x0, y0),
+            bounds.signed_distance_to_edge(x1, y1),
+            bounds.signed_distance_to_edge(x2, y2),
+        )
+        return ((min_vert_dist <= 50.0) or (centroid_dist <= 100.0)) and (max_z >= -120.0)
+    return (centroid_dist <= -15.0) and (max_z >= -60.0)
+
+
+def is_submerged_for_oob_backdrop(
+    cam_z: float,
+    water_surface_z: float = 37.5,
+    surface_margin_cm: float = 5.0,
+) -> bool:
+    """Mirror of `SharkMurk::IsSubmergedForOobBackdrop` in `SharkBoundaryMurkMath.h`."""
+    if not (math.isfinite(cam_z) and math.isfinite(water_surface_z)):
+        return True
+    return cam_z < (water_surface_z - surface_margin_cm)
 
 
 def blend_boundary_murk(

@@ -9,8 +9,8 @@
 //   - Signed distance d(x, y) to axis-aligned playable bounds [MinX, MaxX] x [MinY, MaxY] (cm).
 //   - Cubic Hermite smoothstep t = u^2 * (3 - 2u) over the transition band.
 //   - Polarity-aware blending:
-//       * Density-like (higher = murkier): MurkPerM, FogRhoPerM, MurkReplace, FogTurbidity, DepthDarkenPerM, AbyssGradStr, SurfFogK
-//       * Distance-like (lower = murkier): FogEndM, FogStartM, EdgeDistM, AbyssStartM
+//       * Density-like (higher = murkier): MurkPerM, FogRhoPerM, MurkReplace, FogTurbidity, DepthDarkenPerM, CamDarkPerM, AbyssGradStr, SurfFogK
+//       * Distance-like (lower = murkier): FogEndM, FogStartM, EdgeDistM, AbyssStartM, WorldBriK
 //   - Un-bypassable boundary murk floor so visibility-raising settings, sliders,
 //     mods (fog_density_scale), or DevStudio overrides cannot reveal map edges.
 
@@ -69,6 +69,13 @@ namespace SharkMurk
 		double BoostLockT = 0.45;
 	};
 
+	struct FLinearRgb
+	{
+		double R = 0.0;
+		double G = 0.0;
+		double B = 0.0;
+	};
+
 	struct FVisibilityParams
 	{
 		// Density-like (higher = murkier)
@@ -83,13 +90,17 @@ namespace SharkMurk
 		double FogStartM = 2.0;
 		double EdgeDistM = 90.0;
 
-		// MPC_DiveLight atmospheric/abyssal murk parameters:
+		// MPC_DiveLight atmospheric/abyssal & brightness parameters (appended to preserve aggregate-init order):
 		//   - AbyssStartM: distance-like (lower = murkier; 0 m on Tahiti/CaribicReef, 14 m default on RockGate)
 		//   - AbyssGradStr: density-like (higher = murkier; 1.04..2.0 on Tahiti/CaribicReef, 0.75 default on RockGate)
 		//   - SurfFogK: density-like (higher = murkier surface-view fog, [0..1])
+		//   - CamDarkPerM: density-like (higher = murkier; M_PP_Water_Faithful camera depth darkening)
+		//   - WorldBriK: distance-like (lower = darker/murkier seabed near boundary; never brightens dark night maps)
 		double AbyssStartM = 14.0;
 		double AbyssGradStr = 0.75;
 		double SurfFogK = 0.0;
+		double CamDarkPerM = 0.0054;
+		double WorldBriK = 1.0;
 
 		double EffectiveFogWallM() const
 		{
@@ -182,12 +193,14 @@ namespace SharkMurk
 		Norm.MurkReplace = Clamp(std::max(Interior.MurkReplace, OriginalMurk.MurkReplace), 0.0, 1.0);
 		Norm.FogTurbidity = std::max(std::max(Interior.FogTurbidity, OriginalMurk.FogTurbidity), 0.2);
 		Norm.DepthDarkenPerM = std::max(Interior.DepthDarkenPerM, OriginalMurk.DepthDarkenPerM);
+		Norm.CamDarkPerM = std::max(Interior.CamDarkPerM, OriginalMurk.CamDarkPerM);
 		Norm.FogEndM = std::max(0.5, std::min(Interior.FogEndM, OriginalMurk.FogEndM));
 		Norm.FogStartM = std::max(0.0, std::min(std::min(Interior.FogStartM, OriginalMurk.FogStartM), Norm.FogEndM));
 		Norm.EdgeDistM = std::max(0.5, std::min(Interior.EdgeDistM, OriginalMurk.EdgeDistM));
 		Norm.AbyssStartM = std::max(0.0, std::min(Interior.AbyssStartM, OriginalMurk.AbyssStartM));
 		Norm.AbyssGradStr = std::max(0.0, std::max(Interior.AbyssGradStr, OriginalMurk.AbyssGradStr));
 		Norm.SurfFogK = Clamp(std::max(Interior.SurfFogK, OriginalMurk.SurfFogK), 0.0, 1.0);
+		Norm.WorldBriK = std::max(0.05, std::min(Interior.WorldBriK, OriginalMurk.WorldBriK));
 		return Norm;
 	}
 
@@ -202,12 +215,14 @@ namespace SharkMurk
 		Out.MurkReplace = Clamp(Lerp(A.MurkReplace, B.MurkReplace, T), 0.0, 1.0);
 		Out.FogTurbidity = std::max(0.2, Lerp(A.FogTurbidity, B.FogTurbidity, T));
 		Out.DepthDarkenPerM = Lerp(A.DepthDarkenPerM, B.DepthDarkenPerM, T);
+		Out.CamDarkPerM = Lerp(A.CamDarkPerM, B.CamDarkPerM, T);
 		Out.FogEndM = std::max(0.5, Lerp(A.FogEndM, B.FogEndM, T));
 		Out.FogStartM = std::max(0.0, std::min(Lerp(A.FogStartM, B.FogStartM, T), Out.FogEndM));
 		Out.EdgeDistM = std::max(0.5, Lerp(A.EdgeDistM, B.EdgeDistM, T));
 		Out.AbyssStartM = std::max(0.0, Lerp(A.AbyssStartM, B.AbyssStartM, T));
 		Out.AbyssGradStr = std::max(0.0, Lerp(A.AbyssGradStr, B.AbyssGradStr, T));
 		Out.SurfFogK = Clamp(Lerp(A.SurfFogK, B.SurfFogK, T), 0.0, 1.0);
+		Out.WorldBriK = std::max(0.05, Lerp(A.WorldBriK, B.WorldBriK, T));
 		return Out;
 	}
 
@@ -248,6 +263,7 @@ namespace SharkMurk
 		Out.MurkReplace = Clamp(FloorDensity(UserParams.MurkReplace, CanonicalInterior.MurkReplace, BoundaryFloor.MurkReplace), 0.0, 1.0);
 		Out.FogTurbidity = std::max(0.2, FloorDensity(UserParams.FogTurbidity, CanonicalInterior.FogTurbidity, BoundaryFloor.FogTurbidity));
 		Out.DepthDarkenPerM = std::max(0.0, FloorDensity(UserParams.DepthDarkenPerM, CanonicalInterior.DepthDarkenPerM, BoundaryFloor.DepthDarkenPerM));
+		Out.CamDarkPerM = std::max(0.0, FloorDensity(UserParams.CamDarkPerM, CanonicalInterior.CamDarkPerM, BoundaryFloor.CamDarkPerM));
 		Out.FogEndM = std::max(0.5, FloorDistance(UserParams.FogEndM, CanonicalInterior.FogEndM, BoundaryFloor.FogEndM));
 		Out.EdgeDistM = std::max(0.5, FloorDistance(UserParams.EdgeDistM, CanonicalInterior.EdgeDistM, BoundaryFloor.EdgeDistM));
 
@@ -266,7 +282,47 @@ namespace SharkMurk
 		Out.AbyssStartM = std::max(0.0, FloorDistance(UserParams.AbyssStartM, CanonicalInterior.AbyssStartM, BoundaryFloor.AbyssStartM));
 		Out.AbyssGradStr = std::max(0.0, FloorDensity(UserParams.AbyssGradStr, CanonicalInterior.AbyssGradStr, BoundaryFloor.AbyssGradStr));
 		Out.SurfFogK = Clamp(FloorDensity(UserParams.SurfFogK, CanonicalInterior.SurfFogK, BoundaryFloor.SurfFogK), 0.0, 1.0);
+		Out.WorldBriK = std::max(0.05, FloorDistance(UserParams.WorldBriK, CanonicalInterior.WorldBriK, BoundaryFloor.WorldBriK));
 		return Out;
+	}
+
+	// Blend interior fog/murk RGB smoothly toward the map's darker 2001 world.scr water_bell
+	// murk color as T -> 1, without brightening already-darker night presets.
+	inline FLinearRgb BlendBoundaryMurkColor(
+		const FLinearRgb& InteriorColor,
+		const FLinearRgb& Orig2001Color,
+		double T,
+		double MaxBlendWeight = 0.60)
+	{
+		const double W = Clamp(T, 0.0, 1.0) * Clamp(MaxBlendWeight, 0.0, 1.0);
+		const double TargetR = std::min(InteriorColor.R, Orig2001Color.R);
+		const double TargetG = std::min(InteriorColor.G, Orig2001Color.G);
+		const double TargetB = std::min(InteriorColor.B, Orig2001Color.B);
+		return {
+			std::max(0.0, Lerp(InteriorColor.R, TargetR, W)),
+			std::max(0.0, Lerp(InteriorColor.G, TargetG, W)),
+			std::max(0.0, Lerp(InteriorColor.B, TargetB, W))
+		};
+	}
+
+	// Guard PPV/camera non-MID promotion against BP_SharkGameMode::hunt()'s Delay(0.2) -> DevInit race.
+	// Never promote raw MI_PP_Water / MI_PP_Scatter blendables while DevInit is pending (< FallbackDelaySec)
+	// or once GM already owns DevPPMid, preventing duplicate weight-1.0 post-process passes.
+	inline bool ShouldPromoteNonMidBlendable(
+		bool bDevReady,
+		double WorldElapsedSec,
+		bool bHasGmDevMid,
+		double FallbackDelaySec = 1.5)
+	{
+		if (bHasGmDevMid)
+		{
+			return false;
+		}
+		if (bDevReady)
+		{
+			return true;
+		}
+		return std::isfinite(WorldElapsedSec) && (WorldElapsedSec >= FallbackDelaySec);
 	}
 
 	// Compute the effective boundary fog wall distance (m) for a playable map.
@@ -274,14 +330,14 @@ namespace SharkMurk
 	//   L_CaribicReef 8.12 m, L_RhodosTemple 7.42 m) keep their exact 2001 d95 unchanged.
 	// - Clearer 2001 maps (d95 > MaxWallCapM, e.g. L_RockGate 11.30 m, L_HawaiiWreck 12.99 m,
 	//   L_MontereyReef 11.55 m, L_CubaCaves 11.30 m) are capped to MaxWallCapM (8.25 m) and,
-	//   when actual terrain overhang past PlayerBounds_Orig is known (> 1.0 m), further
-	//   tightened to MinOpenOverhangM (floored at MinSafeWallM = 7.0 m) so boundary murk
-	//   reaches full opacity before the terrain mesh ends.
+	//   when actual terrain overhang past PlayerBounds_Orig is known (> 1.0 m), tightened to
+	//   0.85 * MinOpenOverhangM (floored at MinSafeWallM = 6.0 m) so boundary murk reaches
+	//   95% opacity well before the terrain mesh ends.
 	inline double ComputeEffectiveBoundaryWallM(
 		double RawOrigD95M,
 		double MinOpenOverhangM = 0.0,
 		double MaxWallCapM = 8.25,
-		double MinSafeWallM = 7.0)
+		double MinSafeWallM = 6.0)
 	{
 		if (!std::isfinite(RawOrigD95M) || RawOrigD95M <= 0.5)
 		{
@@ -294,12 +350,12 @@ namespace SharkMurk
 		double EffectiveM = MaxWallCapM;
 		if (std::isfinite(MinOpenOverhangM) && MinOpenOverhangM > 1.0)
 		{
-			EffectiveM = std::min(EffectiveM, Clamp(MinOpenOverhangM, MinSafeWallM, MaxWallCapM));
+			EffectiveM = std::min(EffectiveM, Clamp(MinOpenOverhangM * 0.85, MinSafeWallM, MaxWallCapM));
 		}
 		return std::max(0.5, EffectiveM);
 	}
 
-	// Classify whether a coastal backdrop triangle (from a non-ground properties_stone*/properties_trees*
+	// Classify whether a coastal backdrop triangle centroid (from a non-ground properties_stone*/properties_trees*
 	// terrain slot) sits at or outside PlayerBounds_Orig and rises into the upper-water / above-water
 	// cliff zone where it can float unnaturally in underwater boundary views (e.g. L_AfricaReef +Y).
 	inline bool IsOutOfBoundsCoastalBackdropTriangle(
@@ -316,6 +372,56 @@ namespace SharkMurk
 		}
 		return (Bounds.SignedDistanceToEdge(CentroidX, CentroidY) <= EdgeMarginCm)
 			&& (MaxVertexZ >= MinTopZCm);
+	}
+
+	// Full 3-vertex classifier for splitting out-of-bounds coastal slabs from playable gdt_terrain meshes:
+	// - Backdrop material slots (properties_stone* / properties_trees*, bIsBackdropSlot == true):
+	//   Split if ANY vertex is within 50 cm of/outside PlayableBounds OR centroid is within 100 cm,
+	//   and MaxVertexZ >= -120 cm (catches large cliff quads straddling the boundary).
+	// - Non-backdrop ground/coral/sand slots (bIsBackdropSlot == false):
+	//   Split ONLY when centroid is strictly outside PlayableBounds (<= -15 cm) AND MaxVertexZ >= -60 cm
+	//   (catches OOB coastal rock/island slabs protruding into the near-surface / above-water zone
+	//   without touching interior terrain or deeper underwater seabed overhangs).
+	inline bool IsOutOfBoundsTerrainBackdropTriangle(
+		double X0, double Y0, double Z0,
+		double X1, double Y1, double Z1,
+		double X2, double Y2, double Z2,
+		const FPlayableBounds2D& Bounds,
+		bool bIsBackdropSlot)
+	{
+		if (!Bounds.IsValid()
+			|| !std::isfinite(X0) || !std::isfinite(Y0) || !std::isfinite(Z0)
+			|| !std::isfinite(X1) || !std::isfinite(Y1) || !std::isfinite(Z1)
+			|| !std::isfinite(X2) || !std::isfinite(Y2) || !std::isfinite(Z2))
+		{
+			return false;
+		}
+
+		const double Cx = (X0 + X1 + X2) / 3.0;
+		const double Cy = (Y0 + Y1 + Y2) / 3.0;
+		const double MaxZ = std::max(Z0, std::max(Z1, Z2));
+		const double CentroidDist = Bounds.SignedDistanceToEdge(Cx, Cy);
+
+		if (bIsBackdropSlot)
+		{
+			const double MinVertDist = std::min(
+				Bounds.SignedDistanceToEdge(X0, Y0),
+				std::min(Bounds.SignedDistanceToEdge(X1, Y1), Bounds.SignedDistanceToEdge(X2, Y2)));
+			return ((MinVertDist <= 50.0) || (CentroidDist <= 100.0)) && (MaxZ >= -120.0);
+		}
+
+		return (CentroidDist <= -15.0) && (MaxZ >= -60.0);
+	}
+
+	// Hide split out-of-bounds coastal backdrops whenever the camera is submerged (tight 5 cm margin
+	// below WaterSurfaceZ, matching BP_Diver::CamAbove so near-surface underwater views never pop in slabs).
+	inline bool IsSubmergedForOobBackdrop(double CamZ, double WaterSurfaceZ, double SurfaceMarginCm = 5.0)
+	{
+		if (!std::isfinite(CamZ) || !std::isfinite(WaterSurfaceZ))
+		{
+			return true;
+		}
+		return CamZ < (WaterSurfaceZ - SurfaceMarginCm);
 	}
 
 	inline FBlendResult EvaluateBoundaryMurk(

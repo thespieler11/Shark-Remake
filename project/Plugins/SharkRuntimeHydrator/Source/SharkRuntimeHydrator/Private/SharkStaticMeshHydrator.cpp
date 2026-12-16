@@ -260,12 +260,30 @@ namespace
 			|| MatName.Contains(TEXT("properties_trees"), ESearchCase::IgnoreCase);
 	}
 
+	static bool IsTerrainMeshRecipe(const FSharkStaticMeshManifestEntry* Entry)
+	{
+		if (!Entry)
+		{
+			return false;
+		}
+		if (Entry->Recipe.Equals(TEXT("gdt_terrain"), ESearchCase::IgnoreCase)
+			|| Entry->Recipe.Equals(TEXT("gdt_caribic_nohull"), ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+		if (Entry->Recipe.IsEmpty() && Entry->RetailSource.Contains(TEXT(".gdt"), ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+		return false;
+	}
+
 	static bool ResolveTerrainPlayableBounds(
 		const FSharkStaticMeshManifestEntry* Entry,
 		const TMap<FName, FBox2D>* MapPlayableBounds,
 		SharkMurk::FPlayableBounds2D& OutBounds)
 	{
-		if (!Entry || !Entry->Recipe.Equals(TEXT("gdt_terrain"), ESearchCase::IgnoreCase))
+		if (!IsTerrainMeshRecipe(Entry))
 		{
 			return false;
 		}
@@ -297,6 +315,11 @@ namespace
 				const FString Mid = ShortName.Mid(3, ShortName.Len() - 11);
 				MapName = FString::Printf(TEXT("L_%s"), *Mid);
 				Preset = FSharkBoundaryMurkController::FindPlayableMapPreset(MapName);
+			}
+			else if (ShortName.Contains(TEXT("TerrainNoHull"), ESearchCase::IgnoreCase)
+				|| Entry->Recipe.Equals(TEXT("gdt_caribic_nohull"), ESearchCase::IgnoreCase))
+			{
+				Preset = FSharkBoundaryMurkController::FindPlayableMapPreset(TEXT("L_CaribicWreck"));
 			}
 		}
 
@@ -425,7 +448,11 @@ namespace
 		// Built completely off-thread in ParallelFor.
 		TUniquePtr<FStaticMeshRenderData> RenderData;
 		TUniquePtr<FStaticMeshRenderData> OobBackdropRenderData;
+		int32 MatchedBackdropSlotCount = 0;
 		int32 OobBackdropTriCount = 0;
+		int32 OobBackdropSlotTris = 0;
+		int32 OobGroundSlabTris = 0;
+		int32 MainTriCount = 0;
 		Chaos::FTriangleMeshImplicitObjectPtr RuntimeTriMesh;
 		bool bComplexCollisionFlag = false;
 		bool bSuccess = false;
@@ -660,9 +687,11 @@ namespace
 			return RD;
 		};
 
-		// Optionally split out-of-bounds coastal backdrop cliff/tree triangles (properties_stone* / properties_trees*)
-		// so they can be hidden underwater (preventing floating brown cliff slabs near map edges such as L_AfricaReef +Y)
-		// while remaining visible from above water and keeping full collision intact.
+		// Split out-of-bounds coastal backdrop cliffs/trees (properties_stone* / properties_trees*)
+		// AND strictly out-of-bounds near/above-water coastal terrain slabs (ground/coral/sand slots
+		// outside PlayerBounds_Orig with MaxZ >= -60 cm) into an underwater-toggleable component so
+		// floating slabs like L_AfricaReef +Y never poke through near the edge while above-water
+		// coastlines and 100% of Chaos BVH collision remain intact.
 		bool bDidSplitOobBackdrop = false;
 		if (Job.bFilterOobBackdrop && Job.PlayableBounds.IsValid())
 		{
@@ -674,6 +703,8 @@ namespace
 			FStaticMeshSectionArray OobSections;
 			FBox3d MainBox(ForceInit);
 			FBox3d OobBox(ForceInit);
+			int32 BackdropSlotOobTris = 0;
+			int32 GroundSlabOobTris = 0;
 
 			for (const FStaticMeshSection& SrcSec : OriginalSections)
 			{
@@ -682,32 +713,6 @@ namespace
 					&& Job.BackdropMaterialSlots[SrcSec.MaterialIndex];
 
 				const uint32 EndIdx = FMath::Min<uint32>(SrcSec.FirstIndex + SrcSec.NumTriangles * 3u, static_cast<uint32>(Indices.Num()));
-				if (!bIsBackdropSlot)
-				{
-					FStaticMeshSection NewSec = SrcSec;
-					NewSec.FirstIndex = static_cast<uint32>(MainIndices.Num());
-					uint32 AddedTris = 0;
-					for (uint32 k = SrcSec.FirstIndex; k + 2u < EndIdx; k += 3u)
-					{
-						const uint32 i0 = Indices[k + 0u];
-						const uint32 i1 = Indices[k + 1u];
-						const uint32 i2 = Indices[k + 2u];
-						MainIndices.Add(i0);
-						MainIndices.Add(i1);
-						MainIndices.Add(i2);
-						if (i0 < Header.VertexCount) MainBox += FVector(Positions[i0]);
-						if (i1 < Header.VertexCount) MainBox += FVector(Positions[i1]);
-						if (i2 < Header.VertexCount) MainBox += FVector(Positions[i2]);
-						++AddedTris;
-					}
-					if (AddedTris > 0)
-					{
-						NewSec.NumTriangles = AddedTris;
-						MainSections.Add(NewSec);
-					}
-					continue;
-				}
-
 				const uint32 MainStart = static_cast<uint32>(MainIndices.Num());
 				const uint32 OobStart = static_cast<uint32>(OobIndices.Num());
 				uint32 MainTris = 0, OobTris = 0;
@@ -725,10 +730,12 @@ namespace
 						const FVector3f& P0 = Positions[i0];
 						const FVector3f& P1 = Positions[i1];
 						const FVector3f& P2 = Positions[i2];
-						const double Cx = (static_cast<double>(P0.X) + static_cast<double>(P1.X) + static_cast<double>(P2.X)) / 3.0;
-						const double Cy = (static_cast<double>(P0.Y) + static_cast<double>(P1.Y) + static_cast<double>(P2.Y)) / 3.0;
-						const double MaxZ = FMath::Max3(static_cast<double>(P0.Z), static_cast<double>(P1.Z), static_cast<double>(P2.Z));
-						bSendToOob = SharkMurk::IsOutOfBoundsCoastalBackdropTriangle(Cx, Cy, MaxZ, Job.PlayableBounds);
+						bSendToOob = SharkMurk::IsOutOfBoundsTerrainBackdropTriangle(
+							static_cast<double>(P0.X), static_cast<double>(P0.Y), static_cast<double>(P0.Z),
+							static_cast<double>(P1.X), static_cast<double>(P1.Y), static_cast<double>(P1.Z),
+							static_cast<double>(P2.X), static_cast<double>(P2.Y), static_cast<double>(P2.Z),
+							Job.PlayableBounds,
+							bIsBackdropSlot);
 					}
 
 					if (bSendToOob)
@@ -742,6 +749,14 @@ namespace
 						OobBox += FVector(Positions[i1]);
 						OobBox += FVector(Positions[i2]);
 						++OobTris;
+						if (bIsBackdropSlot)
+						{
+							++BackdropSlotOobTris;
+						}
+						else
+						{
+							++GroundSlabOobTris;
+						}
 					}
 					else
 					{
@@ -777,6 +792,10 @@ namespace
 				}
 			}
 
+			Job.MainTriCount = MainIndices.Num() / 3;
+			Job.OobBackdropSlotTris = BackdropSlotOobTris;
+			Job.OobGroundSlabTris = GroundSlabOobTris;
+
 			if (OobIndices.Num() >= 3 && MainIndices.Num() >= 3 && OobSections.Num() > 0 && MainSections.Num() > 0)
 			{
 				const FBoxSphereBounds MainBounds(MainBox.IsValid ? MainBox : VertexBox);
@@ -790,6 +809,7 @@ namespace
 
 		if (!bDidSplitOobBackdrop)
 		{
+			Job.MainTriCount = Indices.Num() / 3;
 			Job.RenderData = BuildRenderData(Indices, OriginalSections, Bounds, /*bEnableCollisionAndShadows=*/true);
 		}
 
@@ -858,7 +878,7 @@ int32 FSharkStaticMeshHydrator::HydrateStaticMeshesBatch(
 			{
 				const int32 NumSlots = Jobs[i].MaxMaterialSlot + 1;
 				Jobs[i].BackdropMaterialSlots.Init(false, NumSlots);
-				bool bAnyBackdropSlot = false;
+				int32 MatchedSlots = 0;
 				for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
 				{
 					bool bMatch = false;
@@ -881,14 +901,12 @@ int32 FSharkStaticMeshHydrator::HydrateStaticMeshesBatch(
 					if (bMatch)
 					{
 						Jobs[i].BackdropMaterialSlots[SlotIdx] = true;
-						bAnyBackdropSlot = true;
+						++MatchedSlots;
 					}
 				}
-				if (bAnyBackdropSlot)
-				{
-					Jobs[i].bFilterOobBackdrop = true;
-					Jobs[i].PlayableBounds = ResolvedBounds;
-				}
+				Jobs[i].MatchedBackdropSlotCount = MatchedSlots;
+				Jobs[i].bFilterOobBackdrop = true;
+				Jobs[i].PlayableBounds = ResolvedBounds;
 			}
 		}
 	}
@@ -1007,9 +1025,16 @@ int32 FSharkStaticMeshHydrator::HydrateStaticMeshesBatch(
 				BackdropEntry.BackdropMesh = TStrongObjectPtr<UStaticMesh>(BackdropMesh);
 				GetOobBackdropMeshMap().Add(FObjectKey(StaticMesh), MoveTemp(BackdropEntry));
 				UE_LOG(LogSharkHydrator, Log,
-					TEXT("[SharkBoundaryMurk] Split %d out-of-bounds coastal backdrop tris from '%s' into underwater-toggleable component"),
-					Job.OobBackdropTriCount, *Entry.PackagePath.ToString());
+					TEXT("[SharkBoundaryMurk] Split %d OOB coastal tris (backdrop_slot=%d, ground_slab=%d, matched_slots=%d, main_tris=%d) from '%s' (recipe='%s')"),
+					Job.OobBackdropTriCount, Job.OobBackdropSlotTris, Job.OobGroundSlabTris,
+					Job.MatchedBackdropSlotCount, Job.MainTriCount, *Entry.PackagePath.ToString(), *Entry.Recipe);
 			}
+		}
+		else if (Job.bFilterOobBackdrop)
+		{
+			UE_LOG(LogSharkHydrator, Log,
+				TEXT("[SharkBoundaryMurk] Terrain OOB scan on '%s' (recipe='%s', matched_slots=%d, main_tris=%d): 0 OOB coastal tris to split"),
+				*Entry.PackagePath.ToString(), *Entry.Recipe, Job.MatchedBackdropSlotCount, Job.MainTriCount);
 		}
 
 		StaticMesh->CreateBodySetup();

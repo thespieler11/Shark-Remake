@@ -400,14 +400,27 @@ bool FSharkHydratorManifest::LoadFromFile(const FString& ManifestPath)
 			Entry.CacheRelPath = CacheRelPath;
 			Obj->TryGetStringField(TEXT("retail_source"), Entry.RetailSource);
 			Obj->TryGetStringField(TEXT("recipe"), Entry.Recipe);
+			if (Entry.Recipe.IsEmpty())
+			{
+				Entry.Recipe = Entry.RetailSource.Contains(TEXT(".gdt"), ESearchCase::IgnoreCase)
+					? TEXT("gdt_terrain")
+					: TEXT("pmd_static");
+			}
 			double ScaleVal = 1.5;
 			if (Obj->TryGetNumberField(TEXT("world_scale"), ScaleVal))
 			{
 				Entry.WorldScale = static_cast<float>(ScaleVal);
 			}
 
+			// Prefer actual assigned material_interfaces when exported (matching tools/extractor/src/main.cpp:1068-1070),
+			// falling back to static_materials so slot names stay aligned even on remapped terrain meshes.
 			const TArray<TSharedPtr<FJsonValue>>* MatsArray = nullptr;
-			if (Obj->TryGetArrayField(TEXT("static_materials"), MatsArray) && MatsArray)
+			const bool bHasMatInterfaces = Obj->TryGetArrayField(TEXT("material_interfaces"), MatsArray) && MatsArray && MatsArray->Num() > 0;
+			if (!bHasMatInterfaces)
+			{
+				Obj->TryGetArrayField(TEXT("static_materials"), MatsArray);
+			}
+			if (MatsArray)
 			{
 				for (const TSharedPtr<FJsonValue>& MatVal : *MatsArray)
 				{

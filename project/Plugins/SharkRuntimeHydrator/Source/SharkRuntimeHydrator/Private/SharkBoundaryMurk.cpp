@@ -39,21 +39,26 @@ namespace
 	// Lazily initialized FName cache (never constructed at CRT static-init time before FName pool init).
 	struct FMurkNames
 	{
-		// Material scalar parameter names matching M_PP_Water_Stack, M_PP_Water_Faithful,
+		// Material scalar & vector parameter names matching M_PP_Water_Stack, M_PP_Water_Faithful,
 		// M_WaterSurface_Faithful, and M_PP_Scatter.
-		FName FogEndM      = FName(TEXT("FogEndM"));
-		FName FogTurbidity = FName(TEXT("FogTurbidity"));
-		FName FogStartM    = FName(TEXT("FogStartM"));
-		FName FogRhoPerM   = FName(TEXT("FogRhoPerM"));
-		FName MurkPerM     = FName(TEXT("MurkPerM"));
-		FName Replace      = FName(TEXT("Replace"));
-		FName EdgeDistM    = FName(TEXT("EdgeDistM"));
-		FName SurfaceZ     = FName(TEXT("SurfaceZ"));
+		FName FogEndM         = FName(TEXT("FogEndM"));
+		FName FogTurbidity    = FName(TEXT("FogTurbidity"));
+		FName FogStartM       = FName(TEXT("FogStartM"));
+		FName FogRhoPerM      = FName(TEXT("FogRhoPerM"));
+		FName MurkPerM        = FName(TEXT("MurkPerM"));
+		FName Replace         = FName(TEXT("Replace"));
+		FName EdgeDistM       = FName(TEXT("EdgeDistM"));
+		FName DepthDarkenPerM = FName(TEXT("DepthDarkenPerM"));
+		FName CamDarkPerM     = FName(TEXT("CamDarkPerM"));
+		FName MurkShallow     = FName(TEXT("MurkShallow"));
+		FName MurkDeep        = FName(TEXT("MurkDeep"));
+		FName SurfaceZ        = FName(TEXT("SurfaceZ"));
 
 		// MPC_DiveLight scalar parameter names (scripts/core_build/divelight_g.py, s2_test.py).
 		FName AbyssStartM  = FName(TEXT("AbyssStartM"));
 		FName AbyssGradStr = FName(TEXT("AbyssGradStr"));
 		FName SurfFogK     = FName(TEXT("SurfFogK"));
+		FName WorldBriK    = FName(TEXT("WorldBriK"));
 
 		// BP_SharkGameMode reflection property names (from scripts/core_build/s2_test.py).
 		FName DevReady          = FName(TEXT("DevReady"));
@@ -75,7 +80,14 @@ namespace
 	}
 
 	// Indices into BP_SharkGameMode::DevVals (44-element array, scripts/core_build/s2_test.py:1100-1243).
+	static constexpr int32 DevValsFogBriIndex       = 8;
+	static constexpr int32 DevValsFogRIndex         = 9;
+	static constexpr int32 DevValsFogGIndex         = 10;
+	static constexpr int32 DevValsFogBIndex         = 11;
+	static constexpr int32 DevValsDeepRatioIndex    = 12;
 	static constexpr int32 DevValsFogEndIndex       = 13;
+	static constexpr int32 DevValsDepthDarkenIndex  = 14;
+	static constexpr int32 DevValsWorldBriKIndex    = 16;
 	static constexpr int32 DevValsSurfFogKIndex     = 25;
 	static constexpr int32 DevValsAbyssStartMIndex  = 32;
 	static constexpr int32 DevValsAbyssGradStrIndex = 33;
@@ -86,35 +98,35 @@ namespace
 	// Data provenance:
 	//   - FallbackMinX/MaxX/MinY/MaxY (cm): exact PlayerBounds_Orig pb_world_xy exported in
 	//     Content/Hydrator/hydrator_manifest.json (used only if manifest is absent or missing a map).
-	//   - Orig2001FogDensity (fd): original 2001 Shark! Hunting the Great White world.scr water_bell
-	//     fog_density values (Prism3D GL_EXP2 underwater fog at world_scale = 1.5 cm/unit:
+	//   - Orig2001FogDensity (fd) & Orig2001FogR/G/B: original 2001 Shark! Hunting the Great White
+	//     world.scr water_bell fog_density & linear sRGB->linear fog_color (Prism3D GL_EXP2 at 1.5 cm/unit:
 	//       rho = fd / 1000.0 / 0.015 = fd / 15.0 m^-1,
 	//       95% opaque visibility distance d95 = sqrt(3.0) / rho = 7.42 m .. 12.99 m).
 	//     Recorded verbatim in tools/prism3d/export_ue5.py (water_bell parser) and legacy fog_pass.py.
 	//   - Orig2001FarM: Prism3D far clip FAR * 1.5 / 100.0 from scripts/levels/level_build.py.
-	//   - CanonicalFogEndM / AbyssStartM / AbyssGradStr / SurfFogK: remake enhanced _R31_BAKED_PRESETS[lvl]
-	//     indices [13], [32], [33], [25] in scripts/core_build/s2_test.py:6742-6758.
+	//   - CanonicalFogEndM / DepthDarkenPerM / WorldBriK / AbyssStartM / AbyssGradStr / SurfFogK:
+	//     remake enhanced _R31_BAKED_PRESETS[lvl] indices [13], [14], [16], [32], [33], [25] in s2_test.py:6742-6758.
 	//   - CanonicalTurbidity: remake MI_PP_Water FogTurbidity (scripts/stage/v105_pre_fog_blur_pp.py).
 	//   - PresetMurkPerM: remake scripts/levels/levels_presets.json preset.murk.
 	static const FSharkBoundaryMurkController::FPlayableMapPreset GPlayableMapPresets[] =
 	{
-		// MapName                      MinX       MaxX       MinY       MaxY       fd2001  FarM   FogEndM    Turb     PresetMurk AbyssStartM AbyssGradStr SurfFogK
-		{ TEXT("L_AfricaReef"),        -3073.00,   2641.00,  -2041.00,   3361.00,   2.80,  120.0,  36.9000,  1.0000,  0.079,      0.000000,   2.000000,    0.074600 }, // d95=9.28m
-		{ TEXT("L_AjantaTemple"),      -3973.00,   3097.00,  -3611.50,   1945.00,   2.90,  135.0,  28.3667,  1.0000,  0.072,      4.478261,   1.053623,    0.000000 }, // d95=8.96m
-		{ TEXT("L_AustraliaReef"),     -1825.00,   3697.00,  -2233.00,   8521.00,   3.30,  120.0,  21.9667,  1.0000,  0.093,     14.000000,   0.750000,    0.808000 }, // d95=7.87m
-		{ TEXT("L_CaliforniaBeach"),   -4873.00,   5701.00,  -6409.00,   3385.00,   2.40,  180.0,  22.7250,  1.0000,  0.045,      0.000000,   2.000000,    0.000000 }, // d95=10.83m
-		{ TEXT("L_CaribicReef"),       -1993.00,   5485.00,  -1177.00,   6289.00,   3.20,  120.0,  63.1250,  1.9255,  0.090,      0.000000,   1.042000,    0.000000 }, // d95=8.12m (EffWall=32.78m)
-		{ TEXT("L_CaribicWreck"),      -1639.00,   3049.00,  -4513.00,   3553.00,   3.30,  150.0,  27.1667,  1.0000,  0.074,      0.000000,   1.395652,    0.000000 }, // d95=7.87m
-		{ TEXT("L_CrackCanyon"),       -5305.00,   2185.00,  -2761.00,   1249.00,   3.20,  150.0,  28.7667,  1.0000,  0.072,      0.000000,   1.088406,    0.000000 }, // d95=8.12m
-		{ TEXT("L_CubaCaves"),         -4249.00,   3241.00,  -2521.00,   5041.00,   2.30,  120.0,  25.3000,  1.0000,  0.065,     14.000000,   0.750000,    0.000000 }, // d95=11.30m
-		{ TEXT("L_FloridaPlatform"),    1223.00,  11113.00,   2447.00,  16129.00,   3.00,   37.5,  11.9667,  1.0000,  0.250,     14.000000,   0.750000,    0.000000 }, // d95=8.66m
-		{ TEXT("L_HawaiiWreck"),       -1537.00,   4513.00,   -817.00,   5569.00,   2.00,   90.0,  23.1667,  1.0000,  0.075,      0.000000,   1.685500,    0.512300 }, // d95=12.99m
-		{ TEXT("L_MontereyReef"),       -119.35,   5484.98,    360.23,   7993.87,   2.25,  120.0,  47.3000,  1.0000,  0.063,      0.000000,   2.000000,    1.000000 }, // d95=11.55m
-		{ TEXT("L_Mystery"),            6551.00,  19729.00,  -8953.00,    121.00,   3.30,  105.0,  22.7250,  1.0000,  0.106,      3.782609,   0.750000,    0.000000 }, // d95=7.87m
-		{ TEXT("L_PalauReef"),         -1513.00,   7297.00,  -1417.00,   9049.00,   2.40,  120.0,  24.3667,  0.9682,  0.067,     14.000000,   0.750000,    0.000000 }, // d95=10.83m (EffWall=25.17m)
-		{ TEXT("L_RhodosTemple"),      -2137.00,   2305.00,  -2431.00,   1609.00,   3.50,   27.0,  22.2333,  1.0000,  0.250,     14.000000,   0.750000,    0.506522 }, // d95=7.42m
-		{ TEXT("L_RockGate"),          -1489.00,   3433.00,  -1441.00,   3865.00,   2.30,  120.0,  23.8333,  1.0000,  0.065,     14.000000,   0.750000,    0.000000 }, // d95=11.30m
-		{ TEXT("L_TahitiIsland"),      -3313.00,   3841.00,    -25.00,   4081.00,   3.20,  135.0,  36.9000,  1.0000,  0.080,      0.000000,   2.000000,    0.103623 }, // d95=8.12m
+		// MapName                      MinX       MaxX       MinY       MaxY       fd2001  FarM   FogEndM    Turb     PresetMurk AbyssStartM AbyssGradStr SurfFogK  DepthDark  WorldBriK  Fog2001R  Fog2001G  Fog2001B
+		{ TEXT("L_AfricaReef"),        -3073.00,   2641.00,  -2041.00,   3361.00,   2.80,  120.0,  36.9000,  1.0000,  0.079,      0.000000,   2.000000,    0.074600, 0.1529,    1.1509,    0.0000,   0.0782,   0.0630 }, // d95=9.28m
+		{ TEXT("L_AjantaTemple"),      -3973.00,   3097.00,  -3611.50,   1945.00,   2.90,  135.0,  28.3667,  1.0000,  0.072,      4.478261,   1.053623,    0.000000, 0.1367,    1.0654,    0.0000,   0.0452,   0.0343 }, // d95=8.96m
+		{ TEXT("L_AustraliaReef"),     -1825.00,   3697.00,  -2233.00,   8521.00,   3.30,  120.0,  21.9667,  1.0000,  0.093,     14.000000,   0.750000,    0.808000, 0.0000,    1.0654,    0.0000,   0.0331,   0.0382 }, // d95=7.87m
+		{ TEXT("L_CaliforniaBeach"),   -4873.00,   5701.00,  -6409.00,   3385.00,   2.40,  180.0,  22.7250,  1.0000,  0.045,      0.000000,   2.000000,    0.000000, 0.0000,    1.7500,    0.0152,   0.1095,   0.1046 }, // d95=10.83m
+		{ TEXT("L_CaribicReef"),       -1993.00,   5485.00,  -1177.00,   6289.00,   3.20,  120.0,  63.1250,  1.9255,  0.090,      0.000000,   1.042000,    0.000000, 0.0126,    0.3728,    0.0000,   0.0497,   0.0612 }, // d95=8.12m (EffWall=32.78m)
+		{ TEXT("L_CaribicWreck"),      -1639.00,   3049.00,  -4513.00,   3553.00,   3.30,  150.0,  27.1667,  1.0000,  0.074,      0.000000,   1.395652,    0.000000, 0.0271,    0.6721,    0.0000,   0.0356,   0.0612 }, // d95=7.87m
+		{ TEXT("L_CrackCanyon"),       -5305.00,   2185.00,  -2761.00,   1249.00,   3.20,  150.0,  28.7667,  1.0000,  0.072,      0.000000,   1.088406,    0.000000, 0.0230,    0.1505,    0.0000,   0.0000,   0.0242 }, // d95=8.12m
+		{ TEXT("L_CubaCaves"),         -4249.00,   3241.00,  -2521.00,   5041.00,   2.30,  120.0,  25.3000,  1.0000,  0.065,     14.000000,   0.750000,    0.000000, 0.0000,    0.7747,    0.0000,   0.0561,   0.0823 }, // d95=11.30m
+		{ TEXT("L_FloridaPlatform"),    1223.00,  11113.00,   2447.00,  16129.00,   3.00,   37.5,  11.9667,  1.0000,  0.250,     14.000000,   0.750000,    0.000000, 0.0068,    0.0821,    0.0012,   0.0021,   0.0048 }, // d95=8.66m
+		{ TEXT("L_HawaiiWreck"),       -1537.00,   4513.00,   -817.00,   5569.00,   2.00,   90.0,  23.1667,  1.0000,  0.075,      0.000000,   1.685500,    0.512300, 0.0000,    0.5695,    0.0000,   0.0222,   0.0284 }, // d95=12.99m
+		{ TEXT("L_MontereyReef"),       -119.35,   5484.98,    360.23,   7993.87,   2.25,  120.0,  47.3000,  1.0000,  0.063,      0.000000,   2.000000,    1.000000, 0.1732,    1.4929,    0.0000,   0.0382,   0.0482 }, // d95=11.55m
+		{ TEXT("L_Mystery"),            6551.00,  19729.00,  -8953.00,    121.00,   3.30,  105.0,  22.7250,  1.0000,  0.106,      3.782609,   0.750000,    0.000000, 0.0041,    1.4929,    0.0000,   0.0152,   0.0242 }, // d95=7.87m
+		{ TEXT("L_PalauReef"),         -1513.00,   7297.00,  -1417.00,   9049.00,   2.40,  120.0,  24.3667,  0.9682,  0.067,     14.000000,   0.750000,    0.000000, 0.2000,    0.1419,    0.0000,   0.0356,   0.0452 }, // d95=10.83m (EffWall=25.17m)
+		{ TEXT("L_RhodosTemple"),      -2137.00,   2305.00,  -2431.00,   1609.00,   3.50,   27.0,  22.2333,  1.0000,  0.250,     14.000000,   0.750000,    0.506522, 0.0000,    0.9371,    0.0000,   0.0262,   0.0331 }, // d95=7.42m
+		{ TEXT("L_RockGate"),          -1489.00,   3433.00,  -1441.00,   3865.00,   2.30,  120.0,  23.8333,  1.0000,  0.065,     14.000000,   0.750000,    0.000000, 0.0000,    2.7926,    0.0000,   0.0343,   0.0423 }, // d95=11.30m
+		{ TEXT("L_TahitiIsland"),      -3313.00,   3841.00,    -25.00,   4081.00,   3.20,  135.0,  36.9000,  1.0000,  0.080,      0.000000,   2.000000,    0.103623, 0.0225,    3.0000,    0.0000,   0.0513,   0.0452 }, // d95=8.12m
 	};
 
 	static constexpr int32 GPlayableMapPresetCount = UE_ARRAY_COUNT(GPlayableMapPresets);
@@ -140,6 +152,15 @@ namespace
 			return false;
 		}
 		return Mat->GetScalarParameterValue(FMaterialParameterInfo(ParamName), OutVal);
+	}
+
+	static bool ProbeVectorParam(const UMaterialInterface* Mat, FName ParamName, FLinearColor& OutVal)
+	{
+		if (!IsValid(Mat))
+		{
+			return false;
+		}
+		return Mat->GetVectorParameterValue(FMaterialParameterInfo(ParamName), OutVal);
 	}
 }
 
@@ -243,10 +264,13 @@ void FSharkBoundaryMurkController::ResetWorldState()
 	bActiveOnCurrentWorld = false;
 	bWasClamping = false;
 	bLoggedTrackedMidsSummary = false;
+	bLoggedEdgeClampSample = false;
+	bSeenDevReady = false;
 	bHasOobBackdropVisibilityState = false;
 	bLastOobBackdropHidden = true;
 	bHasMpcSnapshot = false;
 	TickCounter = 0;
+	WorldElapsedSec = 0.0;
 	ActiveWorld.Reset();
 	ActiveMapName.Reset();
 	ActivePreset = nullptr;
@@ -257,6 +281,7 @@ void FSharkBoundaryMurkController::ResetWorldState()
 	BaseAbyssStartM = 14.0f;
 	BaseAbyssGradStr = 0.75f;
 	BaseSurfFogK = 0.0f;
+	BaseWorldBriK = 1.0f;
 	CachedEdgeMirrorActors.Reset();
 	CachedEdgeMirrorComponents.Reset();
 	CachedOobBackdropComponents.Reset();
@@ -817,6 +842,10 @@ void FSharkBoundaryMurkController::SnapshotMidBaseline(FTrackedMidState& State)
 	State.bHasMurkPerM = ProbeScalarParam(Mid, N.MurkPerM, State.BaseMurkPerM);
 	State.bHasReplace = ProbeScalarParam(Mid, N.Replace, State.BaseReplace);
 	State.bHasEdgeDistM = ProbeScalarParam(Mid, N.EdgeDistM, State.BaseEdgeDistM);
+	State.bHasDepthDarkenPerM = ProbeScalarParam(Mid, N.DepthDarkenPerM, State.BaseDepthDarkenPerM);
+	State.bHasCamDarkPerM = ProbeScalarParam(Mid, N.CamDarkPerM, State.BaseCamDarkPerM);
+	State.bHasMurkShallow = ProbeVectorParam(Mid, N.MurkShallow, State.BaseMurkShallow);
+	State.bHasMurkDeep = ProbeVectorParam(Mid, N.MurkDeep, State.BaseMurkDeep);
 	State.bHasSnapshot = true;
 }
 
@@ -828,7 +857,7 @@ void FSharkBoundaryMurkController::SnapshotAllTrackedMids()
 	}
 }
 
-void FSharkBoundaryMurkController::TrackMidIfRelevant(UMaterialInstanceDynamic* Mid, bool bIsGmDevMid, bool bIsSurfaceMid)
+void FSharkBoundaryMurkController::TrackMidIfRelevant(UMaterialInstanceDynamic* Mid, bool bIsGmDevMid, bool bIsSurfaceMid, bool bPromotedByMurk)
 {
 	if (!IsValid(Mid))
 	{
@@ -841,6 +870,10 @@ void FSharkBoundaryMurkController::TrackMidIfRelevant(UMaterialInstanceDynamic* 
 		{
 			Existing.bIsGmDevMid |= bIsGmDevMid;
 			Existing.bIsSurfaceMid |= bIsSurfaceMid;
+			if (bIsGmDevMid)
+			{
+				Existing.bPromotedByMurk = false;
+			}
 			return;
 		}
 	}
@@ -850,6 +883,7 @@ void FSharkBoundaryMurkController::TrackMidIfRelevant(UMaterialInstanceDynamic* 
 	State.Mid = Mid;
 	State.bIsGmDevMid = bIsGmDevMid;
 	State.bIsSurfaceMid = bIsSurfaceMid;
+	State.bPromotedByMurk = bPromotedByMurk;
 	SnapshotMidBaseline(State);
 
 	const bool bHasAnyFogParam =
@@ -861,6 +895,96 @@ void FSharkBoundaryMurkController::TrackMidIfRelevant(UMaterialInstanceDynamic* 
 	if (bHasAnyFogParam)
 	{
 		TrackedMids.Add(MoveTemp(State));
+	}
+}
+
+void FSharkBoundaryMurkController::DisableMurkPromotedDuplicates(UWorld* World)
+{
+	if (!IsValid(World))
+	{
+		return;
+	}
+
+	TSet<UMaterialInstanceDynamic*> PromotedSet;
+	for (int32 i = TrackedMids.Num() - 1; i >= 0; --i)
+	{
+		if (TrackedMids[i].bPromotedByMurk && !TrackedMids[i].bIsGmDevMid)
+		{
+			if (UMaterialInstanceDynamic* Mid = TrackedMids[i].Mid.Get())
+			{
+				PromotedSet.Add(Mid);
+			}
+			TrackedMids.RemoveAtSwap(i);
+		}
+	}
+
+	if (PromotedSet.Num() == 0)
+	{
+		return;
+	}
+
+	int32 ZeroedCount = 0;
+	for (TActorIterator<APostProcessVolume> It(World); It; ++It)
+	{
+		APostProcessVolume* PPV = *It;
+		if (!IsValid(PPV))
+		{
+			continue;
+		}
+		for (FWeightedBlendable& Blendable : PPV->Settings.WeightedBlendables.Array)
+		{
+			if (UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(Blendable.Object))
+			{
+				if (PromotedSet.Contains(Mid) && Blendable.Weight > 0.0f)
+				{
+					Blendable.Weight = 0.0f;
+					++ZeroedCount;
+				}
+			}
+		}
+	}
+
+	if (APlayerController* PC = World->GetFirstPlayerController())
+	{
+		TArray<AActor*, TInlineAllocator<2>> CameraOwners;
+		if (AActor* ViewTarget = PC->GetViewTarget())
+		{
+			CameraOwners.AddUnique(ViewTarget);
+		}
+		if (APawn* Pawn = PC->GetPawn())
+		{
+			CameraOwners.AddUnique(Pawn);
+		}
+		for (AActor* Owner : CameraOwners)
+		{
+			TInlineComponentArray<UCameraComponent*> CamComps;
+			Owner->GetComponents<UCameraComponent>(CamComps);
+			for (UCameraComponent* CamComp : CamComps)
+			{
+				if (!IsValid(CamComp))
+				{
+					continue;
+				}
+				for (FWeightedBlendable& Blendable : CamComp->PostProcessSettings.WeightedBlendables.Array)
+				{
+					if (UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(Blendable.Object))
+					{
+						if (PromotedSet.Contains(Mid) && Blendable.Weight > 0.0f)
+						{
+							Blendable.Weight = 0.0f;
+							++ZeroedCount;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if (ZeroedCount > 0)
+	{
+		UE_LOG(LogSharkHydrator, Log,
+			TEXT("[SharkBoundaryMurk] Zeroed %d murk-promoted duplicate PPV/camera blendables after DevInit created GM DevMIDs on '%s'"),
+			ZeroedCount, *ActiveMapName);
 	}
 }
 
@@ -941,6 +1065,15 @@ void FSharkBoundaryMurkController::SnapshotDevMpc(UWorld* World)
 			BaseSurfFogK = static_cast<float>(ActivePreset->CanonicalSurfFogK);
 		}
 
+		if (MpcInst->GetScalarParameterValue(N.WorldBriK, Val) && FMath::IsFinite(Val))
+		{
+			BaseWorldBriK = Val;
+		}
+		else if (ActivePreset)
+		{
+			BaseWorldBriK = static_cast<float>(ActivePreset->CanonicalWorldBriK);
+		}
+
 		bHasMpcSnapshot = true;
 	}
 }
@@ -959,9 +1092,11 @@ void FSharkBoundaryMurkController::RestoreDevMpc(UWorld* World, AGameModeBase* G
 		const float RestoreAbyssStart = ReadGameModeDevVal(GM, DevValsAbyssStartMIndex, LiveVal) ? LiveVal : BaseAbyssStartM;
 		const float RestoreAbyssGrad  = ReadGameModeDevVal(GM, DevValsAbyssGradStrIndex, LiveVal) ? LiveVal : BaseAbyssGradStr;
 		const float RestoreSurfFog    = ReadGameModeDevVal(GM, DevValsSurfFogKIndex, LiveVal) ? LiveVal : BaseSurfFogK;
+		const float RestoreWorldBriK  = ReadGameModeDevVal(GM, DevValsWorldBriKIndex, LiveVal) ? LiveVal : BaseWorldBriK;
 		MpcInst->SetScalarParameterValue(N.AbyssStartM, RestoreAbyssStart);
 		MpcInst->SetScalarParameterValue(N.AbyssGradStr, RestoreAbyssGrad);
 		MpcInst->SetScalarParameterValue(N.SurfFogK, RestoreSurfFog);
+		MpcInst->SetScalarParameterValue(N.WorldBriK, RestoreWorldBriK);
 	}
 }
 
@@ -977,18 +1112,43 @@ void FSharkBoundaryMurkController::RefreshTrackedMids(UWorld* World, AGameModeBa
 	}
 
 	bool bDevReady = false;
+	bool bHasGmDevMid = false;
 	if (IsValid(GM))
 	{
 		const FMurkNames& N = GetMurkNames();
 		ReadBoolProp(GM, N.DevReady, bDevReady);
-		TrackMidIfRelevant(ReadMidProp(GM, N.DevPPMid),   /*bIsGmDevMid=*/true,  /*bIsSurfaceMid=*/false);
-		TrackMidIfRelevant(ReadMidProp(GM, N.DevSFMid),   /*bIsGmDevMid=*/true,  /*bIsSurfaceMid=*/true);
-		TrackMidIfRelevant(ReadMidProp(GM, N.DevScatMid), /*bIsGmDevMid=*/true,  /*bIsSurfaceMid=*/false);
-		TrackMidIfRelevant(ReadMidProp(GM, N.ModMID),     /*bIsGmDevMid=*/false, /*bIsSurfaceMid=*/false);
+		UMaterialInstanceDynamic* DevPP = ReadMidProp(GM, N.DevPPMid);
+		UMaterialInstanceDynamic* DevSF = ReadMidProp(GM, N.DevSFMid);
+		UMaterialInstanceDynamic* DevScat = ReadMidProp(GM, N.DevScatMid);
+		UMaterialInstanceDynamic* ModMid = ReadMidProp(GM, N.ModMID);
+		bHasGmDevMid = IsValid(DevPP) || IsValid(DevScat);
+		TrackMidIfRelevant(DevPP,   /*bIsGmDevMid=*/true,  /*bIsSurfaceMid=*/false);
+		TrackMidIfRelevant(DevSF,   /*bIsGmDevMid=*/true,  /*bIsSurfaceMid=*/true);
+		TrackMidIfRelevant(DevScat, /*bIsGmDevMid=*/true,  /*bIsSurfaceMid=*/false);
+		TrackMidIfRelevant(ModMid,  /*bIsGmDevMid=*/false, /*bIsSurfaceMid=*/false);
 	}
 	RefreshDevMpc(GM);
 
-	const bool bCanPromoteNonMids = bDevReady || (TickCounter > 3);
+	// If GM DevInit created DevPPMid/DevScatMid, immediately zero any fallback murk-promoted duplicate
+	// so two weight-1.0 M_PP_Water_Faithful passes can never stack on PPV_Underwater.
+	if (bHasGmDevMid)
+	{
+		DisableMurkPromotedDuplicates(World);
+	}
+
+	// If DevReady transitions false -> true while already clamping (e.g. diver spawned inside band),
+	// re-snapshot baselines now that DevInit / DevApply / DevTuneV6 have populated final interior values.
+	if (bDevReady && !bSeenDevReady)
+	{
+		bSeenDevReady = true;
+		if (bWasClamping)
+		{
+			SnapshotAllTrackedMids();
+			SnapshotDevMpc(World);
+		}
+	}
+
+	const bool bCanPromoteNonMids = SharkMurk::ShouldPromoteNonMidBlendable(bDevReady, WorldElapsedSec, bHasGmDevMid);
 
 	// 2. Scan active PostProcessVolumes and player CameraComponents for any other underwater PP blendables.
 	if (bScanPostProcessVolumes && IsValid(World))
@@ -1019,10 +1179,10 @@ void FSharkBoundaryMurkController::RefreshTrackedMids(UWorld* World, AGameModeBa
 							if (UMaterialInstanceDynamic* PromotedMid = UMaterialInstanceDynamic::Create(NonMid, PPV))
 							{
 								Blendable.Object = PromotedMid;
-								TrackMidIfRelevant(PromotedMid, /*bIsGmDevMid=*/false, /*bIsSurfaceMid=*/false);
+								TrackMidIfRelevant(PromotedMid, /*bIsGmDevMid=*/false, /*bIsSurfaceMid=*/false, /*bPromotedByMurk=*/true);
 								UE_LOG(LogSharkHydrator, Log,
-									TEXT("[SharkBoundaryMurk] Promoted non-MID PPV blendable '%s' on '%s' to MID"),
-									*NonMid->GetName(), *PPV->GetName());
+									TEXT("[SharkBoundaryMurk] Promoted fallback non-MID PPV blendable '%s' on '%s' to MID (elapsed=%.2fs)"),
+									*NonMid->GetName(), *PPV->GetName(), WorldElapsedSec);
 							}
 						}
 					}
@@ -1071,10 +1231,10 @@ void FSharkBoundaryMurkController::RefreshTrackedMids(UWorld* World, AGameModeBa
 									if (UMaterialInstanceDynamic* PromotedMid = UMaterialInstanceDynamic::Create(NonMid, CamComp))
 									{
 										Blendable.Object = PromotedMid;
-										TrackMidIfRelevant(PromotedMid, /*bIsGmDevMid=*/false, /*bIsSurfaceMid=*/false);
+										TrackMidIfRelevant(PromotedMid, /*bIsGmDevMid=*/false, /*bIsSurfaceMid=*/false, /*bPromotedByMurk=*/true);
 										UE_LOG(LogSharkHydrator, Log,
-											TEXT("[SharkBoundaryMurk] Promoted non-MID camera blendable '%s' on '%s' to MID"),
-											*NonMid->GetName(), *Owner->GetName());
+											TEXT("[SharkBoundaryMurk] Promoted fallback non-MID camera blendable '%s' on '%s' to MID (elapsed=%.2fs)"),
+											*NonMid->GetName(), *Owner->GetName(), WorldElapsedSec);
 									}
 								}
 							}
@@ -1094,13 +1254,15 @@ void FSharkBoundaryMurkController::RefreshTrackedMids(UWorld* World, AGameModeBa
 			if (UMaterialInstanceDynamic* Mid = S.Mid.Get())
 			{
 				const FString ParentName = IsValid(Mid->Parent) ? Mid->Parent->GetName() : TEXT("None");
-				Summary += FString::Printf(TEXT(" [%s(parent=%s): end=%d(%.2f) turb=%d(%.2f) rho=%d(%.3f) murk=%d(%.3f) edge=%d(%.1f)]"),
-					*Mid->GetName(), *ParentName,
+				Summary += FString::Printf(TEXT(" [%s(parent=%s,gm=%d): end=%d(%.2f) turb=%d(%.2f) rho=%d(%.3f) murk=%d(%.3f) dd=%d(%.3f) cdk=%d(%.3f) col=%d/%d]"),
+					*Mid->GetName(), *ParentName, S.bIsGmDevMid ? 1 : 0,
 					S.bHasFogEndM ? 1 : 0, S.BaseFogEndM,
 					S.bHasFogTurbidity ? 1 : 0, S.BaseFogTurbidity,
 					S.bHasFogRhoPerM ? 1 : 0, S.BaseFogRhoPerM,
 					S.bHasMurkPerM ? 1 : 0, S.BaseMurkPerM,
-					S.bHasEdgeDistM ? 1 : 0, S.BaseEdgeDistM);
+					S.bHasDepthDarkenPerM ? 1 : 0, S.BaseDepthDarkenPerM,
+					S.bHasCamDarkPerM ? 1 : 0, S.BaseCamDarkPerM,
+					S.bHasMurkShallow ? 1 : 0, S.bHasMurkDeep ? 1 : 0);
 			}
 		}
 		UE_LOG(LogSharkHydrator, Log,
@@ -1115,6 +1277,11 @@ void FSharkBoundaryMurkController::RestoreInteriorParameters(UWorld* World, AGam
 {
 	float DevFogEndM = 0.0f;
 	const bool bHasDevFogEnd = ReadGameModeDevVal(GM, DevValsFogEndIndex, DevFogEndM) && DevFogEndM > 0.1f;
+	float DevDepthDarken = 0.0f;
+	const bool bHasDevDepthDarken = ReadGameModeDevVal(GM, DevValsDepthDarkenIndex, DevDepthDarken) && DevDepthDarken >= 0.0f;
+	FLinearColor DevShallow = FLinearColor::Black;
+	FLinearColor DevDeep = FLinearColor::Black;
+	const bool bHasDevColors = ReadGameModeDevMurkColors(GM, DevShallow, DevDeep);
 
 	const FMurkNames& N = GetMurkNames();
 	for (const FTrackedMidState& State : TrackedMids)
@@ -1154,6 +1321,24 @@ void FSharkBoundaryMurkController::RestoreInteriorParameters(UWorld* World, AGam
 		{
 			Mid->SetScalarParameterValue(N.EdgeDistM, State.BaseEdgeDistM);
 		}
+		if (State.bHasDepthDarkenPerM)
+		{
+			const float RestoreDD = (State.bIsGmDevMid && bHasDevDepthDarken) ? DevDepthDarken : State.BaseDepthDarkenPerM;
+			Mid->SetScalarParameterValue(N.DepthDarkenPerM, RestoreDD);
+		}
+		if (State.bHasCamDarkPerM)
+		{
+			const float RestoreCDK = (State.bIsGmDevMid && bHasDevDepthDarken) ? (DevDepthDarken * 0.45f) : State.BaseCamDarkPerM;
+			Mid->SetScalarParameterValue(N.CamDarkPerM, RestoreCDK);
+		}
+		if (State.bHasMurkShallow)
+		{
+			Mid->SetVectorParameterValue(N.MurkShallow, (State.bIsGmDevMid && bHasDevColors) ? DevShallow : State.BaseMurkShallow);
+		}
+		if (State.bHasMurkDeep)
+		{
+			Mid->SetVectorParameterValue(N.MurkDeep, (State.bIsGmDevMid && bHasDevColors) ? DevDeep : State.BaseMurkDeep);
+		}
 	}
 
 	RestoreDevMpc(World, GM);
@@ -1181,6 +1366,32 @@ bool FSharkBoundaryMurkController::ReadGameModeDevVal(const AGameModeBase* GM, i
 	}
 
 	return false;
+}
+
+bool FSharkBoundaryMurkController::ReadGameModeDevMurkColors(const AGameModeBase* GM, FLinearColor& OutShallow, FLinearColor& OutDeep) const
+{
+	float FogBri = 0.0f, FogR = 0.0f, FogG = 0.0f, FogB = 0.0f, DeepRatio = 0.0f;
+	if (!ReadGameModeDevVal(GM, DevValsFogBriIndex, FogBri)
+		|| !ReadGameModeDevVal(GM, DevValsFogRIndex, FogR)
+		|| !ReadGameModeDevVal(GM, DevValsFogGIndex, FogG)
+		|| !ReadGameModeDevVal(GM, DevValsFogBIndex, FogB)
+		|| !ReadGameModeDevVal(GM, DevValsDeepRatioIndex, DeepRatio))
+	{
+		return false;
+	}
+
+	// Exact DevApply formula from scripts/core_build/s2_test.py:1107-1109.
+	OutShallow = FLinearColor(
+		FMath::Max(0.0f, FogR * FogBri),
+		FMath::Max(0.0f, FogG * FogBri),
+		FMath::Max(0.0f, FogB * FogBri),
+		1.0f);
+	OutDeep = FLinearColor(
+		FMath::Max(0.0f, FogR * FogBri * DeepRatio),
+		FMath::Max(0.0f, FogG * FogBri * DeepRatio),
+		FMath::Max(0.0f, FogB * FogBri * DeepRatio),
+		1.0f);
+	return true;
 }
 
 float FSharkBoundaryMurkController::ResolveWaterSurfaceZ(const AGameModeBase* GM) const
@@ -1212,6 +1423,10 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 	}
 
 	++TickCounter;
+	if (DeltaSeconds > 0.0f && FMath::IsFinite(DeltaSeconds))
+	{
+		WorldElapsedSec += static_cast<double>(FMath::Min(DeltaSeconds, 0.25f));
+	}
 
 	// 1. Enforce EdgeMirror hidden/visible state (runs even when paused in F8 Dev Studio).
 	EnforceEdgeMirrorVisibility(World);
@@ -1255,10 +1470,10 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 		return;
 	}
 
-	// 4. Toggle split out-of-bounds coastal backdrop cliffs (hide underwater so slabs like L_AfricaReef +Y
-	//    cannot poke through near the edge; keep visible when near/above WaterSurfaceZ).
+	// 4. Toggle split out-of-bounds coastal backdrop cliffs/slabs (hide whenever submerged with a tight
+	//    5 cm surface margin matching BP_Diver::CamAbove; show when surfacing above WaterSurfaceZ).
 	const float WaterSurfaceZ = ResolveWaterSurfaceZ(GM);
-	const bool bSubmergedForBackdrop = (CamLoc.Z < WaterSurfaceZ - 35.0f);
+	const bool bSubmergedForBackdrop = SharkMurk::IsSubmergedForOobBackdrop(CamLoc.Z, WaterSurfaceZ);
 	UpdateOobBackdropVisibility(bSubmergedForBackdrop);
 
 	if (TrackedMids.Num() == 0 && !CachedDevMpc.IsValid())
@@ -1298,14 +1513,35 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 
 	float DevFogEndM = 0.0f;
 	const bool bHasDevFogEnd = ReadGameModeDevVal(GM, DevValsFogEndIndex, DevFogEndM) && DevFogEndM > 0.1f;
+	float DevDepthDarken = 0.0f;
+	const bool bHasDevDepthDarken = ReadGameModeDevVal(GM, DevValsDepthDarkenIndex, DevDepthDarken) && DevDepthDarken >= 0.0f;
+	FLinearColor DevShallow = FLinearColor::Black;
+	FLinearColor DevDeep = FLinearColor::Black;
+	const bool bHasDevColors = ReadGameModeDevMurkColors(GM, DevShallow, DevDeep);
 
 	const double RawOrigD95M = ComputeOrig2001D95M(ActivePreset->Orig2001FogDensity);
 	const double EffectiveWallM = SharkMurk::ComputeEffectiveBoundaryWallM(RawOrigD95M, MeasuredMinOpenOverhangM);
-	const double EffOrigRho = (EffectiveWallM > 1e-3) ? (std::sqrt(3.0) / EffectiveWallM) : 0.22;
-	const double EffOrigMurkPerM = (EffectiveWallM > 1e-3) ? (3.5 / EffectiveWallM) : 0.45;
+	const double EffOrigRho = (EffectiveWallM > 1e-3) ? (std::sqrt(3.0) / EffectiveWallM) : 0.25;
+	const double EffOrigMurkPerM = (EffectiveWallM > 1e-3) ? (3.5 / EffectiveWallM) : 0.50;
 	const double CanonEffWallM = ActivePreset->CanonicalFogEndM / FMath::Max(ActivePreset->CanonicalTurbidity, 0.2);
 
+	const SharkMurk::FLinearRgb Orig2001DeepRgb{
+		ActivePreset->Orig2001FogR,
+		ActivePreset->Orig2001FogG,
+		ActivePreset->Orig2001FogB
+	};
+	const SharkMurk::FLinearRgb Orig2001ShallowRgb{
+		ActivePreset->Orig2001FogR * 1.25,
+		ActivePreset->Orig2001FogG * 1.25,
+		ActivePreset->Orig2001FogB * 1.25
+	};
+
 	const FMurkNames& N = GetMurkNames();
+	double LogFogEndM = EffectiveWallM;
+	double LogRho = EffOrigRho;
+	double LogDD = 0.045;
+	double LogCDK = 0.020;
+	FLinearColor LogDeepColor(static_cast<float>(Orig2001DeepRgb.R), static_cast<float>(Orig2001DeepRgb.G), static_cast<float>(Orig2001DeepRgb.B), 1.0f);
 
 	// 6. Apply smooth, un-bypassable boundary murk across every active underwater MID
 	//    (terrain/objects/horizon PP, water underside surface, pre-fog scatter blur, and mod MIDs).
@@ -1329,17 +1565,19 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 		CanonicalInterior.FogRhoPerM = FMath::Min(EffOrigRho, FMath::Max(ActivePreset->PresetMurkPerM, 0.05));
 		CanonicalInterior.MurkReplace = State.bHasReplace ? FMath::Clamp(static_cast<double>(State.BaseReplace), 0.0, 1.0) : 0.80;
 		CanonicalInterior.EdgeDistM = FMath::Max(ActivePreset->Orig2001FarM, CanonEffWallM);
-		CanonicalInterior.DepthDarkenPerM = 0.012;
+		CanonicalInterior.DepthDarkenPerM = FMath::Max(0.0, ActivePreset->CanonicalDepthDarkenPerM);
+		CanonicalInterior.CamDarkPerM = CanonicalInterior.DepthDarkenPerM * 0.45;
 
 		SharkMurk::FVisibilityParams OriginalMurk;
 		OriginalMurk.FogTurbidity = CanonTurb;
 		OriginalMurk.FogEndM = EffectiveWallM * CanonTurb; // Ensures EffectiveFogWallM == EffectiveWallM on every map (incl. L_CaribicReef & L_RockGate!)
-		OriginalMurk.FogStartM = FMath::Min(1.5, OriginalMurk.FogEndM * 0.25);
+		OriginalMurk.FogStartM = FMath::Min(0.5, OriginalMurk.FogEndM * 0.15);
 		OriginalMurk.MurkPerM = EffOrigMurkPerM;
 		OriginalMurk.FogRhoPerM = EffOrigRho;
 		OriginalMurk.MurkReplace = 1.0;
 		OriginalMurk.EdgeDistM = EffectiveWallM;
-		OriginalMurk.DepthDarkenPerM = CanonicalInterior.DepthDarkenPerM;
+		OriginalMurk.DepthDarkenPerM = FMath::Max(CanonicalInterior.DepthDarkenPerM, 0.045);
+		OriginalMurk.CamDarkPerM = FMath::Max(CanonicalInterior.CamDarkPerM, 0.020);
 
 		SharkMurk::FVisibilityParams UserParams = CanonicalInterior;
 		if (State.bHasFogEndM)
@@ -1371,6 +1609,18 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 		if (State.bHasEdgeDistM)
 		{
 			UserParams.EdgeDistM = FMath::Max(0.5, static_cast<double>(State.BaseEdgeDistM));
+		}
+		if (State.bHasDepthDarkenPerM)
+		{
+			UserParams.DepthDarkenPerM = (State.bIsGmDevMid && bHasDevDepthDarken)
+				? static_cast<double>(DevDepthDarken)
+				: FMath::Max(0.0, static_cast<double>(State.BaseDepthDarkenPerM));
+		}
+		if (State.bHasCamDarkPerM)
+		{
+			UserParams.CamDarkPerM = (State.bIsGmDevMid && bHasDevDepthDarken)
+				? (static_cast<double>(DevDepthDarken) * 0.45)
+				: FMath::Max(0.0, static_cast<double>(State.BaseCamDarkPerM));
 		}
 
 		const SharkMurk::FBlendResult Blend = SharkMurk::EvaluateBoundaryMurk(
@@ -1408,12 +1658,50 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 		{
 			Mid->SetScalarParameterValue(N.EdgeDistM, static_cast<float>(Blend.Blended.EdgeDistM));
 		}
+		if (State.bHasDepthDarkenPerM)
+		{
+			Mid->SetScalarParameterValue(N.DepthDarkenPerM, static_cast<float>(Blend.Blended.DepthDarkenPerM));
+		}
+		if (State.bHasCamDarkPerM)
+		{
+			Mid->SetScalarParameterValue(N.CamDarkPerM, static_cast<float>(Blend.Blended.CamDarkPerM));
+		}
+		if (State.bHasMurkShallow)
+		{
+			const FLinearColor SrcShallow = (State.bIsGmDevMid && bHasDevColors) ? DevShallow : State.BaseMurkShallow;
+			const SharkMurk::FLinearRgb BlendedSh = SharkMurk::BlendBoundaryMurkColor(
+				{ SrcShallow.R, SrcShallow.G, SrcShallow.B }, Orig2001ShallowRgb, Blend.Factor.T, 0.60);
+			Mid->SetVectorParameterValue(N.MurkShallow, FLinearColor(
+				static_cast<float>(BlendedSh.R), static_cast<float>(BlendedSh.G), static_cast<float>(BlendedSh.B), SrcShallow.A));
+		}
+		if (State.bHasMurkDeep)
+		{
+			const FLinearColor SrcDeep = (State.bIsGmDevMid && bHasDevColors) ? DevDeep : State.BaseMurkDeep;
+			const SharkMurk::FLinearRgb BlendedDp = SharkMurk::BlendBoundaryMurkColor(
+				{ SrcDeep.R, SrcDeep.G, SrcDeep.B }, Orig2001DeepRgb, Blend.Factor.T, 0.60);
+			const FLinearColor OutDeep(
+				static_cast<float>(BlendedDp.R), static_cast<float>(BlendedDp.G), static_cast<float>(BlendedDp.B), SrcDeep.A);
+			Mid->SetVectorParameterValue(N.MurkDeep, OutDeep);
+			if (State.bIsGmDevMid && !State.bIsSurfaceMid)
+			{
+				LogDeepColor = OutDeep;
+			}
+		}
+
+		if (State.bIsGmDevMid && !State.bIsSurfaceMid)
+		{
+			LogFogEndM = Blend.Blended.FogEndM;
+			LogRho = Blend.Blended.FogRhoPerM;
+			LogDD = Blend.Blended.DepthDarkenPerM;
+			LogCDK = Blend.Blended.CamDarkPerM;
+		}
 	}
 
-	// 7. Drive MPC_DiveLight atmospheric/abyssal murk parameters (AbyssStartM, AbyssGradStr, SurfFogK)
-	//    so maps whose baked preset left AbyssStartM at 14.0m / AbyssGradStr at 0.75 (such as L_RockGate,
-	//    L_CubaCaves, L_PalauReef, L_AustraliaReef, L_FloridaPlatform, L_RhodosTemple) match L_TahitiIsland's
-	//    near-field boundary murk instead of staying clear near the edge!
+	// 7. Drive MPC_DiveLight atmospheric/abyssal murk & boundary brightness damping
+	//    (AbyssStartM, AbyssGradStr, SurfFogK, WorldBriK) so bright clear-blue maps like L_RockGate
+	//    (WorldBriK=2.79, AbyssStartM=14m) transition smoothly into dense murky boundary water while
+	//    dark night maps never brighten and interior values (t == 0) remain 100% untouched.
+	double LogWorldBriK = ActivePreset->CanonicalWorldBriK;
 	if (UMaterialParameterCollection* DevMpc = CachedDevMpc.Get())
 	{
 		if (UMaterialParameterCollectionInstance* MpcInst = World->GetParameterCollectionInstance(DevMpc))
@@ -1422,11 +1710,13 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 			MpcCanon.AbyssStartM = ActivePreset->CanonicalAbyssStartM;
 			MpcCanon.AbyssGradStr = ActivePreset->CanonicalAbyssGradStr;
 			MpcCanon.SurfFogK = ActivePreset->CanonicalSurfFogK;
+			MpcCanon.WorldBriK = FMath::Max(0.05, ActivePreset->CanonicalWorldBriK);
 
 			SharkMurk::FVisibilityParams MpcOrig = MpcCanon;
 			MpcOrig.AbyssStartM = 0.0;
 			MpcOrig.AbyssGradStr = 1.65;
 			MpcOrig.SurfFogK = 0.15;
+			MpcOrig.WorldBriK = FMath::Min(MpcCanon.WorldBriK, 1.15);
 
 			SharkMurk::FVisibilityParams MpcUser = MpcCanon;
 			float LiveVal = 0.0f;
@@ -1439,6 +1729,9 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 			MpcUser.SurfFogK = ReadGameModeDevVal(GM, DevValsSurfFogKIndex, LiveVal)
 				? FMath::Clamp(static_cast<double>(LiveVal), 0.0, 1.0)
 				: (bHasMpcSnapshot ? FMath::Clamp(static_cast<double>(BaseSurfFogK), 0.0, 1.0) : MpcCanon.SurfFogK);
+			MpcUser.WorldBriK = ReadGameModeDevVal(GM, DevValsWorldBriKIndex, LiveVal)
+				? FMath::Max(0.05, static_cast<double>(LiveVal))
+				: (bHasMpcSnapshot ? FMath::Max(0.05, static_cast<double>(BaseWorldBriK)) : MpcCanon.WorldBriK);
 
 			const SharkMurk::FBlendResult MpcBlend = SharkMurk::EvaluateBoundaryMurk(
 				CamLoc.X, CamLoc.Y, ActiveBounds, ActiveBand,
@@ -1447,7 +1740,19 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 			MpcInst->SetScalarParameterValue(N.AbyssStartM, static_cast<float>(MpcBlend.Blended.AbyssStartM));
 			MpcInst->SetScalarParameterValue(N.AbyssGradStr, static_cast<float>(MpcBlend.Blended.AbyssGradStr));
 			MpcInst->SetScalarParameterValue(N.SurfFogK, static_cast<float>(MpcBlend.Blended.SurfFogK));
+			MpcInst->SetScalarParameterValue(N.WorldBriK, static_cast<float>(MpcBlend.Blended.WorldBriK));
+			LogWorldBriK = MpcBlend.Blended.WorldBriK;
 		}
+	}
+
+	if (!bLoggedEdgeClampSample && Factor.T >= 0.95)
+	{
+		bLoggedEdgeClampSample = true;
+		UE_LOG(LogSharkHydrator, Log,
+			TEXT("[SharkBoundaryMurk] Edge clamp active on '%s': cam=(%.0f,%.0f,%.0f) d=%.0fcm t=%.2f eff_wall=%.2fm fog_end=%.2fm rho=%.3f dd=%.3f cdk=%.3f world_bri=%.2f murk_deep=(%.3f,%.3f,%.3f) mids=%d"),
+			*ActiveMapName, CamLoc.X, CamLoc.Y, CamLoc.Z, Factor.DistanceCm, Factor.T,
+			EffectiveWallM, LogFogEndM, LogRho, LogDD, LogCDK, LogWorldBriK,
+			LogDeepColor.R, LogDeepColor.G, LogDeepColor.B, TrackedMids.Num());
 	}
 }
 

@@ -46,9 +46,14 @@ public:
 		double CanonicalFogEndM;       // Remake _R31_BAKED_PRESETS[lvl][13] FogEndM (m)
 		double CanonicalTurbidity;     // Remake MI_PP_Water FogTurbidity
 		double PresetMurkPerM;         // levels_presets.json preset.murk (m^-1)
-		double CanonicalAbyssStartM;   // Remake _R31_BAKED_PRESETS[lvl][32] MPC_DiveLight AbyssStartM (m)
-		double CanonicalAbyssGradStr;  // Remake _R31_BAKED_PRESETS[lvl][33] MPC_DiveLight AbyssGradStr
-		double CanonicalSurfFogK;      // Remake _R31_BAKED_PRESETS[lvl][25] MPC_DiveLight SurfFogK
+		double CanonicalAbyssStartM;     // Remake _R31_BAKED_PRESETS[lvl][32] MPC_DiveLight AbyssStartM (m)
+		double CanonicalAbyssGradStr;    // Remake _R31_BAKED_PRESETS[lvl][33] MPC_DiveLight AbyssGradStr
+		double CanonicalSurfFogK;        // Remake _R31_BAKED_PRESETS[lvl][25] MPC_DiveLight SurfFogK
+		double CanonicalDepthDarkenPerM; // Remake _R31_BAKED_PRESETS[lvl][14] DepthDarkenPerM
+		double CanonicalWorldBriK;       // Remake _R31_BAKED_PRESETS[lvl][16] MPC_DiveLight WorldBriK
+		double Orig2001FogR;             // 2001 world.scr water_bell linear fog_color R
+		double Orig2001FogG;             // 2001 world.scr water_bell linear fog_color G
+		double Orig2001FogB;             // 2001 world.scr water_bell linear fog_color B
 	};
 
 	FSharkBoundaryMurkController();
@@ -87,6 +92,7 @@ private:
 		TWeakObjectPtr<UMaterialInstanceDynamic> Mid;
 		bool bIsGmDevMid = false;
 		bool bIsSurfaceMid = false;
+		bool bPromotedByMurk = false;
 		bool bHasSnapshot = false;
 
 		bool bHasFogEndM = false;
@@ -96,6 +102,10 @@ private:
 		bool bHasMurkPerM = false;
 		bool bHasReplace = false;
 		bool bHasEdgeDistM = false;
+		bool bHasDepthDarkenPerM = false;
+		bool bHasCamDarkPerM = false;
+		bool bHasMurkShallow = false;
+		bool bHasMurkDeep = false;
 
 		float BaseFogEndM = 24.0f;
 		float BaseFogTurbidity = 1.0f;
@@ -104,6 +114,10 @@ private:
 		float BaseMurkPerM = 0.075f;
 		float BaseReplace = 0.80f;
 		float BaseEdgeDistM = 90.0f;
+		float BaseDepthDarkenPerM = 0.012f;
+		float BaseCamDarkPerM = 0.0054f;
+		FLinearColor BaseMurkShallow = FLinearColor(0.05f, 0.25f, 0.30f, 1.0f);
+		FLinearColor BaseMurkDeep = FLinearColor(0.02f, 0.12f, 0.16f, 1.0f);
 	};
 
 	void ResetWorldState();
@@ -119,7 +133,8 @@ private:
 	void MeasureTerrainOverhangBounds(UWorld* World);
 
 	void RefreshTrackedMids(UWorld* World, AGameModeBase* GM, bool bScanPostProcessVolumes);
-	void TrackMidIfRelevant(UMaterialInstanceDynamic* Mid, bool bIsGmDevMid, bool bIsSurfaceMid);
+	void TrackMidIfRelevant(UMaterialInstanceDynamic* Mid, bool bIsGmDevMid, bool bIsSurfaceMid, bool bPromotedByMurk = false);
+	void DisableMurkPromotedDuplicates(UWorld* World);
 	static bool MaterialHasAnyFogParam(const UMaterialInterface* Mat);
 	static void SnapshotMidBaseline(FTrackedMidState& State);
 	void SnapshotAllTrackedMids();
@@ -130,6 +145,7 @@ private:
 	void RestoreDevMpc(UWorld* World, AGameModeBase* GM);
 
 	bool ReadGameModeDevVal(const AGameModeBase* GM, int32 Index, float& OutVal) const;
+	bool ReadGameModeDevMurkColors(const AGameModeBase* GM, FLinearColor& OutShallow, FLinearColor& OutDeep) const;
 	float ResolveWaterSurfaceZ(const AGameModeBase* GM) const;
 
 	// UE 5.8 reflection helpers (handle both float and double Blueprint reals safely)
@@ -145,10 +161,13 @@ private:
 	bool bWasClamping = false;
 	bool bLastEdgeMirrorEnabled = false;
 	bool bLoggedTrackedMidsSummary = false;
+	bool bLoggedEdgeClampSample = false;
+	bool bSeenDevReady = false;
 	bool bHasOobBackdropVisibilityState = false;
 	bool bLastOobBackdropHidden = true;
 	bool bHasMpcSnapshot = false;
 	uint32 TickCounter = 0;
+	double WorldElapsedSec = 0.0;
 
 	TWeakObjectPtr<UWorld> ActiveWorld;
 	FString ActiveMapName;
@@ -161,6 +180,7 @@ private:
 	float BaseAbyssStartM = 14.0f;
 	float BaseAbyssGradStr = 0.75f;
 	float BaseSurfFogK = 0.0f;
+	float BaseWorldBriK = 1.0f;
 
 	TArray<TWeakObjectPtr<AActor>> CachedEdgeMirrorActors;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> CachedEdgeMirrorComponents;

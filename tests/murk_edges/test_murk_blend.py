@@ -16,13 +16,17 @@ from murk_blend import (
     VisibilitySettings,
     apply_visibility_settings,
     blend_boundary_murk,
+    blend_boundary_murk_color,
     compute_blend_factor,
     compute_effective_boundary_wall_m,
     distance_to_boundary,
     enforce_murk_floor,
     is_oob_coastal_backdrop_triangle,
+    is_oob_terrain_backdrop_triangle,
+    is_submerged_for_oob_backdrop,
     normalize_boundary_target,
     recommended_band_width,
+    should_promote_non_mid_blendable,
     smoothstep01,
 )
 
@@ -484,43 +488,77 @@ class TestBoundaryMurkBlend(unittest.TestCase):
 
         self.assertAlmostEqual(compute_effective_boundary_wall_m(tahiti_d95, 6.5), tahiti_d95, places=9)
         self.assertAlmostEqual(compute_effective_boundary_wall_m(rockgate_d95, 0.0), 8.25, places=9)
-        self.assertAlmostEqual(compute_effective_boundary_wall_m(rockgate_d95, 6.95), 7.0, places=9)
+        # 6.95 * 0.85 = 5.9075 -> floored at min_safe_wall_m = 6.0 m; 7.91 * 0.85 = 6.7235 m
+        self.assertAlmostEqual(compute_effective_boundary_wall_m(rockgate_d95, 6.95), 6.0, places=9)
+        self.assertAlmostEqual(compute_effective_boundary_wall_m(rockgate_d95, 7.91), 7.91 * 0.85, places=9)
         self.assertAlmostEqual(compute_effective_boundary_wall_m(hawaii_d95, 11.0), 8.25, places=9)
 
         rock_interior = VisibilityParams(
             murk_per_m=0.065,
             fog_rho_per_m=0.065,
             fog_end_m=23.8333,
+            depth_darken_per_m=0.0,
+            cam_dark_per_m=0.0,
             abyss_start_m=14.0,
             abyss_grad_str=0.75,
             surf_fog_k=0.0,
+            world_bri_k=2.7926,
         )
         rock_orig = VisibilityParams(
-            murk_per_m=3.5 / 7.0,
-            fog_rho_per_m=math.sqrt(3.0) / 7.0,
-            fog_end_m=7.0,
+            murk_per_m=3.5 / 6.0,
+            fog_rho_per_m=math.sqrt(3.0) / 6.0,
+            fog_end_m=6.0,
             murk_replace=1.0,
-            edge_dist_m=7.0,
+            depth_darken_per_m=0.045,
+            cam_dark_per_m=0.020,
+            edge_dist_m=6.0,
             abyss_start_m=0.0,
             abyss_grad_str=1.65,
             surf_fog_k=0.15,
+            world_bri_k=1.15,
         )
         rock_cheat = VisibilityParams(
             murk_per_m=0.01,
             fog_rho_per_m=0.01,
             fog_end_m=50.0,
+            depth_darken_per_m=0.0,
+            cam_dark_per_m=0.0,
             abyss_start_m=60.0,
             abyss_grad_str=0.0,
             surf_fog_k=0.0,
+            world_bri_k=5.5,
         )
         rock_bounds = PlayableBounds(-1489.0, 3433.0, -1441.0, 3865.0)
+        # Round 3 seabed shot POS (3300, 1386, -470): d = 133 cm from +X bound 3433
         edge = blend_boundary_murk(
-            (3433.0, 1695.0), rock_bounds, rock_interior, rock_orig, 1600.0, user_params=rock_cheat
+            (3433.0, 1386.0), rock_bounds, rock_interior, rock_orig, 1600.0, user_params=rock_cheat
         )
-        self.assertAlmostEqual(edge.blended.fog_end_m, 7.0, places=9)
+        self.assertAlmostEqual(edge.blended.fog_end_m, 6.0, places=9)
+        self.assertAlmostEqual(edge.blended.depth_darken_per_m, 0.045, places=9)
+        self.assertAlmostEqual(edge.blended.cam_dark_per_m, 0.020, places=9)
         self.assertAlmostEqual(edge.blended.abyss_start_m, 0.0, places=9)
         self.assertAlmostEqual(edge.blended.abyss_grad_str, 1.65, places=9)
         self.assertAlmostEqual(edge.blended.surf_fog_k, 0.15, places=9)
+        self.assertAlmostEqual(edge.blended.world_bri_k, 1.15, places=9)
+
+        # Murk color shifts RockGate's clear royal blue toward authentic 2001 murky teal at t=1,
+        # preserves exact interior at t=0, and never brightens dark night maps.
+        rg_deep_int = (0.0257, 0.0899, 0.1643)
+        rg_2001 = (0.0000, 0.0343, 0.0423)
+        self.assertEqual(blend_boundary_murk_color(rg_deep_int, rg_2001, 0.0), rg_deep_int)
+        rg_edge_col = blend_boundary_murk_color(rg_deep_int, rg_2001, 1.0, 0.60)
+        self.assertLess(rg_edge_col[2], 0.10)  # no longer clear royal blue
+        self.assertAlmostEqual(rg_edge_col[1], rg_deep_int[1] + (rg_2001[1] - rg_deep_int[1]) * 0.60, places=9)
+        # Night map (FloridaPlatform) already darker on R -> never brightened
+        night_col = (0.0005, 0.0010, 0.0020)
+        self.assertEqual(blend_boundary_murk_color(night_col, (0.01, 0.02, 0.03), 1.0), night_col)
+
+        # Delay(0.2) PPV promotion guard prevents racing BP_SharkGameMode::DevInit
+        self.assertFalse(should_promote_non_mid_blendable(False, 0.05, False))  # Tick 4 during Delay(0.2)
+        self.assertFalse(should_promote_non_mid_blendable(False, 0.25, False))  # Still < 1.5s fallback
+        self.assertFalse(should_promote_non_mid_blendable(True, 0.25, True))    # GM owns DevPPMid
+        self.assertTrue(should_promote_non_mid_blendable(True, 0.25, False))    # DevReady but no GM MID
+        self.assertTrue(should_promote_non_mid_blendable(False, 1.50, False))   # Fallback timeout reached
 
     def test_africa_reef_oob_coastal_backdrop_classification(self) -> None:
         africa = PlayableBounds(-3073.0, 2641.0, -2041.0, 3361.0)
@@ -528,6 +566,52 @@ class TestBoundaryMurkBlend(unittest.TestCase):
         self.assertTrue(is_oob_coastal_backdrop_triangle(-800.0, 3720.0, 744.0, africa))
         self.assertFalse(is_oob_coastal_backdrop_triangle(-800.0, 1500.0, 200.0, africa))
         self.assertFalse(is_oob_coastal_backdrop_triangle(-800.0, 3700.0, -350.0, africa))
+
+        # 3-vertex classifier catches straddling properties_stone1 quads whose centroid sits >50 cm inside bounds
+        self.assertTrue(
+            is_oob_terrain_backdrop_triangle(
+                (-1296.0, 3200.0, -57.0),
+                (-288.0, 3200.0, -57.0),
+                (-792.0, 3450.0, 744.0),
+                africa,
+                is_backdrop_slot=True,
+            )
+        )
+        # Ground/coral slot coastal slab strictly outside +Y=3361 rising near/above surface is split
+        self.assertTrue(
+            is_oob_terrain_backdrop_triangle(
+                (-1200.0, 3380.0, -120.0),
+                (-900.0, 3390.0, -40.0),
+                (-1050.0, 3650.0, 280.0),
+                africa,
+                is_backdrop_slot=False,
+            )
+        )
+        # Ground/coral slot deep seabed overhang outside +Y=3361 (MaxZ < -60 cm) stays intact
+        self.assertFalse(
+            is_oob_terrain_backdrop_triangle(
+                (-1200.0, 3400.0, -250.0),
+                (-900.0, 3400.0, -240.0),
+                (-1050.0, 3700.0, -280.0),
+                africa,
+                is_backdrop_slot=False,
+            )
+        )
+        # Interior shallow rock inside bounds stays intact on both slot types
+        self.assertFalse(
+            is_oob_terrain_backdrop_triangle(
+                (-800.0, 1400.0, -50.0),
+                (-700.0, 1400.0, -50.0),
+                (-750.0, 1500.0, 180.0),
+                africa,
+                is_backdrop_slot=False,
+            )
+        )
+
+        # Near-surface submerged threshold (tight 5 cm below WaterSurfaceZ=37.5 -> 32.5 cm)
+        self.assertTrue(is_submerged_for_oob_backdrop(-64.0, 37.5))  # AfricaReef POS Z=-95 -> CamZ=-64
+        self.assertTrue(is_submerged_for_oob_backdrop(20.0, 37.5))   # Shallow underwater (previously popped in!)
+        self.assertFalse(is_submerged_for_oob_backdrop(35.0, 37.5))  # At/above surface -> show coastline
 
 
 if __name__ == "__main__":
