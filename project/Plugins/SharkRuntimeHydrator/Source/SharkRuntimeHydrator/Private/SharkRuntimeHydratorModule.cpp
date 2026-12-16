@@ -1,6 +1,7 @@
 #include "SharkRuntimeHydratorModule.h"
 #include "SharkAchievements.h"
 #include "SharkAudioHydrator.h"
+#include "SharkBoundaryMurk.h"
 #include "SharkHydratorManifest.h"
 #include "SharkSkeletalMeshHydrator.h"
 #include "SharkStaticMeshHydrator.h"
@@ -168,6 +169,8 @@ void FSharkRuntimeHydratorModule::StartupModule()
 	TextHydrator = MakeUnique<FSharkTextHydrator>();
 	AchievementManager = MakeUnique<FSharkAchievementManager>();
 	AchievementManager->Initialize(TEXT("1.0.12"));
+	BoundaryMurkController = MakeUnique<FSharkBoundaryMurkController>();
+	BoundaryMurkController->Initialize();
 
 	TryInitializeRuntime();
 
@@ -180,6 +183,8 @@ void FSharkRuntimeHydratorModule::StartupModule()
 		this, &FSharkRuntimeHydratorModule::HandlePostLoadMapWithWorld);
 	PostWorldInitHandle = FWorldDelegates::OnPostWorldInitialization.AddRaw(
 		this, &FSharkRuntimeHydratorModule::HandlePostWorldInitialization);
+	PostActorTickHandle = FWorldDelegates::OnWorldPostActorTick.AddRaw(
+		this, &FSharkRuntimeHydratorModule::HandleWorldPostActorTick);
 
 	if (bCacheReady)
 	{
@@ -241,9 +246,20 @@ void FSharkRuntimeHydratorModule::ShutdownModule()
 		FWorldDelegates::OnPostWorldInitialization.Remove(PostWorldInitHandle);
 		PostWorldInitHandle.Reset();
 	}
+	if (PostActorTickHandle.IsValid())
+	{
+		FWorldDelegates::OnWorldPostActorTick.Remove(PostActorTickHandle);
+		PostActorTickHandle.Reset();
+	}
 
 	UnregisterScreenshotHotkey();
 	UnregisterHotfixClasses();
+
+	if (BoundaryMurkController.IsValid())
+	{
+		BoundaryMurkController->Shutdown();
+		BoundaryMurkController.Reset();
+	}
 
 	if (AchievementManager.IsValid())
 	{
@@ -803,7 +819,26 @@ void FSharkRuntimeHydratorModule::SweepLoadedAssets()
 
 void FSharkRuntimeHydratorModule::OnWorldReady(UWorld* World)
 {
-	if (!bCacheReady || !IsValid(World) || !Manifest.IsValid())
+	if (!IsValid(World))
+	{
+		return;
+	}
+
+	// Activate boundary-murk & EdgeMirror controller even if retail_cache/manifest is absent
+	// (falls back cleanly to compiled-in 16-map PlayerBounds_Orig table).
+	if (BoundaryMurkController.IsValid())
+	{
+		BoundaryMurkController->OnWorldReady(World, Manifest.Get());
+		const FObjectKey WorldKey(World);
+		if (!BoundWorlds.Contains(WorldKey))
+		{
+			BoundWorlds.Add(WorldKey);
+			World->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateRaw(
+				this, &FSharkRuntimeHydratorModule::HandleActorSpawned));
+		}
+	}
+
+	if (!bCacheReady || !Manifest.IsValid())
 	{
 		return;
 	}
@@ -867,9 +902,27 @@ void FSharkRuntimeHydratorModule::HandlePostWorldInitialization(UWorld* World, c
 	}
 }
 
+void FSharkRuntimeHydratorModule::HandleWorldPostActorTick(UWorld* World, ELevelTick TickType, float DeltaSeconds)
+{
+	if (BoundaryMurkController.IsValid())
+	{
+		BoundaryMurkController->OnWorldPostActorTick(World, TickType, DeltaSeconds);
+	}
+}
+
 void FSharkRuntimeHydratorModule::HandleActorSpawned(AActor* SpawnedActor)
 {
-	if (!bCacheReady || !IsValid(SpawnedActor) || !TextHydrator.IsValid() || !TextHydrator->HasLoadedTables())
+	if (!IsValid(SpawnedActor))
+	{
+		return;
+	}
+
+	if (BoundaryMurkController.IsValid())
+	{
+		BoundaryMurkController->OnActorSpawned(SpawnedActor);
+	}
+
+	if (!bCacheReady || !TextHydrator.IsValid() || !TextHydrator->HasLoadedTables())
 	{
 		return;
 	}

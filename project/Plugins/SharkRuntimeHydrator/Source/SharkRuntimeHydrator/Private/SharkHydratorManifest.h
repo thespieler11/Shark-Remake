@@ -26,12 +26,14 @@ public:
 	const FSharkSkeletalMeshManifestEntry* FindSkeletalMesh(FName PackagePath) const;
 	const FSharkSoundWaveManifestEntry* FindSoundWave(FName PackagePath) const;
 	const FSharkSoundWaveManifestEntry* FindSoundWaveByAssetName(FName AssetName) const;
+	const FBox2D* FindMapPlayableBounds(FName MapName) const;
 
 	const TMap<FName, FSharkTextureManifestEntry>& GetTextures() const { return Textures; }
 	const TMap<FName, FSharkStaticMeshManifestEntry>& GetStaticMeshes() const { return StaticMeshes; }
 	const TMap<FName, FSharkSkeletalMeshManifestEntry>& GetSkeletalMeshes() const { return SkeletalMeshes; }
 	const TMap<FName, FSharkSoundWaveManifestEntry>& GetSoundWaves() const { return SoundWaves; }
 	const TMap<FString, FString>& GetTextBindings() const { return TextBindings; }
+	const TMap<FName, FBox2D>& GetMapPlayableBounds() const { return MapPlayableBounds; }
 
 	bool IsLoaded() const { return bLoaded; }
 	const FString& GetContractVersion() const { return ContractVersion; }
@@ -54,4 +56,5 @@ private:
 	TMap<FName, FSharkSoundWaveManifestEntry> SoundWaves;
 	TMap<FName, FName> SoundWaveAssetNameToPackage;
 	TMap<FString, FString> TextBindings;
+	TMap<FName, FBox2D> MapPlayableBounds;
 };

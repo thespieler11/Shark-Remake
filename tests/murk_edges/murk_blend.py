@@ -1,0 +1,458 @@
+"""Reference implementation of distance-based boundary-murk blending for Shark! Remake.
+
+Dependency-free (Python standard library only). Models the smoothstep transition
+from clear enhanced interior water to unremovable original-game boundary murk
+near the playable map boundary (`PlayerBounds_Orig`), ensuring that map edges
+and terrain cutoffs can never be seen and that no visibility/graphics setting,
+mod (`fog_density_scale`), or DevStudio override can clear the boundary murk.
+
+Coordinate conventions (matching UE 5.8 Shark! Remake):
+  - `camera_xy`, `PlayableBounds`, and `band_width` share one linear world unit
+    (canonically Unreal Engine centimetres, cm; e.g. 2500.0 cm = 25.0 m).
+  - Underwater optical parameters match `M_PP_Water_Faithful`,
+    `M_WaterSurface_Faithful`, `M_PP_Scatter`, and `BP_SharkGameMode`:
+      * Density-like (higher = murkier): `murk_per_m` (m^-1),
+        `fog_rho_per_m` (m^-1), `murk_replace` ([0, 1]), `fog_turbidity` (> 0),
+        `depth_darken_per_m` (m^-1).
+      * Distance-like (lower = murkier): `fog_end_m` (m), `fog_start_m` (m),
+        `edge_dist_m` (m).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+from typing import Dict, Optional, Tuple
+
+
+def _require_finite(name: str, value: float) -> float:
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+        raise ValueError(f"{name} must be a finite number, got {value!r}")
+    return float(value)
+
+
+def clamp(value: float, lo: float, hi: float) -> float:
+    """Clamp `value` into the closed interval `[lo, hi]`."""
+    if value < lo:
+        return lo
+    if value > hi:
+        return hi
+    return value
+
+
+def lerp(a: float, b: float, t: float) -> float:
+    """Linear interpolation `(1 - t) * a + t * b` (exact at endpoints)."""
+    return a + (b - a) * t
+
+
+def smoothstep01(u: float) -> float:
+    """Cubic Hermite smoothstep on [0, 1], matching HLSL `smoothstep(0, 1, u)`."""
+    c = clamp(u, 0.0, 1.0)
+    return c * c * (3.0 - 2.0 * c)
+
+
+@dataclass(frozen=True)
+class PlayableBounds:
+    """Axis-aligned XY playable boundary rectangle (canonically UE cm)."""
+
+    min_x: float
+    max_x: float
+    min_y: float
+    max_y: float
+
+    def __post_init__(self) -> None:
+        min_x = _require_finite("min_x", self.min_x)
+        max_x = _require_finite("max_x", self.max_x)
+        min_y = _require_finite("min_y", self.min_y)
+        max_y = _require_finite("max_y", self.max_y)
+        if not (min_x < max_x):
+            raise ValueError(f"min_x ({min_x}) must be strictly less than max_x ({max_x})")
+        if not (min_y < max_y):
+            raise ValueError(f"min_y ({min_y}) must be strictly less than max_y ({max_y})")
+
+    @property
+    def width(self) -> float:
+        return self.max_x - self.min_x
+
+    @property
+    def height(self) -> float:
+        return self.max_y - self.min_y
+
+    @property
+    def center(self) -> Tuple[float, float]:
+        return (0.5 * (self.min_x + self.max_x), 0.5 * (self.min_y + self.max_y))
+
+    @property
+    def half_min_extent(self) -> float:
+        return 0.5 * min(self.width, self.height)
+
+    def signed_distance_to_edge(self, x: float, y: float) -> float:
+        """Signed distance from `(x, y)` to the nearest boundary edge.
+
+        Returns:
+            > 0 strictly inside bounds (exact Euclidean distance to boundary),
+            = 0 on the boundary,
+            < 0 outside bounds.
+        """
+        fx = _require_finite("camera_xy[0]", x)
+        fy = _require_finite("camera_xy[1]", y)
+        return min(
+            fx - self.min_x,
+            self.max_x - fx,
+            fy - self.min_y,
+            self.max_y - fy,
+        )
+
+
+@dataclass(frozen=True)
+class VisibilityParams:
+    """Underwater visibility and murk parameters matching Shark! Remake shaders.
+
+    Density-like fields (higher value = murkier / lower visibility):
+      - `murk_per_m`: `MurkPerM` (m^-1), exponential murk `1 - exp(-MurkPerM * d)`.
+      - `fog_rho_per_m`: `FogRhoPerM` (m^-1), EXP2 fog density (scaled by mods).
+      - `murk_replace`: `Replace` in [0, 1], scene-color replacement weight.
+      - `fog_turbidity`: `FogTurbidity` (> 0), divides effective fog wall distance.
+      - `depth_darken_per_m`: `DepthDarkenPerM` (m^-1), vertical depth darkening.
+
+    Distance-like fields (lower value = murkier / lower visibility):
+      - `fog_end_m`: `FogEndM` (m), spherical fog wall distance.
+      - `fog_start_m`: `FogStartM` (m), fog ramp start distance (`<= fog_end_m`).
+      - `edge_dist_m`: `EdgeDistM` (m), hard horizon/edge fade distance.
+    """
+
+    murk_per_m: float
+    fog_rho_per_m: float
+    fog_end_m: float
+    murk_replace: float = 0.8
+    fog_turbidity: float = 1.0
+    depth_darken_per_m: float = 0.012
+    fog_start_m: float = 2.0
+    edge_dist_m: float = 90.0
+
+    def __post_init__(self) -> None:
+        m = _require_finite("murk_per_m", self.murk_per_m)
+        rho = _require_finite("fog_rho_per_m", self.fog_rho_per_m)
+        fe = _require_finite("fog_end_m", self.fog_end_m)
+        rep = _require_finite("murk_replace", self.murk_replace)
+        turb = _require_finite("fog_turbidity", self.fog_turbidity)
+        dd = _require_finite("depth_darken_per_m", self.depth_darken_per_m)
+        fs = _require_finite("fog_start_m", self.fog_start_m)
+        ed = _require_finite("edge_dist_m", self.edge_dist_m)
+        if m < 0.0:
+            raise ValueError(f"murk_per_m must be >= 0, got {m}")
+        if rho < 0.0:
+            raise ValueError(f"fog_rho_per_m must be >= 0, got {rho}")
+        if fe <= 0.0:
+            raise ValueError(f"fog_end_m must be > 0, got {fe}")
+        if not (0.0 <= rep <= 1.0):
+            raise ValueError(f"murk_replace must be in [0, 1], got {rep}")
+        if turb <= 0.0:
+            raise ValueError(f"fog_turbidity must be > 0, got {turb}")
+        if dd < 0.0:
+            raise ValueError(f"depth_darken_per_m must be >= 0, got {dd}")
+        if fs < 0.0:
+            raise ValueError(f"fog_start_m must be >= 0, got {fs}")
+        if fs > fe:
+            raise ValueError(f"fog_start_m ({fs}) must be <= fog_end_m ({fe})")
+        if ed <= 0.0:
+            raise ValueError(f"edge_dist_m must be > 0, got {ed}")
+
+    @property
+    def effective_fog_wall_m(self) -> float:
+        """Effective spherical fog wall distance (matches `M_PP_Scatter`)."""
+        return self.fog_end_m / max(self.fog_turbidity, 0.2)
+
+    @property
+    def murk_d97_m(self) -> float:
+        """97% exponential-murk extinction distance `3.5 / murk_per_m` (metres)."""
+        if self.murk_per_m <= 0.0:
+            return math.inf
+        return 3.5 / self.murk_per_m
+
+
+@dataclass(frozen=True)
+class VisibilitySettings:
+    """User, graphics, mod, and DevStudio settings that adjust underwater visibility."""
+
+    style: str = "enhanced"
+    user_water_bri: float = 1.0
+    fog_density_scale: float = 1.0
+    fog_end_scale: float = 1.0
+    dev_fog_end_m: Optional[float] = None
+    dev_depth_darken_per_m: Optional[float] = None
+    dev_murk_replace: Optional[float] = None
+    dev_fog_turbidity: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        if self.style not in ("enhanced", "original"):
+            raise ValueError(f"style must be 'enhanced' or 'original', got {self.style!r}")
+        wb = _require_finite("user_water_bri", self.user_water_bri)
+        fds = _require_finite("fog_density_scale", self.fog_density_scale)
+        fes = _require_finite("fog_end_scale", self.fog_end_scale)
+        if wb <= 0.0:
+            raise ValueError(f"user_water_bri must be > 0, got {wb}")
+        if fds < 0.0:
+            raise ValueError(f"fog_density_scale must be >= 0, got {fds}")
+        if fes <= 0.0:
+            raise ValueError(f"fog_end_scale must be > 0, got {fes}")
+        if self.dev_fog_end_m is not None:
+            v = _require_finite("dev_fog_end_m", self.dev_fog_end_m)
+            if v <= 0.0:
+                raise ValueError(f"dev_fog_end_m must be > 0, got {v}")
+        if self.dev_depth_darken_per_m is not None:
+            v = _require_finite("dev_depth_darken_per_m", self.dev_depth_darken_per_m)
+            if v < 0.0:
+                raise ValueError(f"dev_depth_darken_per_m must be >= 0, got {v}")
+        if self.dev_murk_replace is not None:
+            v = _require_finite("dev_murk_replace", self.dev_murk_replace)
+            if not (0.0 <= v <= 1.0):
+                raise ValueError(f"dev_murk_replace must be in [0, 1], got {v}")
+        if self.dev_fog_turbidity is not None:
+            v = _require_finite("dev_fog_turbidity", self.dev_fog_turbidity)
+            if v <= 0.0:
+                raise ValueError(f"dev_fog_turbidity must be > 0, got {v}")
+
+
+@dataclass(frozen=True)
+class BlendResult:
+    """Result of evaluating the boundary-murk blend at a camera XY position."""
+
+    distance_to_boundary: float
+    band_u: float
+    t: float
+    boundary_floor: VisibilityParams
+    user_interior: VisibilityParams
+    blended: VisibilityParams
+
+
+def distance_to_boundary(camera_xy: Tuple[float, float], bounds: PlayableBounds) -> float:
+    """Signed distance from `camera_xy` to the nearest edge of `bounds`."""
+    if len(camera_xy) != 2:
+        raise ValueError(f"camera_xy must have length 2, got {len(camera_xy)}")
+    return bounds.signed_distance_to_edge(camera_xy[0], camera_xy[1])
+
+
+def compute_blend_factor(
+    camera_xy: Tuple[float, float],
+    bounds: PlayableBounds,
+    band_width: float,
+) -> Tuple[float, float, float]:
+    """Compute `(distance, linear_u, smoothstep_t)` purely from camera XY and bounds.
+
+    This calculation deliberately takes NO visibility/graphics/mod settings so that
+    no setting can shrink the boundary band or delay murk onset.
+    """
+    bw = _require_finite("band_width", band_width)
+    if bw <= 0.0:
+        raise ValueError(f"band_width must be > 0, got {bw}")
+    d = distance_to_boundary(camera_xy, bounds)
+    u = clamp((bw - d) / bw, 0.0, 1.0)
+    t = smoothstep01(u)
+    return (d, u, t)
+
+
+def recommended_band_width(
+    bounds: PlayableBounds,
+    target_band_width: float = 2500.0,
+    max_half_extent_fraction: float = 0.35,
+) -> float:
+    """Clamp `target_band_width` so small/narrow maps keep a clear `t == 0` interior."""
+    tbw = _require_finite("target_band_width", target_band_width)
+    frac = _require_finite("max_half_extent_fraction", max_half_extent_fraction)
+    if tbw <= 0.0:
+        raise ValueError(f"target_band_width must be > 0, got {tbw}")
+    if not (0.0 < frac <= 0.5):
+        raise ValueError(f"max_half_extent_fraction must be in (0, 0.5], got {frac}")
+    return min(tbw, bounds.half_min_extent * frac)
+
+
+def normalize_boundary_target(
+    interior: VisibilityParams,
+    original_murk: VisibilityParams,
+) -> VisibilityParams:
+    """Ensure the boundary target is at least as murky as the canonical interior.
+
+    Guards against any map preset where a single field of `original_murk` is
+    clearer than `interior`, preserving monotonicity toward the map boundary.
+    """
+    fog_end_m = min(interior.fog_end_m, original_murk.fog_end_m)
+    fog_start_m = min(interior.fog_start_m, original_murk.fog_start_m, fog_end_m)
+    return VisibilityParams(
+        murk_per_m=max(interior.murk_per_m, original_murk.murk_per_m),
+        fog_rho_per_m=max(interior.fog_rho_per_m, original_murk.fog_rho_per_m),
+        fog_end_m=fog_end_m,
+        murk_replace=max(interior.murk_replace, original_murk.murk_replace),
+        fog_turbidity=max(interior.fog_turbidity, original_murk.fog_turbidity),
+        depth_darken_per_m=max(interior.depth_darken_per_m, original_murk.depth_darken_per_m),
+        fog_start_m=fog_start_m,
+        edge_dist_m=min(interior.edge_dist_m, original_murk.edge_dist_m),
+    )
+
+
+def _lerp_visibility(a: VisibilityParams, b: VisibilityParams, t: float) -> VisibilityParams:
+    fog_end_m = lerp(a.fog_end_m, b.fog_end_m, t)
+    fog_start_m = min(lerp(a.fog_start_m, b.fog_start_m, t), fog_end_m)
+    return VisibilityParams(
+        murk_per_m=lerp(a.murk_per_m, b.murk_per_m, t),
+        fog_rho_per_m=lerp(a.fog_rho_per_m, b.fog_rho_per_m, t),
+        fog_end_m=fog_end_m,
+        murk_replace=clamp(lerp(a.murk_replace, b.murk_replace, t), 0.0, 1.0),
+        fog_turbidity=lerp(a.fog_turbidity, b.fog_turbidity, t),
+        depth_darken_per_m=lerp(a.depth_darken_per_m, b.depth_darken_per_m, t),
+        fog_start_m=fog_start_m,
+        edge_dist_m=lerp(a.edge_dist_m, b.edge_dist_m, t),
+    )
+
+
+def apply_visibility_settings(
+    interior: VisibilityParams,
+    settings: VisibilitySettings,
+    original_murk: Optional[VisibilityParams] = None,
+) -> VisibilityParams:
+    """Apply Shark! Remake user/mod/dev visibility settings to obtain user params.
+
+    Matches the runtime scaling in `scripts/core_build/s2_test.py`:
+      - `UserWaterBri` (lines 1284, 1307-1308): scales `FogEndM` by
+        `clamp(0.65 + 0.35 * wb, 0.65, 1.45)` and `DepthDarkenPerM` by
+        `1 / max(0.5, 0.7 * wb^2 + 0.3)`.
+      - Mod `fog_density_scale` (lines 991-993): multiplies `MurkPerM` and
+        `FogRhoPerM` by `fog_density_scale`.
+      - DevStudio F8 overrides: directly replace `FogEndM`, `DepthDarkenPerM`,
+        `Replace`, or `FogTurbidity`.
+    """
+    base = original_murk if (settings.style == "original" and original_murk is not None) else interior
+    wb = clamp(settings.user_water_bri, 0.5, 2.0)
+
+    murk_per_m = base.murk_per_m * settings.fog_density_scale
+    fog_rho_per_m = base.fog_rho_per_m * settings.fog_density_scale
+
+    wb_fog_mul = clamp(0.65 + 0.35 * wb, 0.65, 1.45)
+    fog_end_m = base.fog_end_m * wb_fog_mul * settings.fog_end_scale
+    depth_darken_per_m = base.depth_darken_per_m / max(0.5, 0.7 * wb * wb + 0.3)
+    murk_replace = base.murk_replace
+    fog_turbidity = base.fog_turbidity
+    edge_dist_m = base.edge_dist_m * settings.fog_end_scale
+
+    if settings.dev_fog_end_m is not None:
+        fog_end_m = settings.dev_fog_end_m
+    if settings.dev_depth_darken_per_m is not None:
+        depth_darken_per_m = settings.dev_depth_darken_per_m
+    if settings.dev_murk_replace is not None:
+        murk_replace = settings.dev_murk_replace
+    if settings.dev_fog_turbidity is not None:
+        fog_turbidity = settings.dev_fog_turbidity
+
+    fog_start_m = min(base.fog_start_m, fog_end_m)
+    return VisibilityParams(
+        murk_per_m=murk_per_m,
+        fog_rho_per_m=fog_rho_per_m,
+        fog_end_m=fog_end_m,
+        murk_replace=murk_replace,
+        fog_turbidity=fog_turbidity,
+        depth_darken_per_m=depth_darken_per_m,
+        fog_start_m=fog_start_m,
+        edge_dist_m=edge_dist_m,
+    )
+
+
+def enforce_murk_floor(
+    user_params: VisibilityParams,
+    boundary_floor: VisibilityParams,
+) -> VisibilityParams:
+    """Enforce the unremovable boundary-murk floor over user parameters.
+
+    For every parameter, the murkier value wins:
+      - Density-like (higher = murkier): `max(user, boundary_floor)`.
+      - Distance-like (lower = murkier): `min(user, boundary_floor)`.
+    """
+    fog_end_m = min(user_params.fog_end_m, boundary_floor.fog_end_m)
+    fog_start_m = min(user_params.fog_start_m, boundary_floor.fog_start_m, fog_end_m)
+    return VisibilityParams(
+        murk_per_m=max(user_params.murk_per_m, boundary_floor.murk_per_m),
+        fog_rho_per_m=max(user_params.fog_rho_per_m, boundary_floor.fog_rho_per_m),
+        fog_end_m=fog_end_m,
+        murk_replace=max(user_params.murk_replace, boundary_floor.murk_replace),
+        fog_turbidity=max(user_params.fog_turbidity, boundary_floor.fog_turbidity),
+        depth_darken_per_m=max(user_params.depth_darken_per_m, boundary_floor.depth_darken_per_m),
+        fog_start_m=fog_start_m,
+        edge_dist_m=min(user_params.edge_dist_m, boundary_floor.edge_dist_m),
+    )
+
+
+def blend_boundary_murk(
+    camera_xy: Tuple[float, float],
+    bounds: PlayableBounds,
+    interior: VisibilityParams,
+    original_murk: VisibilityParams,
+    band_width: float,
+    user_params: Optional[VisibilityParams] = None,
+    settings: Optional[VisibilitySettings] = None,
+) -> BlendResult:
+    """Evaluate the boundary-murk blend at `camera_xy`."""
+    if user_params is not None and settings is not None:
+        raise ValueError("Provide at most one of user_params or settings, not both")
+
+    d, u, t = compute_blend_factor(camera_xy, bounds, band_width)
+    eff_orig = normalize_boundary_target(interior, original_murk)
+    boundary_floor = _lerp_visibility(interior, eff_orig, t)
+
+    if user_params is not None:
+        resolved_user = user_params
+    elif settings is not None:
+        resolved_user = apply_visibility_settings(interior, settings, original_murk=eff_orig)
+    else:
+        resolved_user = interior
+
+    blended = enforce_murk_floor(resolved_user, boundary_floor)
+    return BlendResult(
+        distance_to_boundary=d,
+        band_u=u,
+        t=t,
+        boundary_floor=boundary_floor,
+        user_interior=resolved_user,
+        blended=blended,
+    )
+
+
+# Reference per-map table extracted from:
+#   - scripts/levels/levels_presets.json (preset.murk, world_scale)
+#   - scripts/levels/level_build.py line 309 (FAR in 2001 Prism3D cm)
+#   - scripts/core_build/s2_test.py _R31_BAKED_PRESETS[lvl][13] (enhanced FogEndM, m)
+# Covers all 16 active playable maps (excludes L_MainMenu / L_SunkenCity).
+@dataclass(frozen=True)
+class MapMurkPreset:
+    key: str
+    level_name: str
+    world_scale: float
+    preset_murk: float
+    far_prism_cm: float
+    enhanced_fog_end_m: float
+
+    @property
+    def far_scaled_m(self) -> float:
+        return self.far_prism_cm * self.world_scale / 100.0
+
+    @property
+    def level_build_murk(self) -> float:
+        return 3.5 / self.far_scaled_m
+
+
+MAP_MURK_PRESETS: Dict[str, MapMurkPreset] = {
+    "africa_reef": MapMurkPreset("africa_reef", "L_AfricaReef", 1.5, 0.079, 8000.0, 36.9000),
+    "ajanta_temple": MapMurkPreset("ajanta_temple", "L_AjantaTemple", 1.5, 0.072, 9000.001, 28.3667),
+    "australia_reef": MapMurkPreset("australia_reef", "L_AustraliaReef", 1.5, 0.093, 8000.0, 21.9667),
+    "california_beach": MapMurkPreset("california_beach", "L_CaliforniaBeach", 1.5, 0.045, 12000.021, 22.7250),
+    "caribic_reef": MapMurkPreset("caribic_reef", "L_CaribicReef", 1.5, 0.090, 8000.0, 63.1250),
+    "caribic_wreck": MapMurkPreset("caribic_wreck", "L_CaribicWreck", 1.5, 0.074, 10000.001, 27.1667),
+    "crack_canyon": MapMurkPreset("crack_canyon", "L_CrackCanyon", 1.5, 0.072, 10000.001, 28.7667),
+    "cuba_caves": MapMurkPreset("cuba_caves", "L_CubaCaves", 1.5, 0.065, 8000.0, 25.3000),
+    "florida_platform": MapMurkPreset("florida_platform", "L_FloridaPlatform", 1.5, 0.250, 2500.0, 11.9667),
+    "hawaii_wreck": MapMurkPreset("hawaii_wreck", "L_HawaiiWreck", 1.5, 0.075, 6000.0, 23.1667),
+    "monterey_reef": MapMurkPreset("monterey_reef", "L_MontereyReef", 1.5, 0.063, 8000.0, 47.3000),
+    "mystery": MapMurkPreset("mystery", "L_Mystery", 1.5, 0.106, 7000.0, 22.7250),
+    "palau_reef": MapMurkPreset("palau_reef", "L_PalauReef", 1.5, 0.067, 8000.0, 24.3667),
+    "rhodos_temple": MapMurkPreset("rhodos_temple", "L_RhodosTemple", 1.5, 0.250, 1800.0, 22.2333),
+    "rock_gate": MapMurkPreset("rock_gate", "L_RockGate", 1.5, 0.065, 8000.0, 23.8333),
+    "tahiti_island": MapMurkPreset("tahiti_island", "L_TahitiIsland", 1.5, 0.080, 9000.001, 36.9000),
+}

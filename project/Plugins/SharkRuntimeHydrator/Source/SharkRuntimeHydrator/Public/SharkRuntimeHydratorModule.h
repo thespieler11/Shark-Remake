@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "Engine/EngineBaseTypes.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "SharkHydratorTypes.h"
@@ -15,6 +16,7 @@ class FSharkHydratorManifest;
 class FSharkAudioDecoderOverride;
 class FSharkTextHydrator;
 class FSharkAchievementManager;
+class FSharkBoundaryMurkController;
 class IInputProcessor;
 
 class SHARKRUNTIMEHYDRATOR_API FSharkRuntimeHydratorModule : public IModuleInterface
@@ -46,6 +48,7 @@ private:
 	void HandlePreLoadMap(const FString& MapName);
 	void HandlePostLoadMapWithWorld(UWorld* LoadedWorld);
 	void HandlePostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS);
+	void HandleWorldPostActorTick(UWorld* World, ELevelTick TickType, float DeltaSeconds);
 	void HandleActorSpawned(AActor* SpawnedActor);
 	void FlushPendingTextureBatch(bool bIncludeAllLoadedTextures = false);
 	void FlushPendingStaticMeshBatch(bool bIncludeAllLoadedMeshes = false);
@@ -68,6 +71,7 @@ private:
 	TUniquePtr<FSharkAudioDecoderOverride> AudioOverride;
 	TUniquePtr<FSharkTextHydrator> TextHydrator;
 	TUniquePtr<FSharkAchievementManager> AchievementManager;
+	TUniquePtr<FSharkBoundaryMurkController> BoundaryMurkController;
 	TSharedPtr<IInputProcessor> ScreenshotInputProcessor;
 
 	// Tracks UObject instances already hydrated (keyed by FObjectKey so GC/reload re-hydrates cleanly).
@@ -87,6 +91,7 @@ private:
 	FDelegateHandle PreLoadMapHandle;
 	FDelegateHandle PostLoadMapHandle;
 	FDelegateHandle PostWorldInitHandle;
+	FDelegateHandle PostActorTickHandle;
 	FDelegateHandle OnViewportRenderedHandle;
 	FTSTicker::FDelegateHandle ScreenshotTickerHandle;
 };

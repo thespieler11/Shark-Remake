@@ -1,0 +1,277 @@
+#pragma once
+
+// Pure, dependency-free boundary-murk blend math for Shark! Remake (UE 5.8).
+// Kept free of Unreal headers so both SharkRuntimeHydrator and standalone C++
+// unit tests compile and verify the exact same implementation.
+//
+// Matches the Python reference implementation in tests/murk_edges/murk_blend.py
+// and docs/MURK-EDGES-BLEND-REFERENCE.md:
+//   - Signed distance d(x, y) to axis-aligned playable bounds [MinX, MaxX] x [MinY, MaxY] (cm).
+//   - Cubic Hermite smoothstep t = u^2 * (3 - 2u) over the transition band.
+//   - Polarity-aware blending:
+//       * Density-like (higher = murkier): MurkPerM, FogRhoPerM, MurkReplace, FogTurbidity, DepthDarkenPerM
+//       * Distance-like (lower = murkier): FogEndM, FogStartM, EdgeDistM
+//   - Un-bypassable boundary murk floor so visibility-raising settings, sliders,
+//     mods (fog_density_scale), or DevStudio overrides cannot reveal map edges.
+
+#include <algorithm>
+#include <cmath>
+
+namespace SharkMurk
+{
+	struct FPlayableBounds2D
+	{
+		double MinX = 0.0;
+		double MaxX = 0.0;
+		double MinY = 0.0;
+		double MaxY = 0.0;
+
+		bool IsValid() const
+		{
+			return std::isfinite(MinX) && std::isfinite(MaxX)
+				&& std::isfinite(MinY) && std::isfinite(MaxY)
+				&& (MinX < MaxX) && (MinY < MaxY);
+		}
+
+		double Width() const { return MaxX - MinX; }
+		double Height() const { return MaxY - MinY; }
+		double HalfMinExtent() const { return 0.5 * std::min(Width(), Height()); }
+
+		// Signed distance from (X, Y) to nearest edge of the playable rectangle.
+		//   > 0: strictly inside (exact Euclidean distance to nearest boundary edge)
+		//   = 0: on an edge or corner
+		//   < 0: outside bounds
+		double SignedDistanceToEdge(double X, double Y) const
+		{
+			return std::min(
+				std::min(X - MinX, MaxX - X),
+				std::min(Y - MinY, MaxY - Y));
+		}
+	};
+
+	struct FBandConfig
+	{
+		// Distance inward from PlayerBounds_Orig where full 2001 murk (t == 1) is reached (cm).
+		// Default 200 cm (2.0 m) ensures full opacity before the diver reaches the invisible wall.
+		// Set to 0.0 for exact [0, InnerBandCm] band parity with murk_blend.py.
+		double OuterMarginCm = 200.0;
+
+		// Distance inward from PlayerBounds_Orig where the boundary murk ramp begins (cm).
+		// For d >= InnerBandCm, t == 0 (interior completely untouched).
+		double InnerBandCm = 1800.0;
+
+		// Smoothstep lock point in t-space [0, 1] by which any user interior visibility boost
+		// (e.g. UserWaterBri > 1.0, F8 FogEndM override, or fog_density_scale < 1.0) has faded
+		// completely to zero.
+		//   - > 0 (default 0.45): C1-smooth zero-pop entry at d == InnerBandCm while keeping
+		//     the outer 55% of the band and the boundary itself 100% un-bypassable.
+		//   - <= 0: strict immediate floor at all t (matches murk_blend.py directly).
+		double BoostLockT = 0.45;
+	};
+
+	struct FVisibilityParams
+	{
+		// Density-like (higher = murkier)
+		double MurkPerM = 0.075;
+		double FogRhoPerM = 0.06;
+		double MurkReplace = 0.80;
+		double FogTurbidity = 1.0;
+		double DepthDarkenPerM = 0.012;
+
+		// Distance-like (lower = murkier)
+		double FogEndM = 24.0;
+		double FogStartM = 2.0;
+		double EdgeDistM = 90.0;
+
+		double EffectiveFogWallM() const
+		{
+			return FogEndM / std::max(FogTurbidity, 0.2);
+		}
+	};
+
+	struct FBlendFactor
+	{
+		double DistanceCm = 0.0;
+		double BandU = 0.0;
+		double T = 0.0;
+	};
+
+	struct FBlendResult
+	{
+		FBlendFactor Factor;
+		FVisibilityParams BoundaryFloor;
+		FVisibilityParams Blended;
+	};
+
+	inline double Clamp(double Value, double Lo, double Hi)
+	{
+		if (Value < Lo) return Lo;
+		if (Value > Hi) return Hi;
+		return Value;
+	}
+
+	inline double Lerp(double A, double B, double T)
+	{
+		return A + (B - A) * T;
+	}
+
+	// Cubic Hermite smoothstep on [0, 1], matching HLSL smoothstep(0, 1, u) and FMath::SmoothStep.
+	inline double SmoothStep01(double U)
+	{
+		const double C = Clamp(U, 0.0, 1.0);
+		return C * C * (3.0 - 2.0 * C);
+	}
+
+	// Compute adaptive transition band for a playable map box (cm).
+	// Preserves a clear t == 0 interior arena even on the narrowest 40 m maps
+	// (L_CrackCanyon, L_RhodosTemple, L_TahitiIsland) while keeping a wide,
+	// pop-free 11-20 m ramp on every map.
+	inline FBandConfig ComputeAdaptiveBandConfig(const FPlayableBounds2D& Bounds)
+	{
+		FBandConfig Cfg;
+		if (!Bounds.IsValid())
+		{
+			return Cfg;
+		}
+		const double MinHalfCm = Bounds.HalfMinExtent();
+		Cfg.OuterMarginCm = std::min(200.0, 0.15 * MinHalfCm);
+		const double RawInner = Clamp(0.65 * MinHalfCm, 1200.0, 2200.0);
+		const double SafeMaxInner = std::max(Cfg.OuterMarginCm + 100.0, 0.80 * MinHalfCm);
+		Cfg.InnerBandCm = std::min(RawInner, SafeMaxInner);
+		Cfg.BoostLockT = 0.45;
+		return Cfg;
+	}
+
+	// Compute (DistanceCm, BandU, SmoothstepT) purely from camera XY and bounds.
+	// Deliberately takes NO graphics, visibility, mod, or DevStudio settings.
+	inline FBlendFactor ComputeBlendFactor(
+		double CamX,
+		double CamY,
+		const FPlayableBounds2D& Bounds,
+		const FBandConfig& Band)
+	{
+		FBlendFactor Out;
+		if (!Bounds.IsValid() || !std::isfinite(CamX) || !std::isfinite(CamY))
+		{
+			return Out;
+		}
+
+		Out.DistanceCm = Bounds.SignedDistanceToEdge(CamX, CamY);
+		const double SpanCm = std::max(Band.InnerBandCm - Band.OuterMarginCm, 1.0);
+		Out.BandU = Clamp((Band.InnerBandCm - Out.DistanceCm) / SpanCm, 0.0, 1.0);
+		Out.T = SmoothStep01(Out.BandU);
+		return Out;
+	}
+
+	// Ensure the boundary target is at least as murky as the canonical interior on every channel.
+	inline FVisibilityParams NormalizeBoundaryTarget(
+		const FVisibilityParams& Interior,
+		const FVisibilityParams& OriginalMurk)
+	{
+		FVisibilityParams Norm;
+		Norm.MurkPerM = std::max(Interior.MurkPerM, OriginalMurk.MurkPerM);
+		Norm.FogRhoPerM = std::max(Interior.FogRhoPerM, OriginalMurk.FogRhoPerM);
+		Norm.MurkReplace = Clamp(std::max(Interior.MurkReplace, OriginalMurk.MurkReplace), 0.0, 1.0);
+		Norm.FogTurbidity = std::max(std::max(Interior.FogTurbidity, OriginalMurk.FogTurbidity), 0.2);
+		Norm.DepthDarkenPerM = std::max(Interior.DepthDarkenPerM, OriginalMurk.DepthDarkenPerM);
+		Norm.FogEndM = std::max(0.5, std::min(Interior.FogEndM, OriginalMurk.FogEndM));
+		Norm.FogStartM = std::max(0.0, std::min(std::min(Interior.FogStartM, OriginalMurk.FogStartM), Norm.FogEndM));
+		Norm.EdgeDistM = std::max(0.5, std::min(Interior.EdgeDistM, OriginalMurk.EdgeDistM));
+		return Norm;
+	}
+
+	inline FVisibilityParams LerpVisibilityParams(
+		const FVisibilityParams& A,
+		const FVisibilityParams& B,
+		double T)
+	{
+		FVisibilityParams Out;
+		Out.MurkPerM = Lerp(A.MurkPerM, B.MurkPerM, T);
+		Out.FogRhoPerM = Lerp(A.FogRhoPerM, B.FogRhoPerM, T);
+		Out.MurkReplace = Clamp(Lerp(A.MurkReplace, B.MurkReplace, T), 0.0, 1.0);
+		Out.FogTurbidity = std::max(0.2, Lerp(A.FogTurbidity, B.FogTurbidity, T));
+		Out.DepthDarkenPerM = Lerp(A.DepthDarkenPerM, B.DepthDarkenPerM, T);
+		Out.FogEndM = std::max(0.5, Lerp(A.FogEndM, B.FogEndM, T));
+		Out.FogStartM = std::max(0.0, std::min(Lerp(A.FogStartM, B.FogStartM, T), Out.FogEndM));
+		Out.EdgeDistM = std::max(0.5, Lerp(A.EdgeDistM, B.EdgeDistM, T));
+		return Out;
+	}
+
+	// Enforce un-bypassable boundary murk floor over user/setting/mod-adjusted parameters.
+	// When BoostWeight == 0 (strict floor or T >= BoostLockT), the canonical boundary floor
+	// strictly wins on every channel:
+	//   - Density-like: max(User, Floor)
+	//   - Distance-like: min(User, Floor)
+	// When BoostWeight in (0, 1] (only during initial band entry 0 < T < BoostLockT), any
+	// user interior visibility boost fades smoothly with C1 continuity to zero by BoostLockT,
+	// preventing any sudden pop when stepping across d == InnerBandCm while keeping the
+	// boundary itself 100% un-bypassable.
+	inline FVisibilityParams EnforceBoundaryFloor(
+		const FVisibilityParams& CanonicalInterior,
+		const FVisibilityParams& BoundaryFloor,
+		const FVisibilityParams& UserParams,
+		double BoostWeight)
+	{
+		const double BW = Clamp(BoostWeight, 0.0, 1.0);
+
+		auto FloorDensity = [BW](double UserVal, double CanonVal, double FloorVal) -> double
+		{
+			const double ClearDelta = std::max(0.0, CanonVal - UserVal);
+			const double EffFloor = FloorVal - ClearDelta * BW;
+			return std::max(UserVal, EffFloor);
+		};
+
+		auto FloorDistance = [BW](double UserVal, double CanonVal, double FloorVal) -> double
+		{
+			const double BoostDelta = std::max(0.0, UserVal - CanonVal);
+			const double EffFloor = FloorVal + BoostDelta * BW;
+			return std::min(UserVal, EffFloor);
+		};
+
+		FVisibilityParams Out;
+		Out.MurkPerM = std::max(0.0, FloorDensity(UserParams.MurkPerM, CanonicalInterior.MurkPerM, BoundaryFloor.MurkPerM));
+		Out.FogRhoPerM = std::max(0.0, FloorDensity(UserParams.FogRhoPerM, CanonicalInterior.FogRhoPerM, BoundaryFloor.FogRhoPerM));
+		Out.MurkReplace = Clamp(FloorDensity(UserParams.MurkReplace, CanonicalInterior.MurkReplace, BoundaryFloor.MurkReplace), 0.0, 1.0);
+		Out.FogTurbidity = std::max(0.2, FloorDensity(UserParams.FogTurbidity, CanonicalInterior.FogTurbidity, BoundaryFloor.FogTurbidity));
+		Out.DepthDarkenPerM = std::max(0.0, FloorDensity(UserParams.DepthDarkenPerM, CanonicalInterior.DepthDarkenPerM, BoundaryFloor.DepthDarkenPerM));
+		Out.FogEndM = std::max(0.5, FloorDistance(UserParams.FogEndM, CanonicalInterior.FogEndM, BoundaryFloor.FogEndM));
+		Out.EdgeDistM = std::max(0.5, FloorDistance(UserParams.EdgeDistM, CanonicalInterior.EdgeDistM, BoundaryFloor.EdgeDistM));
+
+		// Also guarantee effective fog wall (FogEndM / max(FogTurbidity, 0.2)) never exceeds floor wall.
+		const double FloorWall = FloorDistance(
+			UserParams.EffectiveFogWallM(),
+			CanonicalInterior.EffectiveFogWallM(),
+			BoundaryFloor.EffectiveFogWallM());
+		if (Out.EffectiveFogWallM() > FloorWall)
+		{
+			Out.FogEndM = std::max(0.5, FloorWall * std::max(Out.FogTurbidity, 0.2));
+		}
+
+		const double RawFogStart = FloorDistance(UserParams.FogStartM, CanonicalInterior.FogStartM, BoundaryFloor.FogStartM);
+		Out.FogStartM = std::max(0.0, std::min(RawFogStart, Out.FogEndM));
+		return Out;
+	}
+
+	inline FBlendResult EvaluateBoundaryMurk(
+		double CamX,
+		double CamY,
+		const FPlayableBounds2D& Bounds,
+		const FBandConfig& Band,
+		const FVisibilityParams& CanonicalInterior,
+		const FVisibilityParams& OriginalMurk,
+		const FVisibilityParams& UserParams)
+	{
+		FBlendResult Res;
+		Res.Factor = ComputeBlendFactor(CamX, CamY, Bounds, Band);
+
+		const FVisibilityParams EffOrig = NormalizeBoundaryTarget(CanonicalInterior, OriginalMurk);
+		Res.BoundaryFloor = LerpVisibilityParams(CanonicalInterior, EffOrig, Res.Factor.T);
+
+		const double BoostWeight = (Band.BoostLockT > 0.0)
+			? (1.0 - SmoothStep01(Res.Factor.T / Band.BoostLockT))
+			: 0.0;
+
+		Res.Blended = EnforceBoundaryFloor(CanonicalInterior, Res.BoundaryFloor, UserParams, BoostWeight);
+		return Res;
+	}
+}

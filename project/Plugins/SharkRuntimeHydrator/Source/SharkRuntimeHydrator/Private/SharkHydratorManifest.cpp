@@ -281,6 +281,7 @@ bool FSharkHydratorManifest::LoadFromFile(const FString& ManifestPath)
 	SoundWaves.Reset();
 	SoundWaveAssetNameToPackage.Reset();
 	TextBindings.Reset();
+	MapPlayableBounds.Reset();
 
 	FString JsonText;
 	if (!FFileHelper::LoadFileToString(JsonText, *ManifestPath))
@@ -424,6 +425,76 @@ bool FSharkHydratorManifest::LoadFromFile(const FString& ManifestPath)
 				Entry.bHasCollisionTraceFlag = ParseCollisionTraceFlag(ColFlagStr, Entry.CollisionTraceFlag);
 			}
 
+			// Extract per-map playable XY bounds (recipe_params.pb_world_xy + ue_map) for boundary-murk blending.
+			const TSharedPtr<FJsonObject>* RecipeParamsPtr = nullptr;
+			if (Obj->TryGetObjectField(TEXT("recipe_params"), RecipeParamsPtr) && RecipeParamsPtr && RecipeParamsPtr->IsValid())
+			{
+				const TSharedPtr<FJsonObject>& RP = *RecipeParamsPtr;
+				double Bx0 = 0.0, Bx1 = 0.0, By0 = 0.0, By1 = 0.0;
+				bool bHasBounds = false;
+
+				auto TryReadBoundsArray = [&](const TCHAR* FieldName) -> bool
+				{
+					const TArray<TSharedPtr<FJsonValue>>* BoundsArr = nullptr;
+					if (RP->TryGetArrayField(FieldName, BoundsArr) && BoundsArr && BoundsArr->Num() >= 4)
+					{
+						double V0 = 0.0, V1 = 0.0, V2 = 0.0, V3 = 0.0;
+						if ((*BoundsArr)[0].IsValid() && (*BoundsArr)[0]->TryGetNumber(V0)
+							&& (*BoundsArr)[1].IsValid() && (*BoundsArr)[1]->TryGetNumber(V1)
+							&& (*BoundsArr)[2].IsValid() && (*BoundsArr)[2]->TryGetNumber(V2)
+							&& (*BoundsArr)[3].IsValid() && (*BoundsArr)[3]->TryGetNumber(V3))
+						{
+							Bx0 = V0;
+							Bx1 = V1;
+							By0 = V2;
+							By1 = V3;
+							return true;
+						}
+					}
+					return false;
+				};
+
+				if (TryReadBoundsArray(TEXT("pb_world_xy"))
+					|| TryReadBoundsArray(TEXT("player_bounds_xy"))
+					|| TryReadBoundsArray(TEXT("player_bounds")))
+				{
+					bHasBounds = true;
+				}
+				else if (RP->TryGetNumberField(TEXT("bx0"), Bx0)
+					&& RP->TryGetNumberField(TEXT("bx1"), Bx1)
+					&& RP->TryGetNumberField(TEXT("by0"), By0)
+					&& RP->TryGetNumberField(TEXT("by1"), By1))
+				{
+					bHasBounds = true;
+				}
+
+				if (bHasBounds
+					&& FMath::IsFinite(Bx0) && FMath::IsFinite(Bx1) && FMath::IsFinite(By0) && FMath::IsFinite(By1)
+					&& Bx0 < Bx1 && By0 < By1)
+				{
+					FString MapKey;
+					if (!RP->TryGetStringField(TEXT("ue_map"), MapKey) || MapKey.IsEmpty())
+					{
+						// Fallback: derive L_<Base> from SM_<Base>_EdgeMirror asset name
+						FString AssetNameStr = ExtractAssetName(UePath).ToString();
+						if (AssetNameStr.StartsWith(TEXT("SM_")) && AssetNameStr.EndsWith(TEXT("_EdgeMirror")))
+						{
+							AssetNameStr.RightChopInline(3, EAllowShrinking::No);
+							AssetNameStr.LeftChopInline(11, EAllowShrinking::No);
+							if (!AssetNameStr.IsEmpty())
+							{
+								MapKey = TEXT("L_") + AssetNameStr;
+							}
+						}
+					}
+					MapKey.TrimStartAndEndInline();
+					if (!MapKey.IsEmpty())
+					{
+						MapPlayableBounds.Add(FName(*MapKey), FBox2D(FVector2D(Bx0, By0), FVector2D(Bx1, By1)));
+					}
+				}
+			}
+
 			if (!Entry.PackagePath.IsNone() && !Entry.CacheRelPath.IsEmpty())
 			{
 				StaticMeshes.Add(Entry.PackagePath, MoveTemp(Entry));
@@ -531,8 +602,8 @@ bool FSharkHydratorManifest::LoadFromFile(const FString& ManifestPath)
 
 	bLoaded = true;
 	UE_LOG(LogSharkHydrator, Log,
-		TEXT("Loaded hydrator_manifest.json (v%s): %d textures, %d static meshes, %d skeletal meshes, %d sounds, %d text tables"),
-		*ContractVersion, Textures.Num(), StaticMeshes.Num(), SkeletalMeshes.Num(), SoundWaves.Num(), TextBindings.Num());
+		TEXT("Loaded hydrator_manifest.json (v%s): %d textures, %d static meshes, %d skeletal meshes, %d sounds, %d text tables, %d map bounds"),
+		*ContractVersion, Textures.Num(), StaticMeshes.Num(), SkeletalMeshes.Num(), SoundWaves.Num(), TextBindings.Num(), MapPlayableBounds.Num());
 	return true;
 }
 
@@ -563,4 +634,9 @@ const FSharkSoundWaveManifestEntry* FSharkHydratorManifest::FindSoundWaveByAsset
 		return SoundWaves.Find(*PkgPath);
 	}
 	return nullptr;
+}
+
+const FBox2D* FSharkHydratorManifest::FindMapPlayableBounds(FName MapName) const
+{
+	return MapPlayableBounds.Find(MapName);
 }
