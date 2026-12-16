@@ -129,6 +129,9 @@ class VisibilityParams:
     depth_darken_per_m: float = 0.012
     fog_start_m: float = 2.0
     edge_dist_m: float = 90.0
+    abyss_start_m: float = 14.0
+    abyss_grad_str: float = 0.75
+    surf_fog_k: float = 0.0
 
     def __post_init__(self) -> None:
         m = _require_finite("murk_per_m", self.murk_per_m)
@@ -139,6 +142,9 @@ class VisibilityParams:
         dd = _require_finite("depth_darken_per_m", self.depth_darken_per_m)
         fs = _require_finite("fog_start_m", self.fog_start_m)
         ed = _require_finite("edge_dist_m", self.edge_dist_m)
+        ab_s = _require_finite("abyss_start_m", self.abyss_start_m)
+        ab_g = _require_finite("abyss_grad_str", self.abyss_grad_str)
+        sf_k = _require_finite("surf_fog_k", self.surf_fog_k)
         if m < 0.0:
             raise ValueError(f"murk_per_m must be >= 0, got {m}")
         if rho < 0.0:
@@ -157,6 +163,12 @@ class VisibilityParams:
             raise ValueError(f"fog_start_m ({fs}) must be <= fog_end_m ({fe})")
         if ed <= 0.0:
             raise ValueError(f"edge_dist_m must be > 0, got {ed}")
+        if ab_s < 0.0:
+            raise ValueError(f"abyss_start_m must be >= 0, got {ab_s}")
+        if ab_g < 0.0:
+            raise ValueError(f"abyss_grad_str must be >= 0, got {ab_g}")
+        if not (0.0 <= sf_k <= 1.0):
+            raise ValueError(f"surf_fog_k must be in [0, 1], got {sf_k}")
 
     @property
     def effective_fog_wall_m(self) -> float:
@@ -287,6 +299,9 @@ def normalize_boundary_target(
         depth_darken_per_m=max(interior.depth_darken_per_m, original_murk.depth_darken_per_m),
         fog_start_m=fog_start_m,
         edge_dist_m=min(interior.edge_dist_m, original_murk.edge_dist_m),
+        abyss_start_m=min(interior.abyss_start_m, original_murk.abyss_start_m),
+        abyss_grad_str=max(interior.abyss_grad_str, original_murk.abyss_grad_str),
+        surf_fog_k=max(interior.surf_fog_k, original_murk.surf_fog_k),
     )
 
 
@@ -302,6 +317,9 @@ def _lerp_visibility(a: VisibilityParams, b: VisibilityParams, t: float) -> Visi
         depth_darken_per_m=lerp(a.depth_darken_per_m, b.depth_darken_per_m, t),
         fog_start_m=fog_start_m,
         edge_dist_m=lerp(a.edge_dist_m, b.edge_dist_m, t),
+        abyss_start_m=max(0.0, lerp(a.abyss_start_m, b.abyss_start_m, t)),
+        abyss_grad_str=max(0.0, lerp(a.abyss_grad_str, b.abyss_grad_str, t)),
+        surf_fog_k=clamp(lerp(a.surf_fog_k, b.surf_fog_k, t), 0.0, 1.0),
     )
 
 
@@ -353,6 +371,9 @@ def apply_visibility_settings(
         depth_darken_per_m=depth_darken_per_m,
         fog_start_m=fog_start_m,
         edge_dist_m=edge_dist_m,
+        abyss_start_m=base.abyss_start_m,
+        abyss_grad_str=base.abyss_grad_str,
+        surf_fog_k=base.surf_fog_k,
     )
 
 
@@ -377,7 +398,42 @@ def enforce_murk_floor(
         depth_darken_per_m=max(user_params.depth_darken_per_m, boundary_floor.depth_darken_per_m),
         fog_start_m=fog_start_m,
         edge_dist_m=min(user_params.edge_dist_m, boundary_floor.edge_dist_m),
+        abyss_start_m=min(user_params.abyss_start_m, boundary_floor.abyss_start_m),
+        abyss_grad_str=max(user_params.abyss_grad_str, boundary_floor.abyss_grad_str),
+        surf_fog_k=max(user_params.surf_fog_k, boundary_floor.surf_fog_k),
     )
+
+
+def compute_effective_boundary_wall_m(
+    raw_orig_d95_m: float,
+    min_open_overhang_m: float = 0.0,
+    max_wall_cap_m: float = 8.25,
+    min_safe_wall_m: float = 7.0,
+) -> float:
+    """Mirror of `SharkMurk::ComputeEffectiveBoundaryWallM` in `SharkBoundaryMurkMath.h`."""
+    if not math.isfinite(raw_orig_d95_m) or raw_orig_d95_m <= 0.5:
+        return max_wall_cap_m
+    if raw_orig_d95_m <= max_wall_cap_m:
+        return raw_orig_d95_m
+    eff = max_wall_cap_m
+    if math.isfinite(min_open_overhang_m) and min_open_overhang_m > 1.0:
+        eff = min(eff, clamp(min_open_overhang_m, min_safe_wall_m, max_wall_cap_m))
+    return max(0.5, eff)
+
+
+def is_oob_coastal_backdrop_triangle(
+    centroid_x: float,
+    centroid_y: float,
+    max_vertex_z: float,
+    bounds: PlayableBounds,
+    edge_margin_cm: float = 50.0,
+    min_top_z_cm: float = -100.0,
+) -> bool:
+    """Mirror of `SharkMurk::IsOutOfBoundsCoastalBackdropTriangle` in `SharkBoundaryMurkMath.h`."""
+    cx = _require_finite("centroid_x", centroid_x)
+    cy = _require_finite("centroid_y", centroid_y)
+    mz = _require_finite("max_vertex_z", max_vertex_z)
+    return (bounds.signed_distance_to_edge(cx, cy) <= edge_margin_cm) and (mz >= min_top_z_cm)
 
 
 def blend_boundary_murk(

@@ -14,24 +14,29 @@ The implementation lives purely in C++ inside the `SharkRuntimeHydrator` plugin 
    - Also backed by a compiled-in 16-map fallback table so boundary murk still functions even if `hydrator_manifest.json` is absent.
 
 2. **Pure, Testable Boundary-Murk Blend Math (`SharkBoundaryMurkMath.h`)**
-   - Header-only, zero-UE-dependency C++ math implementing signed distance to `PlayerBounds_Orig`, adaptive band sizing, cubic Hermite smoothstep (`u^2 * (3 - 2u)`), polarity-aware parameter blending, and an un-bypassable boundary murk floor.
+   - Header-only, zero-UE-dependency C++ math implementing signed distance to `PlayerBounds_Orig`, adaptive band sizing, cubic Hermite smoothstep (`u^2 * (3 - 2u)`), polarity-aware parameter blending (including `MPC_DiveLight` `AbyssStartM`, `AbyssGradStr`, `SurfFogK`), overhang-aware effective boundary wall capping (`ComputeEffectiveBoundaryWallM`), out-of-bounds coastal backdrop triangle classification (`IsOutOfBoundsCoastalBackdropTriangle`), and an un-bypassable boundary murk floor.
    - Shared directly by `SharkRuntimeHydrator` and the standalone C++ unit test suite.
 
 3. **Runtime Boundary-Murk & Edge-Mirror Controller (`SharkBoundaryMurk.h/.cpp`)**
    - Strict **16-map allow-list**: activates only on the 16 playable maps (`L_AfricaReef` through `L_TahitiIsland`); immediately skips `L_MainMenu`, `L_SunkenCity`, and any unrecognized world so menus, title cards, backgrounds, and UI are never touched.
    - Strips package prefixes and PIE/streaming prefixes (`UEDPIE_<N>_`, `UEDPC_<N>_`, `UEDSRV_<N>_`) when matching the active world name.
    - Runs in `FWorldDelegates::OnWorldPostActorTick` (including while paused in F8 Dev Studio) **after** all Blueprint `Tick`, `ApplyUserBri`, `DevApply`, `DevAction`, and mod hooks so no visibility setting or mod can defeat boundary murk.
-   - Drives **only parameters that exist** on the existing cooked underwater dynamic material instances (`DevPPMid`, `ModMID`, `DevSFMid`, `DevScatMid`, and any active `APostProcessVolume` underwater blendable MID) — terrain, objects, horizon, water underside ceiling, and pre-fog scatter blur move together in lockstep.
-   - Leaves interior water (`t == 0`) completely untouched: does not modify any MID parameter while the camera is farther than the transition band from every boundary (performs a clean one-time restore when swimming back from the boundary band into the interior or rising well above the water surface).
-   - Hides legacy `Cand75EdgeMirror` / `EdgeMirror` skirt actors by default and continuously re-enforces hiding if anything (such as F8 DevAction #6 "Hide/Show Map Borders") attempts to unhide them, unless explicitly re-enabled by flag.
-   - Emits a single lightweight `LogSharkHydrator` activation log line per playable map with map name, bounds, source (`manifest` or `fallback`), band range, 2001 `d95`/`rho`, interior fog wall, and EdgeMirror actor status.
+   - Drives **only parameters that exist** on the existing cooked underwater dynamic material instances (`DevPPMid`, `ModMID`, `DevSFMid`, `DevScatMid`, and any active `APostProcessVolume` or player `UCameraComponent` underwater blendable — promoting leftover non-MID fog blendables in-place after `DevInit`) **plus** `MPC_DiveLight` (`AbyssStartM`, `AbyssGradStr`, `SurfFogK`) so maps with un-tuned abyss defaults (such as `L_RockGate`) match `L_TahitiIsland`'s near-field boundary murk.
+   - Caps clearer 2001 maps (`d95 > 8.25 m`) to `<= 8.25 m` and tightens down to `[7.0 m, 8.25 m]` against each map's measured hydrated terrain overhang past `PlayerBounds_Orig` (`ComputeEffectiveBoundaryWallM`), while keeping maps with `d95 <= 8.25 m` (including approved `L_TahitiIsland` `8.12 m` and `L_CaribicReef` `8.12 m`) unchanged.
+   - Leaves interior water (`t == 0`) completely untouched: does not modify any MID or MPC parameter while the camera is farther than the transition band from every boundary (performs a clean one-time restore when swimming back from the boundary band into the interior or rising well above the water surface).
+   - Hardened EdgeMirror hiding across both `AActor` and `UPrimitiveComponent` (including ISM/HISM, untagged components, post-hydration render-state refreshes via `OnWorldHydrated`, and streamed sublevels via `LevelAddedToWorld`), setting `SetActorHiddenInGame(true)`, `SetHiddenInGame(true, true)`, `SetVisibility(false, true)`, `SetCastShadow(false)`, and `MarkRenderStateDirty()`.
+   - Toggles split out-of-bounds coastal backdrop components (`SharkOobBackdrop`) hidden while submerged (`CamLoc.Z < WaterSurfaceZ - 35 cm`) and visible near/above water so floating boundary cliff slabs (such as `L_AfricaReef` `+Y`) never appear underwater while coastal vistas above water stay intact.
+   - Emits lightweight `LogSharkHydrator` activation, post-hydration, and tracked-MID summary logs per playable map.
 
-4. **Module Wiring (`SharkRuntimeHydratorModule.h/.cpp`)**
-   - Owns `FSharkBoundaryMurkController`, binds `FWorldDelegates::OnWorldPostActorTick`, notifies the controller from `OnWorldReady` (even if `retail_cache` is absent, via the compiled-in fallback bounds) and `HandleActorSpawned`, and cleans up all delegates on `ShutdownModule`.
+4. **Out-of-Bounds Coastal Backdrop Split (`SharkStaticMeshHydrator.h/.cpp`)**
+   - During parallel `gdt_terrain` hydration on the 16 playable maps (never menus/UI), preserves 100% of original triangles in the Chaos BVH collision mesh, while splitting triangles in non-ground coastal backdrop slots (`properties_stone*` / `properties_trees*`) whose centroid lies outside/within 50 cm of `PlayerBounds_Orig` and `MaxZ >= -100 cm` into a transient `UStaticMesh` attached as a `Movable`, `NoCollision`, `CastShadow=false` component tagged `SharkOobBackdrop`.
 
-5. **Unit Tests (`tests/murk_edges/`)**
-   - Committed the dependency-free Python reference implementation and 11-test `unittest` suite (`murk_blend.py`, `test_murk_blend.py`).
-   - Added a standalone C++17 unit test (`test_boundary_murk_math.cpp`) that compiles directly against `SharkBoundaryMurkMath.h` to verify Python parity, all 16 map presets, corner-diagonal continuity, and un-bypassability against combined visibility cheats.
+5. **Module Wiring (`SharkRuntimeHydratorModule.h/.cpp`)**
+   - Owns `FSharkBoundaryMurkController`, binds `FWorldDelegates::OnWorldPostActorTick` and `FWorldDelegates::LevelAddedToWorld`, passes manifest `MapPlayableBounds` into `FSharkStaticMeshHydrator`, invokes `BoundaryMurkController->OnWorldHydrated(World)` immediately after `SweepLoadedAssets()` and `RefreshWorldMeshComponents()`, forwards `HandleActorSpawned`, and cleans up all delegates on `ShutdownModule`.
+
+6. **Unit Tests (`tests/murk_edges/`)**
+   - Committed the dependency-free Python reference implementation and `unittest` suite (`murk_blend.py`, `test_murk_blend.py`), covering blend math, `ComputeEffectiveBoundaryWallM`, `MPC_DiveLight` abyss/surface fog channels, and out-of-bounds coastal backdrop classification.
+   - Standalone C++17 unit test (`test_boundary_murk_math.cpp`) compiles directly against `SharkBoundaryMurkMath.h` to verify Python parity, all 16 map presets, corner-diagonal continuity, `L_RockGate` wall-cap + MPC blending, `L_AfricaReef` OOB cliff classification, and un-bypassability against combined visibility cheats.
 
 ---
 
@@ -43,9 +48,11 @@ The implementation lives purely in C++ inside the `SharkRuntimeHydrator` plugin 
 | Modified | `project/Plugins/SharkRuntimeHydrator/Source/SharkRuntimeHydrator/Private/SharkHydratorManifest.cpp` | Parse `recipe_params.pb_world_xy` & `ue_map` from `hydrator_manifest.json` during manifest load. |
 | Added | `project/Plugins/SharkRuntimeHydrator/Source/SharkRuntimeHydrator/Private/SharkBoundaryMurkMath.h` | Pure, dependency-free C++ boundary-murk distance/smoothstep/floor math. |
 | Added | `project/Plugins/SharkRuntimeHydrator/Source/SharkRuntimeHydrator/Private/SharkBoundaryMurk.h` | `FSharkBoundaryMurkController` declaration and 16-map preset struct. |
-| Added | `project/Plugins/SharkRuntimeHydrator/Source/SharkRuntimeHydrator/Private/SharkBoundaryMurk.cpp` | `FSharkBoundaryMurkController` implementation, 16-map fallback & 2001 murk table, CVar/CLI flag, MID clamping, and EdgeMirror hiding. |
-| Modified | `project/Plugins/SharkRuntimeHydrator/Source/SharkRuntimeHydrator/Public/SharkRuntimeHydratorModule.h` | Own `TUniquePtr<FSharkBoundaryMurkController>` and `PostActorTickHandle`. |
-| Modified | `project/Plugins/SharkRuntimeHydrator/Source/SharkRuntimeHydrator/Private/SharkRuntimeHydratorModule.cpp` | Initialize/shutdown controller, bind `OnWorldPostActorTick`, forward `OnWorldReady` and `HandleActorSpawned`. |
+| Added | `project/Plugins/SharkRuntimeHydrator/Source/SharkRuntimeHydrator/Private/SharkBoundaryMurk.cpp` | `FSharkBoundaryMurkController` implementation, 16-map fallback & 2001/MPC table, CVar/CLI flag, MID+MPC clamping, overhang wall cap, hardened EdgeMirror hiding, and underwater OOB backdrop toggling. |
+| Modified | `project/Plugins/SharkRuntimeHydrator/Source/SharkRuntimeHydrator/Private/SharkStaticMeshHydrator.h` | Accept optional `MapPlayableBounds` for terrain hydration. |
+| Modified | `project/Plugins/SharkRuntimeHydrator/Source/SharkRuntimeHydrator/Private/SharkStaticMeshHydrator.cpp` | Split out-of-bounds `properties_stone*`/`properties_trees*` coastal backdrop tris into underwater-toggleable `SharkOobBackdrop` components while preserving full Chaos collision. |
+| Modified | `project/Plugins/SharkRuntimeHydrator/Source/SharkRuntimeHydrator/Public/SharkRuntimeHydratorModule.h` | Own `TUniquePtr<FSharkBoundaryMurkController>`, `PostActorTickHandle`, and `LevelAddedToWorldHandle`. |
+| Modified | `project/Plugins/SharkRuntimeHydrator/Source/SharkRuntimeHydrator/Private/SharkRuntimeHydratorModule.cpp` | Initialize/shutdown controller, bind `OnWorldPostActorTick` & `LevelAddedToWorld`, pass `MapPlayableBounds` to static mesh hydrator, call `OnWorldHydrated`, and forward `HandleActorSpawned`. |
 | Added | `tests/murk_edges/murk_blend.py` | Dependency-free Python reference blend math. |
 | Added | `tests/murk_edges/test_murk_blend.py` | 11 Python `unittest` tests for blend math invariants. |
 | Added | `tests/murk_edges/test_boundary_murk_math.cpp` | Standalone C++17 test suite directly validating `SharkBoundaryMurkMath.h`. |
@@ -99,17 +106,22 @@ With $\text{minHalf} = \frac{1}{2}\min(x_{\max} - x_{\min},\; y_{\max} - y_{\min
 
 Each tracked MID (`DevPPMid`, `ModMID`, `DevSFMid`, `DevScatMid`, plus any active underwater `APostProcessVolume` MID) is probed once via `GetScalarParameterValue`; only parameters that exist on that material are written:
 
-| Parameter | Polarity | Boundary Target ($t = 1$) | Driven MIDs (when present) |
+| Parameter | Polarity | Boundary Target ($t = 1$) | Driven Target (when present) |
 |---|---|---|---|
-| `FogEndM` | Distance | `OrigD95M * max(FogTurbidity, 0.2)` | `DevPPMid`, `ModMID`, `DevSFMid`, `DevScatMid` |
-| `FogTurbidity` | Density | `>= CanonicalTurbidity` | `DevPPMid`, `ModMID`, `DevSFMid`, `DevScatMid` |
+| `FogEndM` | Distance | `EffectiveWallM * max(FogTurbidity, 0.2)` | `DevPPMid`, `ModMID`, `DevSFMid`, `DevScatMid`, PPV/camera MIDs |
+| `FogTurbidity` | Density | `>= CanonicalTurbidity` | `DevPPMid`, `ModMID`, `DevSFMid`, `DevScatMid`, PPV/camera MIDs |
 | `FogStartM` | Distance | `min(1.5, 0.25 * OrigFogEndM)` (clamped `< FogEndM - 0.5`) | `DevPPMid`, `ModMID`, `DevSFMid` |
-| `FogRhoPerM` | Density | `OrigRho = fd / 15.0` m⁻¹ | `DevPPMid`, `ModMID`, `DevSFMid` |
-| `MurkPerM` | Density | `3.5 / OrigD95M` m⁻¹ | `DevPPMid`, `ModMID`, `DevSFMid` |
+| `FogRhoPerM` | Density | `sqrt(3) / EffectiveWallM` m⁻¹ | `DevPPMid`, `ModMID`, `DevSFMid` |
+| `MurkPerM` | Density | `3.5 / EffectiveWallM` m⁻¹ | `DevPPMid`, `ModMID`, `DevSFMid` |
 | `Replace` | Density | `1.0` (100% murk replacement) | `DevPPMid`, `ModMID` |
-| `EdgeDistM` | Distance | `OrigD95M` m | `DevPPMid`, `ModMID`, `DevSFMid` |
+| `EdgeDistM` | Distance | `EffectiveWallM` m | `DevPPMid`, `ModMID`, `DevSFMid` |
+| `AbyssStartM` | Distance | `0.0` m | `MPC_DiveLight` (`DevMPC`) |
+| `AbyssGradStr` | Density | `max(CanonAbyssGradStr, 1.65)` | `MPC_DiveLight` (`DevMPC`) |
+| `SurfFogK` | Density | `max(CanonSurfFogK, 0.15)` | `MPC_DiveLight` (`DevMPC`) |
 
-Preserving each map's `FogTurbidity` multiplier (notably `L_CaribicReef` at `1.9255` and `L_PalauReef` at `0.9682`) guarantees that `EffectiveFogWallM = FogEndM / max(FogTurbidity, 0.2)` equals `OrigD95M` accurately across `M_PP_Water_Stack`, `M_WaterSurface_Faithful`, and `M_PP_Scatter`.
+Where `EffectiveWallM = ComputeEffectiveBoundaryWallM(RawOrigD95M, MeasuredMinOpenOverhangM, 8.25, 7.0)` keeps maps with `RawOrigD95M <= 8.25 m` (including `L_TahitiIsland` `8.12 m` and `L_CaribicReef` `8.12 m`) unchanged, caps clearer 2001 maps (`RawOrigD95M > 8.25 m`) at `8.25 m`, and tightens further down to `[7.0 m, 8.25 m]` when hydrated terrain overhang past `PlayerBounds_Orig` is narrower than `8.25 m` (e.g. `L_RockGate` `6.95 m` overhang -> `7.00 m` wall).
+
+Preserving each map's `FogTurbidity` multiplier (notably `L_CaribicReef` at `1.9255` and `L_PalauReef` at `0.9682`) guarantees that `EffectiveFogWallM = FogEndM / max(FogTurbidity, 0.2)` equals `EffectiveWallM` accurately across `M_PP_Water_Faithful`, `M_WaterSurface_Faithful`, and `M_PP_Scatter`.
 
 ---
 
@@ -196,13 +208,39 @@ Excluded maps: `L_MainMenu` (`map_ui`), `L_SunkenCity` (cut/hidden map).
 
 ---
 
-## 8. Known Risks & Mitigations
+## 8. Follow-Up Review Fixes (`L_RockGate` & `L_AfricaReef`)
 
-- **Terrain Overhang Margin Past `PlayerBounds_Orig`**: Once `EdgeMirror_Skirt` is hidden, if any map's `SM_<Map>_Terrain` mesh terminates closer than `OrigD95M` (`7.42–12.99 m`) beyond `pb_world_xy`, a raw terrain cutoff could peek through at `d = 0` on flat headings.
-  - *Mitigation*: `OuterMarginCm = 200 cm` (2.0 m) already pulls full 2001 murk 2 m inward from `PlayerBounds_Orig`. During in-game verification across all 16 maps, if any specific map shows a tight terrain overhang, tighten `OuterMarginCm` (e.g. 300–400 cm) or add a per-map `MaxOrigWallM` cap in `GPlayableMapPresets`.
+### 8.1 Issue 1 — `L_RockGate` Clear Edge (and Clearer 2001 Maps)
+
+- **Observed**: At `(3332, 1695, -330)`, yaw `359` (`d = 101 cm` from `+X = 3433`, where `t == 1.0`), and earlier frames at `x = 3392` (`d = 41 cm`), the far ridge, fish, and reef remained nearly clear compared with approved `L_TahitiIsland` (`pos 212, 3955`, `d = 126 cm`) and `L_CaribicReef`.
+- **Root Causes**:
+  1. **Un-driven `MPC_DiveLight` (`AbyssStartM`, `AbyssGradStr`, `SurfFogK`)**: In `scripts/core_build/s2_test.py:6742-6758`, `L_TahitiIsland`, `L_CaribicReef`, `L_AfricaReef`, and `L_HawaiiWreck` all bake `AbyssStartM = 0.0 m` and `AbyssGradStr = 1.042..2.0`, whereas `L_RockGate` (along with `L_CubaCaves`, `L_PalauReef`, `L_AustraliaReef`, `L_FloridaPlatform`, `L_RhodosTemple`) stayed at the default `AbyssStartM = 14.0 m`, `AbyssGradStr = 0.75` (`divelight_g.py:84,100`). Because `SharkBoundaryMurk.cpp` did not drive `DevMPC` (`MPC_DiveLight`), RockGate's abyssal/atmospheric murk gradient never began until 14 m — past its entire `+X` terrain extent (`8.92 m` from camera).
+  2. **Unclamped `OrigD95M = 11.30 m` exceeding terrain overhang**: RockGate's 2001 `fd = 2.30` gave `OrigD95M = 11.30 m` (+39% farther than Tahiti's `8.12 m`, with `M_PP_Scatter` pre-fog blur not starting until `5.20 m` vs `2.20 m` on Tahiti), while `terrain_rock_gate` only overhangs `pb_world_xy` by `7.91 m` on `+X` and `6.95 m` on `-Y`. The same `d95 > 8.25 m` weakness affected 8 other maps (`L_HawaiiWreck` `12.99 m`, `L_MontereyReef` `11.55 m`, `L_CubaCaves` `11.30 m`, `L_CaliforniaBeach`/`L_PalauReef` `10.83 m`, `L_AfricaReef` `9.28 m`, `L_AjantaTemple` `8.96 m`, `L_FloridaPlatform` `8.66 m`).
+  3. **Non-MID PPV / Camera blendable hardening**: `RefreshTrackedMids` previously only checked `UMaterialInstanceDynamic` entries on `APostProcessVolume` and did not inspect `UCameraComponent::PostProcessSettings.WeightedBlendables` or promote active non-MID fog materials.
+- **General Fix**:
+  - Added `ComputeEffectiveBoundaryWallM(RawOrigD95M, MinOpenOverhangM, 8.25, 7.0)` in `SharkBoundaryMurkMath.h` and terrain overhang measurement (`MeasureTerrainOverhangBounds`) in `SharkBoundaryMurk.cpp`. Keeps approved `L_TahitiIsland` (`8.12 m`) and `L_CaribicReef` (`8.12 m`) unchanged, caps clearer 2001 maps at `8.25 m`, and tightens `L_RockGate` to `7.00 m` (with synchronized `FogEndM`, `FogRhoPerM`, `MurkPerM`, `EdgeDistM`, and `M_PP_Scatter` blur starting at `2.2 m`).
+  - Added `MPC_DiveLight` (`DevMPC`) tracking, snapshotting, blending (`AbyssStartM -> 0.0`, `AbyssGradStr -> >= 1.65`, `SurfFogK -> >= 0.15`), and clean interior restoration in `SharkBoundaryMurk.cpp`.
+  - Extended `RefreshTrackedMids` to inspect `UCameraComponent::PostProcessSettings.WeightedBlendables` and promote active non-MID fog blendables in-place after `DevInit`.
+
+### 8.2 Issue 2 — `L_AfricaReef` Floating Brown Slab + Thin Dark Vertical Line
+
+- **Observed**: At `(-1372, 3207, -95)`, yaw `91`, pitch `26` (`d = 154 cm` from `+Y = 3361`), a brown textured flat polygon floated in the upper-left viewport with a thin dark vertical line dropping from its lower corner to the seabed.
+- **Root Causes**:
+  1. **Floating brown slab = out-of-bounds coastal backdrop geometry in `SM_AfricaReef_Terrain` (`terrain_africa_reef.srmesh`, slots 30/31/32)**: In `hydrator_manifest.json:33339-33342, 36334-36336`, slots 30–32 are `M_properties_stone1`, `M_properties_trees2`, `M_properties_trees2a` (all flagged `slot_ground = false`). Their cliff faces sit at `x = -1296..-288, y = 3368..4080, z = -57..744` — starting only 7 cm past `+Y = 3361` and only ~1.82 m from the camera, with their bottom edge hanging at `z = -57` in mid-water and attenuated by `M_PP_Water_Faithful`'s upward Snell-disc fog reduction (`m *= lerp(1.0, 0.25, ...)`). Eight maps share these `properties_stone*`/`properties_trees*` coastal backdrop slots (0 on `L_TahitiIsland`).
+  2. **Thin dark sliver & EdgeMirror visibility lifecycle gap**: `SharkRuntimeHydratorModule::OnWorldReady` previously invoked `BoundaryMurkController->OnWorldReady` (hiding EdgeMirrors) *before* `SweepLoadedAssets()` hydrated `SM_*_EdgeMirror` and `RefreshWorldMeshComponents` recreated render states. Additionally, `SetActorEdgeMirrorHidden` did not call `PC->SetHiddenInGame(true, true)` or `PC->MarkRenderStateDirty()`, and `EnforceEdgeMirrorVisibility` only checked `!Actor->IsHidden()`, never component `IsVisible()` / `bHiddenInGame` or `TObjectIterator<UPrimitiveComponent>` (for ISM/HISM/child/untagged components).
+- **General Fix**:
+  - In `SharkStaticMeshHydrator.cpp`, split out-of-bounds `properties_stone*`/`properties_trees*` triangles (`SignedDistanceToEdge <= 50 cm` and `MaxZ >= -100 cm`) on the 16 playable maps into a transient `UStaticMesh` attached as a `Movable`, `NoCollision`, `CastShadow=false` component tagged `SharkOobBackdrop`, while keeping 100% of original triangles in the Chaos BVH collision mesh. `FSharkBoundaryMurkController` hides `SharkOobBackdrop` components while submerged (`CamLoc.Z < WaterSurfaceZ - 35 cm`) and shows them when near/above `WaterSurfaceZ`.
+  - Added `BoundaryMurkController->OnWorldHydrated(World)` after `SweepLoadedAssets()` + `RefreshWorldMeshComponents()`, bound `FWorldDelegates::LevelAddedToWorld`, and hardened EdgeMirror discovery & enforcement across both `AActor` and `UPrimitiveComponent` (`SetHiddenInGame`, `SetVisibility`, `SetCastShadow(false)`, `MarkRenderStateDirty`, plus periodic component re-verification).
+
+---
+
+## 9. Known Risks & Mitigations
+
+- **Terrain Overhang Margin Past `PlayerBounds_Orig`**: Once `EdgeMirror_Skirt` is hidden, if any map's `SM_<Map>_Terrain` mesh terminates closer than `RawOrigD95M` (`7.42–12.99 m`) beyond `pb_world_xy`, a raw terrain cutoff could peek through at `d = 0` on flat headings.
+  - *Mitigation*: `OuterMarginCm = 200 cm` (2.0 m) pulls full boundary murk 2 m inward from `PlayerBounds_Orig`, and `ComputeEffectiveBoundaryWallM` caps clearer 2001 maps at `<= 8.25 m` and tightens against measured hydrated terrain overhangs down to `7.0 m`.
 - **Small 40 m Maps (`L_CrackCanyon`, `L_RhodosTemple`, `L_TahitiIsland`)**: A fixed 22 m band would overlap the center.
   - *Mitigation*: `ComputeAdaptiveBandConfig` scales `InnerBandCm = clamp(0.65 * minHalf, 1200, 2200)`, preserving a 14–18 m untouched clear center even on the narrowest axis.
-- **High-Turbidity Maps (`L_CaribicReef` `1.9255`, `L_PalauReef` `0.9682`)**: Writing raw `OrigD95M` to `FogEndM` without scaling by `FogTurbidity` would distort the fog wall by nearly 2x.
-  - *Mitigation*: Target `FogEndM` is always scaled by `max(FogTurbidity, 0.2)` so `EffectiveFogWallM = FogEndM / max(FogTurbidity, 0.2)` matches `OrigD95M` exactly.
+- **High-Turbidity Maps (`L_CaribicReef` `1.9255`, `L_PalauReef` `0.9682`)**: Writing raw `EffectiveWallM` to `FogEndM` without scaling by `FogTurbidity` would distort the fog wall by nearly 2x.
+  - *Mitigation*: Target `FogEndM` is always scaled by `max(FogTurbidity, 0.2)` so `EffectiveFogWallM = FogEndM / max(FogTurbidity, 0.2)` matches `EffectiveWallM` exactly.
 - **Water Surface Underside (`M_WaterSurface_Faithful`) & Pre-Fog Blur (`M_PP_Scatter`)**: Clamping only `DevPPMid` could leave a bright water-ceiling silhouette or misaligned blur band.
-  - *Mitigation*: `DevPPMid`, `ModMID`, `DevSFMid`, and `DevScatMid` are all updated together in `OnWorldPostActorTick`, and `FogStartM` is clamped `< FogEndM - 0.5` so HLSL `smoothstep(FgS, FgE, ...)` never degenerates.
+  - *Mitigation*: `DevPPMid`, `ModMID`, `DevSFMid`, `DevScatMid`, any PPV/camera fog MID, and `MPC_DiveLight` (`DevMPC`) are all updated together in `OnWorldPostActorTick`, and `FogStartM` is clamped `< FogEndM - 0.5` so HLSL `smoothstep(FgS, FgE, ...)` never degenerates.

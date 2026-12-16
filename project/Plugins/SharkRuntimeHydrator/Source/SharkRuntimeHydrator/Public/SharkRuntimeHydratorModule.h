@@ -7,6 +7,7 @@
 #include "Modules/ModuleManager.h"
 #include "SharkHydratorTypes.h"
 
+class ULevel;
 class UWorld;
 class UObject;
 class UTexture2D;
@@ -48,6 +49,7 @@ private:
 	void HandlePreLoadMap(const FString& MapName);
 	void HandlePostLoadMapWithWorld(UWorld* LoadedWorld);
 	void HandlePostWorldInitialization(UWorld* World, const UWorld::InitializationValues IVS);
+	void HandleLevelAddedToWorld(ULevel* Level, UWorld* World);
 	void HandleWorldPostActorTick(UWorld* World, ELevelTick TickType, float DeltaSeconds);
 	void HandleActorSpawned(AActor* SpawnedActor);
 	void FlushPendingTextureBatch(bool bIncludeAllLoadedTextures = false);
@@ -91,6 +93,7 @@ private:
 	FDelegateHandle PreLoadMapHandle;
 	FDelegateHandle PostLoadMapHandle;
 	FDelegateHandle PostWorldInitHandle;
+	FDelegateHandle LevelAddedToWorldHandle;
 	FDelegateHandle PostActorTickHandle;
 	FDelegateHandle OnViewportRenderedHandle;
 	FTSTicker::FDelegateHandle ScreenshotTickerHandle;

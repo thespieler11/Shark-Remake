@@ -183,6 +183,8 @@ void FSharkRuntimeHydratorModule::StartupModule()
 		this, &FSharkRuntimeHydratorModule::HandlePostLoadMapWithWorld);
 	PostWorldInitHandle = FWorldDelegates::OnPostWorldInitialization.AddRaw(
 		this, &FSharkRuntimeHydratorModule::HandlePostWorldInitialization);
+	LevelAddedToWorldHandle = FWorldDelegates::LevelAddedToWorld.AddRaw(
+		this, &FSharkRuntimeHydratorModule::HandleLevelAddedToWorld);
 	PostActorTickHandle = FWorldDelegates::OnWorldPostActorTick.AddRaw(
 		this, &FSharkRuntimeHydratorModule::HandleWorldPostActorTick);
 
@@ -246,6 +248,11 @@ void FSharkRuntimeHydratorModule::ShutdownModule()
 		FWorldDelegates::OnPostWorldInitialization.Remove(PostWorldInitHandle);
 		PostWorldInitHandle.Reset();
 	}
+	if (LevelAddedToWorldHandle.IsValid())
+	{
+		FWorldDelegates::LevelAddedToWorld.Remove(LevelAddedToWorldHandle);
+		LevelAddedToWorldHandle.Reset();
+	}
 	if (PostActorTickHandle.IsValid())
 	{
 		FWorldDelegates::OnWorldPostActorTick.Remove(PostActorTickHandle);
@@ -260,6 +267,8 @@ void FSharkRuntimeHydratorModule::ShutdownModule()
 		BoundaryMurkController->Shutdown();
 		BoundaryMurkController.Reset();
 	}
+
+	FSharkStaticMeshHydrator::ClearOobBackdropMeshCache();
 
 	if (AchievementManager.IsValid())
 	{
@@ -460,7 +469,7 @@ bool FSharkRuntimeHydratorModule::HydrateObjectIfNeeded(UObject* Object)
 		{
 			if (const FSharkStaticMeshManifestEntry* Entry = Manifest->FindStaticMesh(PackagePath))
 			{
-				if (FSharkStaticMeshHydrator::HydrateStaticMesh(StaticMesh, *Entry, RetailCacheDir))
+				if (FSharkStaticMeshHydrator::HydrateStaticMesh(StaticMesh, *Entry, RetailCacheDir, &Manifest->GetMapPlayableBounds()))
 				{
 					HydratedObjects.Add(ObjKey);
 					++Stats.StaticMeshesHydrated;
@@ -705,7 +714,7 @@ void FSharkRuntimeHydratorModule::FlushPendingStaticMeshBatch(bool bIncludeAllLo
 	TGuardValue<bool> ReentrancyGuard(bIsHydrating, true);
 	TArray<UStaticMesh*> Succeeded;
 	TArray<UStaticMesh*> Failed;
-	FSharkStaticMeshHydrator::HydrateStaticMeshesBatch(BatchItems, RetailCacheDir, Succeeded, Failed);
+	FSharkStaticMeshHydrator::HydrateStaticMeshesBatch(BatchItems, RetailCacheDir, Succeeded, Failed, &Manifest->GetMapPlayableBounds());
 
 	for (UStaticMesh* Mesh : Succeeded)
 	{
@@ -865,6 +874,13 @@ void FSharkRuntimeHydratorModule::OnWorldReady(UWorld* World)
 	const int32 RebuiltHisms = FSharkStaticMeshHydrator::RefreshWorldMeshComponents(World, ManifestStaticMeshPkgs);
 	Stats.HISMComponentsRebuilt += RebuiltHisms;
 
+	// 2b. Re-sync boundary murk controller AFTER hydration & RefreshWorldMeshComponents recreate render states
+	//     (guarantees EdgeMirror skirts remain hidden, discovers SharkOobBackdrop components, and measures terrain overhangs).
+	if (BoundaryMurkController.IsValid())
+	{
+		BoundaryMurkController->OnWorldHydrated(World);
+	}
+
 	// 3. Hydrate Blueprint HUD/GameMode text properties in this world + hook future actor spawns (e.g. PlayerController->SpawnHUD).
 	if (TextHydrator.IsValid() && TextHydrator->HasLoadedTables())
 	{
@@ -899,6 +915,14 @@ void FSharkRuntimeHydratorModule::HandlePostWorldInitialization(UWorld* World, c
 	if (IsValid(World) && World->IsGameWorld())
 	{
 		OnWorldReady(World);
+	}
+}
+
+void FSharkRuntimeHydratorModule::HandleLevelAddedToWorld(ULevel* Level, UWorld* World)
+{
+	if (IsValid(World) && World->IsGameWorld() && BoundaryMurkController.IsValid())
+	{
+		BoundaryMurkController->OnLevelAddedToWorld(World);
 	}
 }
 

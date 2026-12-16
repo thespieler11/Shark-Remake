@@ -1,19 +1,26 @@
 #include "SharkStaticMeshHydrator.h"
+#include "SharkBoundaryMurk.h"
+#include "SharkBoundaryMurkMath.h"
 #include "SharkHydratorManifest.h"
 
 #include "Async/ParallelFor.h"
 #include "Chaos/TriangleMeshImplicitObject.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "HAL/PlatformTime.h"
+#include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "RenderingThread.h"
 #include "StaticMeshResources.h"
+#include "UObject/ObjectKey.h"
+#include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectIterator.h"
 
 namespace
@@ -215,6 +222,192 @@ namespace
 		}
 	}
 
+	static FName GetOobBackdropTag()
+	{
+		static const FName Tag(TEXT("SharkOobBackdrop"));
+		return Tag;
+	}
+
+	struct FOobBackdropEntry
+	{
+		TWeakObjectPtr<UStaticMesh> SourceMesh;
+		TStrongObjectPtr<UStaticMesh> BackdropMesh;
+	};
+
+	// GameThread-only map from hydrated terrain UStaticMesh -> transient out-of-bounds coastal backdrop UStaticMesh.
+	// Uses TStrongObjectPtr while SourceMesh is alive, and prunes whenever SourceMesh is GC'd on map unload.
+	static TMap<FObjectKey, FOobBackdropEntry>& GetOobBackdropMeshMap()
+	{
+		static TMap<FObjectKey, FOobBackdropEntry> Map;
+		return Map;
+	}
+
+	static void PruneStaleOobBackdropMeshes()
+	{
+		TMap<FObjectKey, FOobBackdropEntry>& BackdropMap = GetOobBackdropMeshMap();
+		for (auto It = BackdropMap.CreateIterator(); It; ++It)
+		{
+			if (!It.Value().SourceMesh.IsValid() || !It.Value().BackdropMesh.IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	static bool IsCoastalBackdropMaterialName(const FString& MatName)
+	{
+		return MatName.Contains(TEXT("properties_stone"), ESearchCase::IgnoreCase)
+			|| MatName.Contains(TEXT("properties_trees"), ESearchCase::IgnoreCase);
+	}
+
+	static bool ResolveTerrainPlayableBounds(
+		const FSharkStaticMeshManifestEntry* Entry,
+		const TMap<FName, FBox2D>* MapPlayableBounds,
+		SharkMurk::FPlayableBounds2D& OutBounds)
+	{
+		if (!Entry || !Entry->Recipe.Equals(TEXT("gdt_terrain"), ESearchCase::IgnoreCase))
+		{
+			return false;
+		}
+
+		FString MapName;
+		const FString PkgStr = Entry->PackagePath.ToString();
+		const int32 LevelsIdx = PkgStr.Find(TEXT("/Levels/"), ESearchCase::IgnoreCase);
+		if (LevelsIdx != INDEX_NONE)
+		{
+			const int32 StartIdx = LevelsIdx + 8;
+			const int32 EndIdx = PkgStr.Find(TEXT("/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, StartIdx);
+			const FString Segment = (EndIdx != INDEX_NONE) ? PkgStr.Mid(StartIdx, EndIdx - StartIdx) : PkgStr.Mid(StartIdx);
+			if (!Segment.IsEmpty())
+			{
+				MapName = FString::Printf(TEXT("L_%s"), *Segment);
+			}
+		}
+
+		const FSharkBoundaryMurkController::FPlayableMapPreset* Preset =
+			MapName.IsEmpty() ? nullptr : FSharkBoundaryMurkController::FindPlayableMapPreset(MapName);
+
+		if (!Preset)
+		{
+			FString ShortName = FSharkHydratorManifest::ExtractAssetName(PkgStr).ToString();
+			if (ShortName.StartsWith(TEXT("SM_"), ESearchCase::IgnoreCase)
+				&& ShortName.EndsWith(TEXT("_Terrain"), ESearchCase::IgnoreCase)
+				&& ShortName.Len() > 11)
+			{
+				const FString Mid = ShortName.Mid(3, ShortName.Len() - 11);
+				MapName = FString::Printf(TEXT("L_%s"), *Mid);
+				Preset = FSharkBoundaryMurkController::FindPlayableMapPreset(MapName);
+			}
+		}
+
+		// Strictly skip non-playable maps (L_MainMenu, L_SunkenCity, unknown).
+		if (!Preset)
+		{
+			return false;
+		}
+
+		if (MapPlayableBounds)
+		{
+			if (const FBox2D* Box = MapPlayableBounds->Find(FName(Preset->MapName)))
+			{
+				SharkMurk::FPlayableBounds2D Candidate;
+				Candidate.MinX = Box->Min.X;
+				Candidate.MaxX = Box->Max.X;
+				Candidate.MinY = Box->Min.Y;
+				Candidate.MaxY = Box->Max.Y;
+				if (Candidate.IsValid())
+				{
+					OutBounds = Candidate;
+					return true;
+				}
+			}
+		}
+
+		OutBounds.MinX = Preset->FallbackMinX;
+		OutBounds.MaxX = Preset->FallbackMaxX;
+		OutBounds.MinY = Preset->FallbackMinY;
+		OutBounds.MaxY = Preset->FallbackMaxY;
+		return OutBounds.IsValid();
+	}
+
+	static void EnsureOobBackdropAttachment(UStaticMeshComponent* TerrainComp)
+	{
+		if (!IsValid(TerrainComp) || TerrainComp->IsTemplate() || !TerrainComp->IsRegistered())
+		{
+			return;
+		}
+		if (TerrainComp->IsA<UInstancedStaticMeshComponent>() || TerrainComp->ComponentHasTag(GetOobBackdropTag()))
+		{
+			return;
+		}
+
+		UStaticMesh* TerrainMesh = TerrainComp->GetStaticMesh();
+		if (!IsValid(TerrainMesh))
+		{
+			return;
+		}
+
+		TMap<FObjectKey, FOobBackdropEntry>& BackdropMap = GetOobBackdropMeshMap();
+		const FOobBackdropEntry* FoundEntry = BackdropMap.Find(FObjectKey(TerrainMesh));
+		if (!FoundEntry)
+		{
+			return;
+		}
+		UStaticMesh* BackdropMesh = FoundEntry->BackdropMesh.Get();
+		if (!IsValid(BackdropMesh))
+		{
+			BackdropMap.Remove(FObjectKey(TerrainMesh));
+			return;
+		}
+
+		AActor* Owner = TerrainComp->GetOwner();
+		if (!IsValid(Owner) || !IsValid(TerrainComp->GetWorld()))
+		{
+			return;
+		}
+
+		// Idempotent check: avoid creating duplicate backdrop components on the same actor.
+		TInlineComponentArray<UStaticMeshComponent*> ExistingComps;
+		Owner->GetComponents<UStaticMeshComponent>(ExistingComps);
+		for (UStaticMeshComponent* Existing : ExistingComps)
+		{
+			if (IsValid(Existing) && Existing->ComponentHasTag(GetOobBackdropTag()) && Existing->GetStaticMesh() == BackdropMesh)
+			{
+				return;
+			}
+		}
+
+		UStaticMeshComponent* BackdropComp = NewObject<UStaticMeshComponent>(Owner, NAME_None, RF_Transient);
+		if (!IsValid(BackdropComp))
+		{
+			return;
+		}
+
+		BackdropComp->SetStaticMesh(BackdropMesh);
+		const int32 NumMats = TerrainComp->GetNumMaterials();
+		for (int32 MatIdx = 0; MatIdx < NumMats; ++MatIdx)
+		{
+			if (UMaterialInterface* Mat = TerrainComp->GetMaterial(MatIdx))
+			{
+				if (Mat != BackdropMesh->GetMaterial(MatIdx))
+				{
+					BackdropComp->SetMaterial(MatIdx, Mat);
+				}
+			}
+		}
+
+		BackdropComp->SetMobility(EComponentMobility::Movable);
+		BackdropComp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		BackdropComp->SetCastShadow(false);
+		BackdropComp->bAffectDistanceFieldLighting = false;
+		BackdropComp->ComponentTags.Add(GetOobBackdropTag());
+		// Start hidden underwater; FSharkBoundaryMurkController shows it whenever the camera is near/above WaterSurfaceZ.
+		BackdropComp->SetHiddenInGame(true);
+		BackdropComp->SetVisibility(false, false);
+		BackdropComp->SetupAttachment(TerrainComp);
+		BackdropComp->RegisterComponent();
+	}
+
 	struct FSharkStaticMeshJob
 	{
 		UStaticMesh* StaticMesh = nullptr;
@@ -225,9 +418,14 @@ namespace
 		int32 MaxMaterialSlot = 0;
 		bool bHasExistingCollisionFlag = false;
 		TEnumAsByte<ECollisionTraceFlag> ExistingCollisionFlag = CTF_UseDefault;
+		bool bFilterOobBackdrop = false;
+		SharkMurk::FPlayableBounds2D PlayableBounds;
+		TArray<bool> BackdropMaterialSlots;
 
 		// Built completely off-thread in ParallelFor.
 		TUniquePtr<FStaticMeshRenderData> RenderData;
+		TUniquePtr<FStaticMeshRenderData> OobBackdropRenderData;
+		int32 OobBackdropTriCount = 0;
 		Chaos::FTriangleMeshImplicitObjectPtr RuntimeTriMesh;
 		bool bComplexCollisionFlag = false;
 		bool bSuccess = false;
@@ -330,58 +528,15 @@ namespace
 		}
 		const FBoxSphereBounds Bounds(VertexBox);
 
-		TUniquePtr<FStaticMeshRenderData> RenderData = MakeUnique<FStaticMeshRenderData>();
-		RenderData->AllocateLODResources(1);
-
-		FStaticMeshLODResources& LOD = RenderData->LODResources[0];
-		LOD.bBuffersInlined = true;
-		LOD.bIsOptionalLOD = false;
-		LOD.MaxDeviation = 0.0f;
-		LOD.bHasDepthOnlyIndices = false;
-		LOD.bHasReversedIndices = false;
-		LOD.bHasReversedDepthOnlyIndices = false;
-		LOD.bHasWireframeIndices = false;
-
-		LOD.VertexBuffers.PositionVertexBuffer.Init(Positions, /*bInNeedsCPUAccess=*/true);
-
-		const uint32 NumTexCoords = bHasUV1 ? 2u : 1u;
-		LOD.VertexBuffers.StaticMeshVertexBuffer.SetUseFullPrecisionUVs(true);
-		LOD.VertexBuffers.StaticMeshVertexBuffer.SetUseHighPrecisionTangentBasis(false);
-		LOD.VertexBuffers.StaticMeshVertexBuffer.Init(Header.VertexCount, NumTexCoords, /*bNeedsCPUAccess=*/true);
-
-		for (uint32 v = 0; v < Header.VertexCount; ++v)
-		{
-			FVector3f TanX, TanY, TanZ;
-			BuildSafeTangentBasis(Normals[v], Tangents[v], TanX, TanY, TanZ);
-			LOD.VertexBuffers.StaticMeshVertexBuffer.SetVertexTangents(v, TanX, TanY, TanZ);
-			LOD.VertexBuffers.StaticMeshVertexBuffer.SetVertexUV(v, 0, UV0[v]);
-			if (bHasUV1)
-			{
-				LOD.VertexBuffers.StaticMeshVertexBuffer.SetVertexUV(v, 1, UV1[v]);
-			}
-		}
-
-		if (bHasColors)
-		{
-			LOD.bHasColorVertexData = true;
-			LOD.VertexBuffers.ColorVertexBuffer.InitFromColorArray(Colors.GetData(), Header.VertexCount, sizeof(FColor), /*bNeedsCPUAccess=*/true);
-		}
-		else
-		{
-			LOD.bHasColorVertexData = false;
-		}
-
-		LOD.IndexBuffer.TrySetAllowCPUAccess(true);
-		LOD.IndexBuffer.SetIndices(Indices, EIndexBufferStride::AutoDetect);
-
-		LOD.Sections.Reset(Sections.Num());
+		FStaticMeshSectionArray OriginalSections;
+		OriginalSections.Reserve(Sections.Num());
 		for (const FSrm1Section& SrcSec : Sections)
 		{
 			if (SrcSec.NumTriangles == 0 || SrcSec.FirstIndex + SrcSec.NumTriangles * 3u > Header.IndexCount)
 			{
 				continue;
 			}
-			FStaticMeshSection& DstSec = LOD.Sections.AddDefaulted_GetRef();
+			FStaticMeshSection& DstSec = OriginalSections.AddDefaulted_GetRef();
 			DstSec.MaterialIndex = FMath::Clamp<int32>(static_cast<int32>(SrcSec.MaterialIndex), 0, Job.MaxMaterialSlot);
 			DstSec.FirstIndex = SrcSec.FirstIndex;
 			DstSec.NumTriangles = SrcSec.NumTriangles;
@@ -394,9 +549,9 @@ namespace
 			DstSec.bAffectDistanceFieldLighting = true;
 		}
 
-		if (LOD.Sections.Num() == 0)
+		if (OriginalSections.Num() == 0)
 		{
-			FStaticMeshSection& DstSec = LOD.Sections.AddDefaulted_GetRef();
+			FStaticMeshSection& DstSec = OriginalSections.AddDefaulted_GetRef();
 			DstSec.MaterialIndex = 0;
 			DstSec.FirstIndex = 0;
 			DstSec.NumTriangles = Header.IndexCount / 3u;
@@ -407,24 +562,7 @@ namespace
 			DstSec.bVisibleInRayTracing = true;
 		}
 
-		// Critical in UE 5.8 (StaticMesh.cpp:3000): GetFirstValidLODIdx skips any LOD with BuffersSize == 0!
-		LOD.BuffersSize =
-			static_cast<uint32>(LOD.VertexBuffers.PositionVertexBuffer.GetAllocatedSize()) +
-			static_cast<uint32>(LOD.VertexBuffers.StaticMeshVertexBuffer.GetResourceSize()) +
-			static_cast<uint32>(LOD.VertexBuffers.ColorVertexBuffer.GetAllocatedSize()) +
-			static_cast<uint32>(LOD.IndexBuffer.GetAllocatedSize());
-		if (LOD.BuffersSize == 0)
-		{
-			LOD.BuffersSize = 1;
-		}
-
-		LOD.SourceMeshBounds = Bounds;
-		RenderData->Bounds = Bounds;
-		RenderData->NumInlinedLODs = 1;
-		RenderData->CurrentFirstLODIdx = 0;
-		RenderData->ScreenSize[0].Default = 1.0f;
-
-		// Determine effective collision trace flag and cook Chaos BVH trimesh right here on the worker thread!
+		// Determine effective collision trace flag and cook Chaos BVH trimesh from ALL original geometry!
 		TEnumAsByte<ECollisionTraceFlag> EffectiveFlag = Job.bHasExistingCollisionFlag
 			? Job.ExistingCollisionFlag
 			: TEnumAsByte<ECollisionTraceFlag>(CTF_UseDefault);
@@ -439,15 +577,231 @@ namespace
 
 		if (EffectiveFlag != CTF_UseSimpleAsComplex)
 		{
-			Job.RuntimeTriMesh = BuildRuntimeChaosTriMesh(Positions, Indices, LOD.Sections);
+			Job.RuntimeTriMesh = BuildRuntimeChaosTriMesh(Positions, Indices, OriginalSections);
 		}
 
-		Job.RenderData = MoveTemp(RenderData);
+		auto BuildRenderData = [&](
+			const TArray<uint32>& InIndices,
+			const FStaticMeshSectionArray& InSections,
+			const FBoxSphereBounds& InBounds,
+			bool bEnableCollisionAndShadows) -> TUniquePtr<FStaticMeshRenderData>
+		{
+			TUniquePtr<FStaticMeshRenderData> RD = MakeUnique<FStaticMeshRenderData>();
+			RD->AllocateLODResources(1);
+
+			FStaticMeshLODResources& LOD = RD->LODResources[0];
+			LOD.bBuffersInlined = true;
+			LOD.bIsOptionalLOD = false;
+			LOD.MaxDeviation = 0.0f;
+			LOD.bHasDepthOnlyIndices = false;
+			LOD.bHasReversedIndices = false;
+			LOD.bHasReversedDepthOnlyIndices = false;
+			LOD.bHasWireframeIndices = false;
+
+			LOD.VertexBuffers.PositionVertexBuffer.Init(Positions, /*bInNeedsCPUAccess=*/true);
+
+			const uint32 NumTexCoords = bHasUV1 ? 2u : 1u;
+			LOD.VertexBuffers.StaticMeshVertexBuffer.SetUseFullPrecisionUVs(true);
+			LOD.VertexBuffers.StaticMeshVertexBuffer.SetUseHighPrecisionTangentBasis(false);
+			LOD.VertexBuffers.StaticMeshVertexBuffer.Init(Header.VertexCount, NumTexCoords, /*bNeedsCPUAccess=*/true);
+
+			for (uint32 v = 0; v < Header.VertexCount; ++v)
+			{
+				FVector3f TanX, TanY, TanZ;
+				BuildSafeTangentBasis(Normals[v], Tangents[v], TanX, TanY, TanZ);
+				LOD.VertexBuffers.StaticMeshVertexBuffer.SetVertexTangents(v, TanX, TanY, TanZ);
+				LOD.VertexBuffers.StaticMeshVertexBuffer.SetVertexUV(v, 0, UV0[v]);
+				if (bHasUV1)
+				{
+					LOD.VertexBuffers.StaticMeshVertexBuffer.SetVertexUV(v, 1, UV1[v]);
+				}
+			}
+
+			if (bHasColors)
+			{
+				LOD.bHasColorVertexData = true;
+				LOD.VertexBuffers.ColorVertexBuffer.InitFromColorArray(Colors.GetData(), Header.VertexCount, sizeof(FColor), /*bNeedsCPUAccess=*/true);
+			}
+			else
+			{
+				LOD.bHasColorVertexData = false;
+			}
+
+			LOD.IndexBuffer.TrySetAllowCPUAccess(true);
+			LOD.IndexBuffer.SetIndices(InIndices, EIndexBufferStride::AutoDetect);
+
+			LOD.Sections = InSections;
+			if (!bEnableCollisionAndShadows)
+			{
+				for (FStaticMeshSection& Sec : LOD.Sections)
+				{
+					Sec.bEnableCollision = false;
+					Sec.bCastShadow = false;
+					Sec.bAffectDistanceFieldLighting = false;
+				}
+			}
+
+			// Critical in UE 5.8 (StaticMesh.cpp:3000): GetFirstValidLODIdx skips any LOD with BuffersSize == 0!
+			LOD.BuffersSize =
+				static_cast<uint32>(LOD.VertexBuffers.PositionVertexBuffer.GetAllocatedSize()) +
+				static_cast<uint32>(LOD.VertexBuffers.StaticMeshVertexBuffer.GetResourceSize()) +
+				static_cast<uint32>(LOD.VertexBuffers.ColorVertexBuffer.GetAllocatedSize()) +
+				static_cast<uint32>(LOD.IndexBuffer.GetAllocatedSize());
+			if (LOD.BuffersSize == 0)
+			{
+				LOD.BuffersSize = 1;
+			}
+
+			LOD.SourceMeshBounds = InBounds;
+			RD->Bounds = InBounds;
+			RD->NumInlinedLODs = 1;
+			RD->CurrentFirstLODIdx = 0;
+			RD->ScreenSize[0].Default = 1.0f;
+			return RD;
+		};
+
+		// Optionally split out-of-bounds coastal backdrop cliff/tree triangles (properties_stone* / properties_trees*)
+		// so they can be hidden underwater (preventing floating brown cliff slabs near map edges such as L_AfricaReef +Y)
+		// while remaining visible from above water and keeping full collision intact.
+		bool bDidSplitOobBackdrop = false;
+		if (Job.bFilterOobBackdrop && Job.PlayableBounds.IsValid())
+		{
+			TArray<uint32> MainIndices;
+			TArray<uint32> OobIndices;
+			MainIndices.Reserve(Indices.Num());
+
+			FStaticMeshSectionArray MainSections;
+			FStaticMeshSectionArray OobSections;
+			FBox3d MainBox(ForceInit);
+			FBox3d OobBox(ForceInit);
+
+			for (const FStaticMeshSection& SrcSec : OriginalSections)
+			{
+				const bool bIsBackdropSlot =
+					Job.BackdropMaterialSlots.IsValidIndex(SrcSec.MaterialIndex)
+					&& Job.BackdropMaterialSlots[SrcSec.MaterialIndex];
+
+				const uint32 EndIdx = FMath::Min<uint32>(SrcSec.FirstIndex + SrcSec.NumTriangles * 3u, static_cast<uint32>(Indices.Num()));
+				if (!bIsBackdropSlot)
+				{
+					FStaticMeshSection NewSec = SrcSec;
+					NewSec.FirstIndex = static_cast<uint32>(MainIndices.Num());
+					uint32 AddedTris = 0;
+					for (uint32 k = SrcSec.FirstIndex; k + 2u < EndIdx; k += 3u)
+					{
+						const uint32 i0 = Indices[k + 0u];
+						const uint32 i1 = Indices[k + 1u];
+						const uint32 i2 = Indices[k + 2u];
+						MainIndices.Add(i0);
+						MainIndices.Add(i1);
+						MainIndices.Add(i2);
+						if (i0 < Header.VertexCount) MainBox += FVector(Positions[i0]);
+						if (i1 < Header.VertexCount) MainBox += FVector(Positions[i1]);
+						if (i2 < Header.VertexCount) MainBox += FVector(Positions[i2]);
+						++AddedTris;
+					}
+					if (AddedTris > 0)
+					{
+						NewSec.NumTriangles = AddedTris;
+						MainSections.Add(NewSec);
+					}
+					continue;
+				}
+
+				const uint32 MainStart = static_cast<uint32>(MainIndices.Num());
+				const uint32 OobStart = static_cast<uint32>(OobIndices.Num());
+				uint32 MainTris = 0, OobTris = 0;
+				uint32 MainMinV = MAX_uint32, MainMaxV = 0;
+				uint32 OobMinV = MAX_uint32, OobMaxV = 0;
+
+				for (uint32 k = SrcSec.FirstIndex; k + 2u < EndIdx; k += 3u)
+				{
+					const uint32 i0 = Indices[k + 0u];
+					const uint32 i1 = Indices[k + 1u];
+					const uint32 i2 = Indices[k + 2u];
+					bool bSendToOob = false;
+					if (i0 < Header.VertexCount && i1 < Header.VertexCount && i2 < Header.VertexCount)
+					{
+						const FVector3f& P0 = Positions[i0];
+						const FVector3f& P1 = Positions[i1];
+						const FVector3f& P2 = Positions[i2];
+						const double Cx = (static_cast<double>(P0.X) + static_cast<double>(P1.X) + static_cast<double>(P2.X)) / 3.0;
+						const double Cy = (static_cast<double>(P0.Y) + static_cast<double>(P1.Y) + static_cast<double>(P2.Y)) / 3.0;
+						const double MaxZ = FMath::Max3(static_cast<double>(P0.Z), static_cast<double>(P1.Z), static_cast<double>(P2.Z));
+						bSendToOob = SharkMurk::IsOutOfBoundsCoastalBackdropTriangle(Cx, Cy, MaxZ, Job.PlayableBounds);
+					}
+
+					if (bSendToOob)
+					{
+						OobIndices.Add(i0);
+						OobIndices.Add(i1);
+						OobIndices.Add(i2);
+						OobMinV = FMath::Min(OobMinV, FMath::Min3(i0, i1, i2));
+						OobMaxV = FMath::Max(OobMaxV, FMath::Max3(i0, i1, i2));
+						OobBox += FVector(Positions[i0]);
+						OobBox += FVector(Positions[i1]);
+						OobBox += FVector(Positions[i2]);
+						++OobTris;
+					}
+					else
+					{
+						MainIndices.Add(i0);
+						MainIndices.Add(i1);
+						MainIndices.Add(i2);
+						MainMinV = FMath::Min(MainMinV, FMath::Min3(i0, i1, i2));
+						MainMaxV = FMath::Max(MainMaxV, FMath::Max3(i0, i1, i2));
+						if (i0 < Header.VertexCount) MainBox += FVector(Positions[i0]);
+						if (i1 < Header.VertexCount) MainBox += FVector(Positions[i1]);
+						if (i2 < Header.VertexCount) MainBox += FVector(Positions[i2]);
+						++MainTris;
+					}
+				}
+
+				if (MainTris > 0)
+				{
+					FStaticMeshSection MainSec = SrcSec;
+					MainSec.FirstIndex = MainStart;
+					MainSec.NumTriangles = MainTris;
+					MainSec.MinVertexIndex = FMath::Min(MainMinV, Header.VertexCount - 1u);
+					MainSec.MaxVertexIndex = FMath::Min(MainMaxV, Header.VertexCount - 1u);
+					MainSections.Add(MainSec);
+				}
+				if (OobTris > 0)
+				{
+					FStaticMeshSection OobSec = SrcSec;
+					OobSec.FirstIndex = OobStart;
+					OobSec.NumTriangles = OobTris;
+					OobSec.MinVertexIndex = FMath::Min(OobMinV, Header.VertexCount - 1u);
+					OobSec.MaxVertexIndex = FMath::Min(OobMaxV, Header.VertexCount - 1u);
+					OobSections.Add(OobSec);
+				}
+			}
+
+			if (OobIndices.Num() >= 3 && MainIndices.Num() >= 3 && OobSections.Num() > 0 && MainSections.Num() > 0)
+			{
+				const FBoxSphereBounds MainBounds(MainBox.IsValid ? MainBox : VertexBox);
+				const FBoxSphereBounds OobBounds(OobBox.IsValid ? OobBox : VertexBox);
+				Job.RenderData = BuildRenderData(MainIndices, MainSections, MainBounds, /*bEnableCollisionAndShadows=*/true);
+				Job.OobBackdropRenderData = BuildRenderData(OobIndices, OobSections, OobBounds, /*bEnableCollisionAndShadows=*/false);
+				Job.OobBackdropTriCount = OobIndices.Num() / 3;
+				bDidSplitOobBackdrop = true;
+			}
+		}
+
+		if (!bDidSplitOobBackdrop)
+		{
+			Job.RenderData = BuildRenderData(Indices, OriginalSections, Bounds, /*bEnableCollisionAndShadows=*/true);
+		}
+
 		Job.bSuccess = true;
 	}
 }
 
-bool FSharkStaticMeshHydrator::HydrateStaticMesh(UStaticMesh* StaticMesh, const FSharkStaticMeshManifestEntry& Entry, const FString& RetailCacheDir)
+bool FSharkStaticMeshHydrator::HydrateStaticMesh(
+	UStaticMesh* StaticMesh,
+	const FSharkStaticMeshManifestEntry& Entry,
+	const FString& RetailCacheDir,
+	const TMap<FName, FBox2D>* MapPlayableBounds)
 {
 	if (!IsValid(StaticMesh))
 	{
@@ -458,14 +812,15 @@ bool FSharkStaticMeshHydrator::HydrateStaticMesh(UStaticMesh* StaticMesh, const 
 	SingleItem.Emplace(StaticMesh, &Entry);
 	TArray<UStaticMesh*> Succeeded;
 	TArray<UStaticMesh*> Failed;
-	return HydrateStaticMeshesBatch(SingleItem, RetailCacheDir, Succeeded, Failed) == 1;
+	return HydrateStaticMeshesBatch(SingleItem, RetailCacheDir, Succeeded, Failed, MapPlayableBounds) == 1;
 }
 
 int32 FSharkStaticMeshHydrator::HydrateStaticMeshesBatch(
 	const TArray<TPair<UStaticMesh*, const FSharkStaticMeshManifestEntry*>>& Items,
 	const FString& RetailCacheDir,
 	TArray<UStaticMesh*>& OutSucceeded,
-	TArray<UStaticMesh*>& OutFailed)
+	TArray<UStaticMesh*>& OutFailed,
+	const TMap<FName, FBox2D>* MapPlayableBounds)
 {
 	OutSucceeded.Reset();
 	OutFailed.Reset();
@@ -476,6 +831,7 @@ int32 FSharkStaticMeshHydrator::HydrateStaticMeshesBatch(
 	}
 
 	const double StartTime = FPlatformTime::Seconds();
+	PruneStaleOobBackdropMeshes();
 
 	// 1. Pre-capture UObject metadata on GameThread.
 	TArray<FSharkStaticMeshJob> Jobs;
@@ -489,11 +845,50 @@ int32 FSharkStaticMeshHydrator::HydrateStaticMeshesBatch(
 			Jobs[i].StaticMesh = Mesh;
 			Jobs[i].Entry = Entry;
 			Jobs[i].FullPath = FPaths::Combine(RetailCacheDir, Entry->CacheRelPath);
-			Jobs[i].MaxMaterialSlot = FMath::Max(0, Mesh->GetStaticMaterials().Num() - 1);
+			const TArray<FStaticMaterial>& MeshMaterials = Mesh->GetStaticMaterials();
+			Jobs[i].MaxMaterialSlot = FMath::Max(0, MeshMaterials.Num() - 1);
 			if (const UBodySetup* ExistingBody = Mesh->GetBodySetup())
 			{
 				Jobs[i].bHasExistingCollisionFlag = true;
 				Jobs[i].ExistingCollisionFlag = ExistingBody->CollisionTraceFlag;
+			}
+
+			SharkMurk::FPlayableBounds2D ResolvedBounds;
+			if (ResolveTerrainPlayableBounds(Entry, MapPlayableBounds, ResolvedBounds))
+			{
+				const int32 NumSlots = Jobs[i].MaxMaterialSlot + 1;
+				Jobs[i].BackdropMaterialSlots.Init(false, NumSlots);
+				bool bAnyBackdropSlot = false;
+				for (int32 SlotIdx = 0; SlotIdx < NumSlots; ++SlotIdx)
+				{
+					bool bMatch = false;
+					if (Entry->StaticMaterials.IsValidIndex(SlotIdx) && IsCoastalBackdropMaterialName(Entry->StaticMaterials[SlotIdx]))
+					{
+						bMatch = true;
+					}
+					if (!bMatch && MeshMaterials.IsValidIndex(SlotIdx))
+					{
+						if (IsCoastalBackdropMaterialName(MeshMaterials[SlotIdx].MaterialSlotName.ToString()))
+						{
+							bMatch = true;
+						}
+						else if (IsValid(MeshMaterials[SlotIdx].MaterialInterface)
+							&& IsCoastalBackdropMaterialName(MeshMaterials[SlotIdx].MaterialInterface->GetName()))
+						{
+							bMatch = true;
+						}
+					}
+					if (bMatch)
+					{
+						Jobs[i].BackdropMaterialSlots[SlotIdx] = true;
+						bAnyBackdropSlot = true;
+					}
+				}
+				if (bAnyBackdropSlot)
+				{
+					Jobs[i].bFilterOobBackdrop = true;
+					Jobs[i].PlayableBounds = ResolvedBounds;
+				}
 			}
 		}
 	}
@@ -591,6 +986,32 @@ int32 FSharkStaticMeshHydrator::HydrateStaticMeshesBatch(
 		StaticMesh->CalculateExtendedBounds();
 		StaticMesh->InitResources();
 
+		if (Job.OobBackdropRenderData.IsValid())
+		{
+			UStaticMesh* BackdropMesh = NewObject<UStaticMesh>(StaticMesh, NAME_None, RF_Transient);
+			if (IsValid(BackdropMesh))
+			{
+				BackdropMesh->SetStaticMaterials(StaticMesh->GetStaticMaterials());
+				BackdropMesh->bAllowCPUAccess = true;
+#if RHI_RAYTRACING
+				if (BackdropMesh->bSupportRayTracing)
+				{
+					Job.OobBackdropRenderData->InitializeRayTracingRepresentationFromRenderingLODs();
+				}
+#endif
+				BackdropMesh->SetRenderData(MoveTemp(Job.OobBackdropRenderData));
+				BackdropMesh->CalculateExtendedBounds();
+				BackdropMesh->InitResources();
+				FOobBackdropEntry BackdropEntry;
+				BackdropEntry.SourceMesh = StaticMesh;
+				BackdropEntry.BackdropMesh = TStrongObjectPtr<UStaticMesh>(BackdropMesh);
+				GetOobBackdropMeshMap().Add(FObjectKey(StaticMesh), MoveTemp(BackdropEntry));
+				UE_LOG(LogSharkHydrator, Log,
+					TEXT("[SharkBoundaryMurk] Split %d out-of-bounds coastal backdrop tris from '%s' into underwater-toggleable component"),
+					Job.OobBackdropTriCount, *Entry.PackagePath.ToString());
+			}
+		}
+
 		StaticMesh->CreateBodySetup();
 		if (UBodySetup* BodySetup = StaticMesh->GetBodySetup())
 		{
@@ -641,6 +1062,7 @@ int32 FSharkStaticMeshHydrator::HydrateStaticMeshesBatch(
 				HISM->BuildTreeIfOutdated(/*Async=*/false, /*ForceUpdate=*/true);
 			}
 			Comp->MarkRenderStateDirty();
+			EnsureOobBackdropAttachment(Comp);
 		}
 	}
 
@@ -661,7 +1083,10 @@ int32 FSharkStaticMeshHydrator::RefreshWorldMeshComponents(UWorld* World, const 
 		return 0;
 	}
 
-	int32 RebuiltCount = 0;
+	PruneStaleOobBackdropMeshes();
+
+	// Collect matching components first so creating transient SharkOobBackdrop components never mutates GUObjectArray mid-iteration.
+	TArray<UStaticMeshComponent*> ComponentsToRefresh;
 	for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
 	{
 		UStaticMeshComponent* Comp = *It;
@@ -682,6 +1107,17 @@ int32 FSharkStaticMeshHydrator::RefreshWorldMeshComponents(UWorld* World, const 
 			continue;
 		}
 
+		ComponentsToRefresh.Add(Comp);
+	}
+
+	int32 RebuiltCount = 0;
+	for (UStaticMeshComponent* Comp : ComponentsToRefresh)
+	{
+		if (!IsValid(Comp))
+		{
+			continue;
+		}
+
 		Comp->UpdateBounds();
 		if (Comp->IsRegistered())
 		{
@@ -692,8 +1128,14 @@ int32 FSharkStaticMeshHydrator::RefreshWorldMeshComponents(UWorld* World, const 
 				++RebuiltCount;
 			}
 			Comp->MarkRenderStateDirty();
+			EnsureOobBackdropAttachment(Comp);
 		}
 	}
 
 	return RebuiltCount;
+}
+
+void FSharkStaticMeshHydrator::ClearOobBackdropMeshCache()
+{
+	GetOobBackdropMeshMap().Reset();
 }

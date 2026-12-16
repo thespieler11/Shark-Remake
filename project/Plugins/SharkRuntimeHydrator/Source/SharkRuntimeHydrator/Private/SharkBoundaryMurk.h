@@ -7,6 +7,10 @@
 class AActor;
 class AGameModeBase;
 class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UMaterialParameterCollection;
+class UPrimitiveComponent;
+class UStaticMeshComponent;
 class UWorld;
 class FSharkHydratorManifest;
 
@@ -42,6 +46,9 @@ public:
 		double CanonicalFogEndM;       // Remake _R31_BAKED_PRESETS[lvl][13] FogEndM (m)
 		double CanonicalTurbidity;     // Remake MI_PP_Water FogTurbidity
 		double PresetMurkPerM;         // levels_presets.json preset.murk (m^-1)
+		double CanonicalAbyssStartM;   // Remake _R31_BAKED_PRESETS[lvl][32] MPC_DiveLight AbyssStartM (m)
+		double CanonicalAbyssGradStr;  // Remake _R31_BAKED_PRESETS[lvl][33] MPC_DiveLight AbyssGradStr
+		double CanonicalSurfFogK;      // Remake _R31_BAKED_PRESETS[lvl][25] MPC_DiveLight SurfFogK
 	};
 
 	FSharkBoundaryMurkController();
@@ -53,7 +60,13 @@ public:
 	/** Activate/deactivate for a newly loaded or initialized world. */
 	void OnWorldReady(UWorld* World, const FSharkHydratorManifest* Manifest);
 
-	/** Catch any late-spawned EdgeMirror actors on the active world. */
+	/** Called after runtime mesh hydration & render-state refresh so EdgeMirrors, OOB backdrops, and terrain overhangs are up to date. */
+	void OnWorldHydrated(UWorld* World);
+
+	/** Catch any sublevels streamed into the active world. */
+	void OnLevelAddedToWorld(UWorld* World);
+
+	/** Catch any late-spawned EdgeMirror or OOB backdrop actors on the active world. */
 	void OnActorSpawned(AActor* SpawnedActor);
 
 	/** Post-actor-tick authoritative enforcement (runs after all Blueprint ticks/settings). */
@@ -95,16 +108,28 @@ private:
 
 	void ResetWorldState();
 	void DiscoverEdgeMirrorActors(UWorld* World);
-	void EnforceEdgeMirrorVisibility();
+	void EnforceEdgeMirrorVisibility(UWorld* World);
 	static bool IsEdgeMirrorActor(const AActor* Actor);
+	static bool IsEdgeMirrorComponent(const UPrimitiveComponent* Comp);
+	static void SetComponentEdgeMirrorHidden(UPrimitiveComponent* Comp, bool bHidden);
 	static void SetActorEdgeMirrorHidden(AActor* Actor, bool bHidden);
+
+	void DiscoverOobBackdropComponents(UWorld* World);
+	void UpdateOobBackdropVisibility(bool bSubmerged);
+	void MeasureTerrainOverhangBounds(UWorld* World);
 
 	void RefreshTrackedMids(UWorld* World, AGameModeBase* GM, bool bScanPostProcessVolumes);
 	void TrackMidIfRelevant(UMaterialInstanceDynamic* Mid, bool bIsGmDevMid, bool bIsSurfaceMid);
+	static bool MaterialHasAnyFogParam(const UMaterialInterface* Mat);
 	static void SnapshotMidBaseline(FTrackedMidState& State);
 	void SnapshotAllTrackedMids();
-	void RestoreInteriorParameters(AGameModeBase* GM);
-	bool ReadGameModeDevFogEndM(const AGameModeBase* GM, float& OutFogEndM) const;
+	void RestoreInteriorParameters(UWorld* World, AGameModeBase* GM);
+
+	void RefreshDevMpc(AGameModeBase* GM);
+	void SnapshotDevMpc(UWorld* World);
+	void RestoreDevMpc(UWorld* World, AGameModeBase* GM);
+
+	bool ReadGameModeDevVal(const AGameModeBase* GM, int32 Index, float& OutVal) const;
 	float ResolveWaterSurfaceZ(const AGameModeBase* GM) const;
 
 	// UE 5.8 reflection helpers (handle both float and double Blueprint reals safely)
@@ -112,12 +137,17 @@ private:
 	static bool ReadFloatProp(const UObject* Obj, FName PropName, float& OutVal);
 	static bool ReadFloatArrayElem(const UObject* Obj, FName ArrayPropName, int32 Index, float& OutVal);
 	static UMaterialInstanceDynamic* ReadMidProp(const UObject* Obj, FName PropName);
+	static UMaterialParameterCollection* ReadMpcProp(const UObject* Obj, FName PropName);
 
 private:
 	bool bInitialized = false;
 	bool bActiveOnCurrentWorld = false;
 	bool bWasClamping = false;
 	bool bLastEdgeMirrorEnabled = false;
+	bool bLoggedTrackedMidsSummary = false;
+	bool bHasOobBackdropVisibilityState = false;
+	bool bLastOobBackdropHidden = true;
+	bool bHasMpcSnapshot = false;
 	uint32 TickCounter = 0;
 
 	TWeakObjectPtr<UWorld> ActiveWorld;
@@ -125,7 +155,15 @@ private:
 	const FPlayableMapPreset* ActivePreset = nullptr;
 	SharkMurk::FPlayableBounds2D ActiveBounds;
 	SharkMurk::FBandConfig ActiveBand;
+	double MeasuredMinOpenOverhangM = 0.0;
+
+	TWeakObjectPtr<UMaterialParameterCollection> CachedDevMpc;
+	float BaseAbyssStartM = 14.0f;
+	float BaseAbyssGradStr = 0.75f;
+	float BaseSurfFogK = 0.0f;
 
 	TArray<TWeakObjectPtr<AActor>> CachedEdgeMirrorActors;
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> CachedEdgeMirrorComponents;
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> CachedOobBackdropComponents;
 	TArray<FTrackedMidState> TrackedMids;
 };

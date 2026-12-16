@@ -9,8 +9,8 @@
 //   - Signed distance d(x, y) to axis-aligned playable bounds [MinX, MaxX] x [MinY, MaxY] (cm).
 //   - Cubic Hermite smoothstep t = u^2 * (3 - 2u) over the transition band.
 //   - Polarity-aware blending:
-//       * Density-like (higher = murkier): MurkPerM, FogRhoPerM, MurkReplace, FogTurbidity, DepthDarkenPerM
-//       * Distance-like (lower = murkier): FogEndM, FogStartM, EdgeDistM
+//       * Density-like (higher = murkier): MurkPerM, FogRhoPerM, MurkReplace, FogTurbidity, DepthDarkenPerM, AbyssGradStr, SurfFogK
+//       * Distance-like (lower = murkier): FogEndM, FogStartM, EdgeDistM, AbyssStartM
 //   - Un-bypassable boundary murk floor so visibility-raising settings, sliders,
 //     mods (fog_density_scale), or DevStudio overrides cannot reveal map edges.
 
@@ -82,6 +82,14 @@ namespace SharkMurk
 		double FogEndM = 24.0;
 		double FogStartM = 2.0;
 		double EdgeDistM = 90.0;
+
+		// MPC_DiveLight atmospheric/abyssal murk parameters:
+		//   - AbyssStartM: distance-like (lower = murkier; 0 m on Tahiti/CaribicReef, 14 m default on RockGate)
+		//   - AbyssGradStr: density-like (higher = murkier; 1.04..2.0 on Tahiti/CaribicReef, 0.75 default on RockGate)
+		//   - SurfFogK: density-like (higher = murkier surface-view fog, [0..1])
+		double AbyssStartM = 14.0;
+		double AbyssGradStr = 0.75;
+		double SurfFogK = 0.0;
 
 		double EffectiveFogWallM() const
 		{
@@ -177,6 +185,9 @@ namespace SharkMurk
 		Norm.FogEndM = std::max(0.5, std::min(Interior.FogEndM, OriginalMurk.FogEndM));
 		Norm.FogStartM = std::max(0.0, std::min(std::min(Interior.FogStartM, OriginalMurk.FogStartM), Norm.FogEndM));
 		Norm.EdgeDistM = std::max(0.5, std::min(Interior.EdgeDistM, OriginalMurk.EdgeDistM));
+		Norm.AbyssStartM = std::max(0.0, std::min(Interior.AbyssStartM, OriginalMurk.AbyssStartM));
+		Norm.AbyssGradStr = std::max(0.0, std::max(Interior.AbyssGradStr, OriginalMurk.AbyssGradStr));
+		Norm.SurfFogK = Clamp(std::max(Interior.SurfFogK, OriginalMurk.SurfFogK), 0.0, 1.0);
 		return Norm;
 	}
 
@@ -194,6 +205,9 @@ namespace SharkMurk
 		Out.FogEndM = std::max(0.5, Lerp(A.FogEndM, B.FogEndM, T));
 		Out.FogStartM = std::max(0.0, std::min(Lerp(A.FogStartM, B.FogStartM, T), Out.FogEndM));
 		Out.EdgeDistM = std::max(0.5, Lerp(A.EdgeDistM, B.EdgeDistM, T));
+		Out.AbyssStartM = std::max(0.0, Lerp(A.AbyssStartM, B.AbyssStartM, T));
+		Out.AbyssGradStr = std::max(0.0, Lerp(A.AbyssGradStr, B.AbyssGradStr, T));
+		Out.SurfFogK = Clamp(Lerp(A.SurfFogK, B.SurfFogK, T), 0.0, 1.0);
 		return Out;
 	}
 
@@ -249,7 +263,59 @@ namespace SharkMurk
 
 		const double RawFogStart = FloorDistance(UserParams.FogStartM, CanonicalInterior.FogStartM, BoundaryFloor.FogStartM);
 		Out.FogStartM = std::max(0.0, std::min(RawFogStart, Out.FogEndM));
+		Out.AbyssStartM = std::max(0.0, FloorDistance(UserParams.AbyssStartM, CanonicalInterior.AbyssStartM, BoundaryFloor.AbyssStartM));
+		Out.AbyssGradStr = std::max(0.0, FloorDensity(UserParams.AbyssGradStr, CanonicalInterior.AbyssGradStr, BoundaryFloor.AbyssGradStr));
+		Out.SurfFogK = Clamp(FloorDensity(UserParams.SurfFogK, CanonicalInterior.SurfFogK, BoundaryFloor.SurfFogK), 0.0, 1.0);
 		return Out;
+	}
+
+	// Compute the effective boundary fog wall distance (m) for a playable map.
+	// - Maps whose 2001 GL_EXP2 d95 is already <= MaxWallCapM (e.g. L_TahitiIsland 8.12 m,
+	//   L_CaribicReef 8.12 m, L_RhodosTemple 7.42 m) keep their exact 2001 d95 unchanged.
+	// - Clearer 2001 maps (d95 > MaxWallCapM, e.g. L_RockGate 11.30 m, L_HawaiiWreck 12.99 m,
+	//   L_MontereyReef 11.55 m, L_CubaCaves 11.30 m) are capped to MaxWallCapM (8.25 m) and,
+	//   when actual terrain overhang past PlayerBounds_Orig is known (> 1.0 m), further
+	//   tightened to MinOpenOverhangM (floored at MinSafeWallM = 7.0 m) so boundary murk
+	//   reaches full opacity before the terrain mesh ends.
+	inline double ComputeEffectiveBoundaryWallM(
+		double RawOrigD95M,
+		double MinOpenOverhangM = 0.0,
+		double MaxWallCapM = 8.25,
+		double MinSafeWallM = 7.0)
+	{
+		if (!std::isfinite(RawOrigD95M) || RawOrigD95M <= 0.5)
+		{
+			return MaxWallCapM;
+		}
+		if (RawOrigD95M <= MaxWallCapM)
+		{
+			return RawOrigD95M;
+		}
+		double EffectiveM = MaxWallCapM;
+		if (std::isfinite(MinOpenOverhangM) && MinOpenOverhangM > 1.0)
+		{
+			EffectiveM = std::min(EffectiveM, Clamp(MinOpenOverhangM, MinSafeWallM, MaxWallCapM));
+		}
+		return std::max(0.5, EffectiveM);
+	}
+
+	// Classify whether a coastal backdrop triangle (from a non-ground properties_stone*/properties_trees*
+	// terrain slot) sits at or outside PlayerBounds_Orig and rises into the upper-water / above-water
+	// cliff zone where it can float unnaturally in underwater boundary views (e.g. L_AfricaReef +Y).
+	inline bool IsOutOfBoundsCoastalBackdropTriangle(
+		double CentroidX,
+		double CentroidY,
+		double MaxVertexZ,
+		const FPlayableBounds2D& Bounds,
+		double EdgeMarginCm = 50.0,
+		double MinTopZCm = -100.0)
+	{
+		if (!Bounds.IsValid() || !std::isfinite(CentroidX) || !std::isfinite(CentroidY) || !std::isfinite(MaxVertexZ))
+		{
+			return false;
+		}
+		return (Bounds.SignedDistanceToEdge(CentroidX, CentroidY) <= EdgeMarginCm)
+			&& (MaxVertexZ >= MinTopZCm);
 	}
 
 	inline FBlendResult EvaluateBoundaryMurk(

@@ -17,8 +17,10 @@ from murk_blend import (
     apply_visibility_settings,
     blend_boundary_murk,
     compute_blend_factor,
+    compute_effective_boundary_wall_m,
     distance_to_boundary,
     enforce_murk_floor,
+    is_oob_coastal_backdrop_triangle,
     normalize_boundary_target,
     recommended_band_width,
     smoothstep01,
@@ -474,6 +476,58 @@ class TestBoundaryMurkBlend(unittest.TestCase):
 
         clamped = enforce_murk_floor(user, self.original_murk)
         self._assert_params_close(clamped, self.original_murk)
+
+    def test_effective_boundary_wall_cap_and_rockgate_mpc(self) -> None:
+        tahiti_d95 = math.sqrt(3.0) / (3.20 / 15.0)
+        rockgate_d95 = math.sqrt(3.0) / (2.30 / 15.0)
+        hawaii_d95 = math.sqrt(3.0) / (2.00 / 15.0)
+
+        self.assertAlmostEqual(compute_effective_boundary_wall_m(tahiti_d95, 6.5), tahiti_d95, places=9)
+        self.assertAlmostEqual(compute_effective_boundary_wall_m(rockgate_d95, 0.0), 8.25, places=9)
+        self.assertAlmostEqual(compute_effective_boundary_wall_m(rockgate_d95, 6.95), 7.0, places=9)
+        self.assertAlmostEqual(compute_effective_boundary_wall_m(hawaii_d95, 11.0), 8.25, places=9)
+
+        rock_interior = VisibilityParams(
+            murk_per_m=0.065,
+            fog_rho_per_m=0.065,
+            fog_end_m=23.8333,
+            abyss_start_m=14.0,
+            abyss_grad_str=0.75,
+            surf_fog_k=0.0,
+        )
+        rock_orig = VisibilityParams(
+            murk_per_m=3.5 / 7.0,
+            fog_rho_per_m=math.sqrt(3.0) / 7.0,
+            fog_end_m=7.0,
+            murk_replace=1.0,
+            edge_dist_m=7.0,
+            abyss_start_m=0.0,
+            abyss_grad_str=1.65,
+            surf_fog_k=0.15,
+        )
+        rock_cheat = VisibilityParams(
+            murk_per_m=0.01,
+            fog_rho_per_m=0.01,
+            fog_end_m=50.0,
+            abyss_start_m=60.0,
+            abyss_grad_str=0.0,
+            surf_fog_k=0.0,
+        )
+        rock_bounds = PlayableBounds(-1489.0, 3433.0, -1441.0, 3865.0)
+        edge = blend_boundary_murk(
+            (3433.0, 1695.0), rock_bounds, rock_interior, rock_orig, 1600.0, user_params=rock_cheat
+        )
+        self.assertAlmostEqual(edge.blended.fog_end_m, 7.0, places=9)
+        self.assertAlmostEqual(edge.blended.abyss_start_m, 0.0, places=9)
+        self.assertAlmostEqual(edge.blended.abyss_grad_str, 1.65, places=9)
+        self.assertAlmostEqual(edge.blended.surf_fog_k, 0.15, places=9)
+
+    def test_africa_reef_oob_coastal_backdrop_classification(self) -> None:
+        africa = PlayableBounds(-3073.0, 2641.0, -2041.0, 3361.0)
+        self.assertTrue(is_oob_coastal_backdrop_triangle(-800.0, 3368.0, -57.0, africa))
+        self.assertTrue(is_oob_coastal_backdrop_triangle(-800.0, 3720.0, 744.0, africa))
+        self.assertFalse(is_oob_coastal_backdrop_triangle(-800.0, 1500.0, 200.0, africa))
+        self.assertFalse(is_oob_coastal_backdrop_triangle(-800.0, 3700.0, -350.0, africa))
 
 
 if __name__ == "__main__":

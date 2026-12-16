@@ -211,6 +211,110 @@ namespace
 		CheckNear(EdgeHeavy.Blended.FogEndM, 6.0, 1e-9, "heavy_fogend_honored");
 		CheckNear(EdgeHeavy.Blended.MurkReplace, 1.0, 1e-9, "heavy_replace_clamped");
 	}
+
+	void TestRockGateWallCapAndMpcAbyssBlending()
+	{
+		using namespace SharkMurk;
+
+		// 1. ComputeEffectiveBoundaryWallM preserves approved Tahiti / CaribicReef / RhodosTemple exactly,
+		//    caps clearer 2001 maps at 8.25 m, and tightens to terrain overhang down to 7.0 m.
+		const double TahitiRawD95 = std::sqrt(3.0) / (3.20 / 15.0);     // ~8.11899 m
+		const double RhodosRawD95 = std::sqrt(3.0) / (3.50 / 15.0);     // ~7.42307 m
+		const double RockGateRawD95 = std::sqrt(3.0) / (2.30 / 15.0);   // ~11.29598 m
+		const double HawaiiRawD95 = std::sqrt(3.0) / (2.00 / 15.0);     // ~12.99038 m
+
+		CheckNear(ComputeEffectiveBoundaryWallM(TahitiRawD95, 6.5), TahitiRawD95, 1e-9, "tahiti_unchanged");
+		CheckNear(ComputeEffectiveBoundaryWallM(RhodosRawD95, 6.0), RhodosRawD95, 1e-9, "rhodos_unchanged");
+		CheckNear(ComputeEffectiveBoundaryWallM(RockGateRawD95, 0.0), 8.25, 1e-9, "rockgate_uncapped_overhang_uses_825");
+		CheckNear(ComputeEffectiveBoundaryWallM(RockGateRawD95, 6.95), 7.0, 1e-9, "rockgate_overhang_tightens_to_70");
+		CheckNear(ComputeEffectiveBoundaryWallM(RockGateRawD95, 7.91), 7.91, 1e-9, "rockgate_overhang_791");
+		CheckNear(ComputeEffectiveBoundaryWallM(HawaiiRawD95, 10.5), 8.25, 1e-9, "hawaii_capped_at_825");
+		CheckNear(ComputeEffectiveBoundaryWallM(HawaiiRawD95, 3.0), 7.0, 1e-9, "hawaii_floored_at_70");
+
+		// 2. L_RockGate exact flagged camera pos (3332, 1695) -> d = 101 cm <= OuterMarginCm (200 cm) -> t == 1.0,
+		//    and MPC_DiveLight AbyssStartM / AbyssGradStr / SurfFogK ramp to boundary target even under F8 cheats.
+		const FPlayableBounds2D RockBounds{ -1489.0, 3433.0, -1441.0, 3865.0 };
+		const FBandConfig RockBand = ComputeAdaptiveBandConfig(RockBounds);
+		const double RockEffWall = ComputeEffectiveBoundaryWallM(RockGateRawD95, 6.95);
+
+		FVisibilityParams RockCanon;
+		RockCanon.FogEndM = 23.8333;
+		RockCanon.FogTurbidity = 1.0;
+		RockCanon.MurkPerM = 0.065;
+		RockCanon.FogRhoPerM = 0.065;
+		RockCanon.AbyssStartM = 14.0;
+		RockCanon.AbyssGradStr = 0.75;
+		RockCanon.SurfFogK = 0.0;
+
+		FVisibilityParams RockOrig = RockCanon;
+		RockOrig.FogEndM = RockEffWall;
+		RockOrig.FogRhoPerM = std::sqrt(3.0) / RockEffWall;
+		RockOrig.MurkPerM = 3.5 / RockEffWall;
+		RockOrig.MurkReplace = 1.0;
+		RockOrig.EdgeDistM = RockEffWall;
+		RockOrig.AbyssStartM = 0.0;
+		RockOrig.AbyssGradStr = 1.65;
+		RockOrig.SurfFogK = 0.15;
+
+		// F8 DevStudio cheat trying to push AbyssStartM=60m, AbyssGradStr=0, FogEndM=50m
+		FVisibilityParams RockCheat = RockCanon;
+		RockCheat.FogEndM = 50.0;
+		RockCheat.AbyssStartM = 60.0;
+		RockCheat.AbyssGradStr = 0.0;
+		RockCheat.SurfFogK = 0.0;
+
+		const FBlendResult RockEdge = EvaluateBoundaryMurk(3332.0, 1695.0, RockBounds, RockBand, RockCanon, RockOrig, RockCheat);
+		CheckNear(RockEdge.Factor.DistanceCm, 101.0, 1e-9, "rockgate_shot_dist");
+		CheckNear(RockEdge.Factor.T, 1.0, 1e-12, "rockgate_shot_t");
+		CheckNear(RockEdge.Blended.FogEndM, 7.0, 1e-9, "rockgate_shot_fogend");
+		CheckNear(RockEdge.Blended.AbyssStartM, 0.0, 1e-9, "rockgate_shot_abyss_start");
+		CheckNear(RockEdge.Blended.AbyssGradStr, 1.65, 1e-9, "rockgate_shot_abyss_grad");
+		CheckNear(RockEdge.Blended.SurfFogK, 0.15, 1e-9, "rockgate_shot_surf_fog");
+
+		// Center of L_RockGate remains completely untouched
+		const FBlendResult RockCenter = EvaluateBoundaryMurk(972.0, 1212.0, RockBounds, RockBand, RockCanon, RockOrig, RockCanon);
+		CheckNear(RockCenter.Factor.T, 0.0, 1e-12, "rockgate_center_t");
+		CheckNear(RockCenter.Blended.AbyssStartM, 14.0, 1e-9, "rockgate_center_abyss_start");
+		CheckNear(RockCenter.Blended.AbyssGradStr, 0.75, 1e-9, "rockgate_center_abyss_grad");
+
+		// L_TahitiIsland preserves AbyssGradStr=2.0 (murkier than 1.65 floor)
+		const FPlayableBounds2D TahitiBounds{ -3313.0, 3841.0, -25.0, 4081.0 };
+		const FBandConfig TahitiBand = ComputeAdaptiveBandConfig(TahitiBounds);
+		FVisibilityParams TahitiCanon = RockCanon;
+		TahitiCanon.FogEndM = 36.9;
+		TahitiCanon.AbyssStartM = 0.0;
+		TahitiCanon.AbyssGradStr = 2.0;
+		TahitiCanon.SurfFogK = 0.103623;
+		FVisibilityParams TahitiOrig = TahitiCanon;
+		TahitiOrig.FogEndM = TahitiRawD95;
+		TahitiOrig.AbyssStartM = 0.0;
+		TahitiOrig.AbyssGradStr = 1.65;
+		TahitiOrig.SurfFogK = 0.15;
+		const FBlendResult TahitiEdge = EvaluateBoundaryMurk(212.0, 3955.0, TahitiBounds, TahitiBand, TahitiCanon, TahitiOrig, TahitiCanon);
+		CheckNear(TahitiEdge.Factor.T, 1.0, 1e-12, "tahiti_shot_t");
+		CheckNear(TahitiEdge.Blended.FogEndM, TahitiRawD95, 1e-6, "tahiti_shot_fogend");
+		CheckNear(TahitiEdge.Blended.AbyssStartM, 0.0, 1e-9, "tahiti_shot_abyss_start");
+		CheckNear(TahitiEdge.Blended.AbyssGradStr, 2.0, 1e-9, "tahiti_shot_abyss_grad_preserved");
+	}
+
+	void TestAfricaReefOobCoastalBackdropClassification()
+	{
+		using namespace SharkMurk;
+		const FPlayableBounds2D AfricaBounds{ -3073.0, 2641.0, -2041.0, 3361.0 };
+
+		// Flagged L_AfricaReef +Y brown cliff slab: x in [-1296..-288], y in [3368..4080], z in [-57..744]
+		CheckTrue(IsOutOfBoundsCoastalBackdropTriangle(-800.0, 3368.0, -57.0, AfricaBounds), "africa_slab_lower_edge");
+		CheckTrue(IsOutOfBoundsCoastalBackdropTriangle(-800.0, 3720.0, 744.0, AfricaBounds), "africa_slab_upper_face");
+		// Just inside +Y edge within 50 cm margin
+		CheckTrue(IsOutOfBoundsCoastalBackdropTriangle(-500.0, 3320.0, 120.0, AfricaBounds), "africa_slab_within_margin");
+
+		// Interior reef / rock well inside bounds -> must NOT be split out
+		CheckTrue(!IsOutOfBoundsCoastalBackdropTriangle(-800.0, 1500.0, 200.0, AfricaBounds), "africa_interior_rock_kept");
+		CheckTrue(!IsOutOfBoundsCoastalBackdropTriangle(0.0, 0.0, -20.0, AfricaBounds), "africa_center_kept");
+
+		// Deep underwater seabed outside bounds (MaxZ < -100 cm) -> kept in main terrain, occluded naturally by fog
+		CheckTrue(!IsOutOfBoundsCoastalBackdropTriangle(-800.0, 3700.0, -350.0, AfricaBounds), "africa_deep_seabed_kept");
+	}
 }
 
 int main()
@@ -218,10 +322,12 @@ int main()
 	TestPythonReferenceParity();
 	TestAll16MapsAdaptiveAndUnbypassable();
 	TestCornerDiagonalAndMurkierSettings();
+	TestRockGateWallCapAndMpcAbyssBlending();
+	TestAfricaReefOobCoastalBackdropClassification();
 
 	if (GFailures == 0)
 	{
-		std::printf("ALL SharkBoundaryMurkMath C++ TESTS PASSED (16/16 maps + parity + corner continuity).\n");
+		std::printf("ALL SharkBoundaryMurkMath C++ TESTS PASSED (16/16 maps + parity + corner continuity + RockGate wall/MPC + AfricaReef OOB backdrop).\n");
 		return 0;
 	}
 	std::fprintf(stderr, "FAILED: %d check(s).\n", GFailures);
