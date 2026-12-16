@@ -199,7 +199,7 @@ Data provenance:
 Run the reference unit tests (Python 3 standard library only, zero external dependencies):
 
 ```powershell
-python -m unittest discover -s H:\Shark-scratch\murk-edges\blend-ref -v
+python -m unittest discover -s tests/murk_edges -v
 ```
 
 Covered invariants in `test_murk_blend.py`:
