@@ -59,12 +59,23 @@ private:
 	void UnregisterHotfixClasses();
 	void EnsureScreenshotHotkeyRegistered();
 	void UnregisterScreenshotHotkey();
+	void ParseStartMapCommandLine();
+	void TryTriggerStartMapRedirect(UWorld* World);
 
 	bool bRuntimeInitialized = false;
 	bool bCacheReady = false;
 	bool bHotfixClassesRegistered = false;
 	bool bIsHydrating = false;
 	bool bDeferringTextureBatch = false;
+
+	// Optional scratch/QA CLI direct-map launch hook (-StartMap=<Map> [-StartMapOpts=<Opts>]).
+	// Completely inactive unless -StartMap= is passed with one of the 16 playable maps.
+	bool bStartMapPending = false;
+	bool bStartMapTriggered = false;
+	int32 StartMapMenuTickCount = 0;
+	FString StartMapPackagePath;
+	FString StartMapNormalizedName;
+	FString StartMapOptions;
 
 	FString RetailCacheDir;
 	FString ManifestFilePath;
