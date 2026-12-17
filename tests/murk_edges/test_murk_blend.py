@@ -17,15 +17,22 @@ from murk_blend import (
     apply_visibility_settings,
     blend_boundary_murk,
     blend_boundary_murk_color,
+    blend_dark_boundary_murk_color,
     compute_blend_factor,
+    compute_dark_effective_boundary_wall_m,
     compute_effective_boundary_wall_m,
+    compute_snap_placement,
     distance_to_boundary,
     enforce_murk_floor,
+    is_ignored_surface_or_non_seabed_name,
     is_oob_coastal_backdrop_triangle,
     is_oob_terrain_backdrop_triangle,
     is_submerged_for_oob_backdrop,
+    is_valid_seabed_hit_z,
     normalize_boundary_target,
+    parse_start_map_snap_options,
     recommended_band_width,
+    select_snap_pitch,
     should_allow_boundary_clamping,
     should_promote_non_mid_blendable,
     smoothstep01,
@@ -648,6 +655,86 @@ class TestBoundaryMurkBlend(unittest.TestCase):
         self.assertTrue(is_submerged_for_oob_backdrop(-64.0, 37.5))  # AfricaReef POS Z=-95 -> CamZ=-64
         self.assertTrue(is_submerged_for_oob_backdrop(20.0, 37.5))   # Shallow underwater (previously popped in!)
         self.assertFalse(is_submerged_for_oob_backdrop(35.0, 37.5))  # At/above surface -> show coastline
+
+    def test_storm_night_murk_wall_and_own_tint_color(self) -> None:
+        crack_d95 = math.sqrt(3.0) / (3.20 / 15.0)
+        aus_d95 = math.sqrt(3.0) / (3.30 / 15.0)
+        hawaii_d95 = math.sqrt(3.0) / (2.00 / 15.0)
+        florida_d95 = math.sqrt(3.0) / (3.00 / 15.0)
+
+        # Dark/storm effective wall always caps <= 6.5 m and tightens to 0.85 * overhang (floor 5.0 m)
+        self.assertAlmostEqual(compute_dark_effective_boundary_wall_m(crack_d95, 6.91), 6.91 * 0.85, places=9)
+        self.assertAlmostEqual(compute_dark_effective_boundary_wall_m(crack_d95, 0.0), 6.5, places=9)
+        self.assertAlmostEqual(compute_dark_effective_boundary_wall_m(aus_d95, 10.0), 6.5, places=9)
+        self.assertAlmostEqual(compute_dark_effective_boundary_wall_m(hawaii_d95, 12.0), 6.5, places=9)
+        self.assertAlmostEqual(compute_dark_effective_boundary_wall_m(florida_d95, 4.0), 5.0, places=9)
+
+        # Daytime wall logic unchanged
+        self.assertAlmostEqual(compute_effective_boundary_wall_m(crack_d95, 6.5), crack_d95, places=9)
+
+        dark_maps = [
+            ("L_CrackCanyon", (0.0080, 0.0207, 0.0455), (0.0039, 0.0102, 0.0224)),
+            ("L_AustraliaReef", (0.0040, 0.0257, 0.0390), (0.0019, 0.0120, 0.0182)),
+            ("L_Mystery", (0.0099, 0.0396, 0.0622), (0.0054, 0.0215, 0.0338)),
+            ("L_PalauReef", (0.0029, 0.0162, 0.0208), (0.0014, 0.0080, 0.0102)),
+            ("L_HawaiiWreck", (0.0213, 0.0640, 0.1383), (0.0213, 0.0640, 0.1383)),
+            ("L_FloridaPlatform", (0.0028, 0.0104, 0.0192), (0.0012, 0.0044, 0.0080)),
+        ]
+        luma = lambda c: 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+        for name, sh, dp in dark_maps:
+            with self.subTest(map=name):
+                self.assertEqual(blend_dark_boundary_murk_color(sh, 0.0, 0.060, 0.030, 3.0, 0.12), sh)
+                self.assertEqual(blend_dark_boundary_murk_color(dp, 0.0, 0.035, 0.018, 3.2, 0.12), dp)
+                sh1 = blend_dark_boundary_murk_color(sh, 1.0, 0.060, 0.030, 3.0, 0.12)
+                dp1 = blend_dark_boundary_murk_color(dp, 1.0, 0.035, 0.018, 3.2, 0.12)
+                self.assertGreaterEqual(luma(sh1), 0.029)
+                self.assertLessEqual(luma(sh1), 0.065)
+                self.assertGreaterEqual(luma(dp1), 0.017)
+                self.assertLessEqual(luma(dp1), 0.065)
+                self.assertGreater(sh1[2], sh1[0])
+                self.assertGreater(dp1[2], dp1[0])
+                self.assertLess(sh1[0], 0.08)
+                self.assertLess(dp1[0], 0.06)
+
+        hawaii_col = (0.0213, 0.0640, 0.1383)
+        hawaii_edge = blend_dark_boundary_murk_color(hawaii_col, 1.0, 0.035, 0.018, 3.2, 0.12)
+        self.assertAlmostEqual(luma(hawaii_edge), luma(hawaii_col), places=9)
+
+    def test_qasnap_option_parsing_and_placement_math(self) -> None:
+        opts = parse_start_map_snap_options(
+            "hunt=1?qax=-1560?qay=1119?qaz=-350?qap=-3.5?qaw=90?qafrz=1?qal=1?qasnap=1"
+        )
+        self.assertTrue(opts.snap_enabled)
+        self.assertAlmostEqual(opts.x, -1560.0)
+        self.assertAlmostEqual(opts.y, 1119.0)
+        self.assertAlmostEqual(opts.z, -350.0)
+        self.assertAlmostEqual(opts.pitch, -3.5)
+        self.assertAlmostEqual(opts.yaw, 90.0)
+
+        self.assertFalse(parse_start_map_snap_options("hunt=1?qax=100?qay=200?qaz=-350").snap_enabled)
+        self.assertFalse(parse_start_map_snap_options("?hunt=1?QASNAP=0?qax=100").snap_enabled)
+
+        self.assertEqual(select_snap_pitch(0.0), 0.0)
+        self.assertEqual(select_snap_pitch(-2.5), -2.5)
+        self.assertEqual(select_snap_pitch(-5.0), -5.0)
+        self.assertEqual(select_snap_pitch(4.0), 0.0)
+        self.assertEqual(select_snap_pitch(-8.0), 0.0)
+        self.assertEqual(select_snap_pitch(None), 0.0)
+
+        cam_z, pawn_z = compute_snap_placement(-900.0, 37.5, 31.0)
+        self.assertAlmostEqual(cam_z, -750.0)
+        self.assertAlmostEqual(pawn_z, -781.0)
+        shallow_cam_z, shallow_pawn_z = compute_snap_placement(-80.0, 37.5, 31.0)
+        self.assertAlmostEqual(shallow_cam_z, 12.5)
+        self.assertAlmostEqual(shallow_pawn_z, -18.5)
+
+        self.assertTrue(is_valid_seabed_hit_z(-450.0, 37.5))
+        self.assertFalse(is_valid_seabed_hit_z(37.5, 37.5))
+        self.assertFalse(is_valid_seabed_hit_z(30.0, 37.5))
+        self.assertTrue(is_ignored_surface_or_non_seabed_name("WaterSurface"))
+        self.assertTrue(is_ignored_surface_or_non_seabed_name("BP_Diver_C_1"))
+        self.assertTrue(is_ignored_surface_or_non_seabed_name("EdgeMirror_Skirt"))
+        self.assertFalse(is_ignored_surface_or_non_seabed_name("StaticMeshActor_0:SM_CrackCanyon_Terrain"))
 
 
 if __name__ == "__main__":

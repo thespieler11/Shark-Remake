@@ -7,10 +7,13 @@
 //   .\test_boundary_murk_math.exe
 
 #include "SharkBoundaryMurkMath.h"
+#define SHARK_STARTMAP_QA_MATH_ONLY
+#include "SharkStartMapQA.h"
 
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 
 namespace
 {
@@ -415,6 +418,180 @@ namespace
 		CheckTrue(IsSubmergedForOobBackdrop(20.0, 37.5), "shallow_underwater_z20_submerged");
 		CheckTrue(!IsSubmergedForOobBackdrop(35.0, 37.5), "at_surface_z35_visible");
 	}
+
+	void TestStormNightMurkWallAndOwnTintColor()
+	{
+		using namespace SharkMurk;
+
+		// 1. Dark/storm effective wall ALWAYS caps <= 6.5 m and tightens to 0.85 * overhang (floor 5.0 m),
+		//    even when RawOrigD95M <= 8.25 m (fixing L_CrackCanyon overhang=6.91 m vs d95=8.12 m).
+		const double CrackRawD95 = std::sqrt(3.0) / (3.20 / 15.0);     // 8.119 m
+		const double AusRawD95 = std::sqrt(3.0) / (3.30 / 15.0);       // 7.873 m
+		const double HawaiiRawD95 = std::sqrt(3.0) / (2.00 / 15.0);    // 12.990 m
+		const double FloridaRawD95 = std::sqrt(3.0) / (3.00 / 15.0);   // 8.660 m
+
+		CheckNear(ComputeDarkEffectiveBoundaryWallM(CrackRawD95, 6.91), 6.91 * 0.85, 1e-9, "crackcanyon_overhang_tightens_wall");
+		CheckNear(ComputeDarkEffectiveBoundaryWallM(CrackRawD95, 0.0), 6.5, 1e-9, "crackcanyon_no_overhang_caps_65");
+		CheckNear(ComputeDarkEffectiveBoundaryWallM(AusRawD95, 10.0), 6.5, 1e-9, "australiareef_caps_65");
+		CheckNear(ComputeDarkEffectiveBoundaryWallM(HawaiiRawD95, 12.0), 6.5, 1e-9, "hawaiiwreck_dark_caps_65");
+		CheckNear(ComputeDarkEffectiveBoundaryWallM(FloridaRawD95, 4.0), 5.0, 1e-9, "dark_wall_floors_at_50");
+
+		// Daytime maps remain 100% unchanged by dark wall logic.
+		const double TahitiRawD95 = std::sqrt(3.0) / (3.20 / 15.0);
+		CheckNear(ComputeEffectiveBoundaryWallM(TahitiRawD95, 6.5), TahitiRawD95, 1e-9, "daytime_tahiti_unchanged_r8");
+
+		// 2. All 6 storm/night maps: t == 0 is exact identity; t == 1 keeps own hue & dark mood
+		//    (far darker than daytime pale wall luma 0.343/0.521) while lifting ultra-dark presets
+		//    out of ACES black crush and never brightening HawaiiWreck.
+		struct FDarkMapColorCase
+		{
+			const char* Name;
+			FLinearRgb Shallow;
+			FLinearRgb Deep;
+		};
+		const FDarkMapColorCase DarkMaps[] = {
+			{ "L_CrackCanyon",     { 0.0080, 0.0207, 0.0455 }, { 0.0039, 0.0102, 0.0224 } },
+			{ "L_AustraliaReef",   { 0.0040, 0.0257, 0.0390 }, { 0.0019, 0.0120, 0.0182 } },
+			{ "L_Mystery",         { 0.0099, 0.0396, 0.0622 }, { 0.0054, 0.0215, 0.0338 } },
+			{ "L_PalauReef",       { 0.0029, 0.0162, 0.0208 }, { 0.0014, 0.0080, 0.0102 } },
+			{ "L_HawaiiWreck",     { 0.0213, 0.0640, 0.1383 }, { 0.0213, 0.0640, 0.1383 } },
+			{ "L_FloridaPlatform", { 0.0028, 0.0104, 0.0192 }, { 0.0012, 0.0044, 0.0080 } },
+		};
+
+		auto Luma = [](const FLinearRgb& C) -> double
+		{
+			return 0.2126 * C.R + 0.7152 * C.G + 0.0722 * C.B;
+		};
+
+		for (const FDarkMapColorCase& Dm : DarkMaps)
+		{
+			// Exact interior identity at t == 0
+			const FLinearRgb Sh0 = BlendDarkBoundaryMurkColor(Dm.Shallow, 0.0, 0.060, 0.030, 3.0, 0.12);
+			const FLinearRgb Dp0 = BlendDarkBoundaryMurkColor(Dm.Deep, 0.0, 0.035, 0.018, 3.2, 0.12);
+			CheckNear(Sh0.R, Dm.Shallow.R, 1e-12, Dm.Name);
+			CheckNear(Sh0.G, Dm.Shallow.G, 1e-12, Dm.Name);
+			CheckNear(Sh0.B, Dm.Shallow.B, 1e-12, Dm.Name);
+			CheckNear(Dp0.R, Dm.Deep.R, 1e-12, Dm.Name);
+			CheckNear(Dp0.G, Dm.Deep.G, 1e-12, Dm.Name);
+			CheckNear(Dp0.B, Dm.Deep.B, 1e-12, Dm.Name);
+
+			// Boundary t == 1: visible dark-mood murk, far below daytime pale cyan/white
+			const FLinearRgb Sh1 = BlendDarkBoundaryMurkColor(Dm.Shallow, 1.0, 0.060, 0.030, 3.0, 0.12);
+			const FLinearRgb Dp1 = BlendDarkBoundaryMurkColor(Dm.Deep, 1.0, 0.035, 0.018, 3.2, 0.12);
+			const double ShLuma1 = Luma(Sh1);
+			const double DpLuma1 = Luma(Dp1);
+
+			CheckTrue(ShLuma1 >= 0.029 && ShLuma1 <= 0.065, Dm.Name);
+			CheckTrue(DpLuma1 >= 0.017 && DpLuma1 <= 0.065, Dm.Name);
+			// Own tint preserved: blue channel stays dominant over red on all 6 underwater dark maps
+			CheckTrue(Sh1.B > Sh1.R && Dp1.B > Dp1.R, Dm.Name);
+			// Never pale daytime white/cyan (daytime PaleWallDeep.R = 0.18, PaleWallShallow.R = 0.26)
+			CheckTrue(Sh1.R < 0.08 && Dp1.R < 0.06, Dm.Name);
+		}
+
+		// HawaiiWreck keeps its exact own luminance (no brightening lift)
+		const FLinearRgb HawaiiInt{ 0.0213, 0.0640, 0.1383 };
+		const FLinearRgb HawaiiEdge = BlendDarkBoundaryMurkColor(HawaiiInt, 1.0, 0.035, 0.018, 3.2, 0.12);
+		CheckNear(Luma(HawaiiEdge), Luma(HawaiiInt), 1e-9, "hawaiiwreck_no_brightening_lift");
+
+		// 3. Full L_CrackCanyon edge & interior check under visibility cheats
+		const FPlayableBounds2D CrackBounds{ -5305.0, 2185.0, -2761.0, 1249.0 };
+		const FBandConfig CrackBand = ComputeAdaptiveBandConfig(CrackBounds);
+		const double CrackWall = ComputeDarkEffectiveBoundaryWallM(CrackRawD95, 6.91);
+
+		FVisibilityParams CrackCanon;
+		CrackCanon.FogEndM = 28.7667;
+		CrackCanon.FogStartM = 0.0;
+		CrackCanon.FogTurbidity = 1.0;
+		CrackCanon.MurkPerM = 0.072;
+		CrackCanon.FogRhoPerM = 0.072;
+		CrackCanon.MurkReplace = 1.0;
+		CrackCanon.EdgeDistM = 150.0;
+
+		FVisibilityParams CrackOrig = CrackCanon;
+		CrackOrig.FogEndM = CrackWall;
+		CrackOrig.FogStartM = std::min(1.0, CrackWall * 0.20);
+		CrackOrig.FogRhoPerM = std::sqrt(3.0) / CrackWall;
+		CrackOrig.MurkPerM = 3.5 / CrackWall;
+		CrackOrig.MurkReplace = 1.0;
+		CrackOrig.EdgeDistM = CrackWall;
+
+		FVisibilityParams CrackCheat = CrackCanon;
+		CrackCheat.FogEndM = 50.0;
+		CrackCheat.FogRhoPerM = 0.01;
+		CrackCheat.MurkPerM = 0.01;
+		CrackCheat.MurkReplace = 0.0;
+
+		const FBlendResult CrackCenter = EvaluateBoundaryMurk(-1560.0, -756.0, CrackBounds, CrackBand, CrackCanon, CrackOrig, CrackCanon);
+		CheckNear(CrackCenter.Factor.T, 0.0, 1e-12, "crackcanyon_center_t_zero");
+		CheckNear(CrackCenter.Blended.FogEndM, 28.7667, 1e-9, "crackcanyon_center_fogend_unchanged");
+
+		const FBlendResult CrackEdge = EvaluateBoundaryMurk(-1560.0, 1119.0, CrackBounds, CrackBand, CrackCanon, CrackOrig, CrackCheat);
+		CheckNear(CrackEdge.Factor.DistanceCm, 130.0, 1e-9, "crackcanyon_edge_dist");
+		CheckNear(CrackEdge.Factor.T, 1.0, 1e-12, "crackcanyon_edge_t_one");
+		CheckNear(CrackEdge.Blended.FogEndM, 6.91 * 0.85, 1e-9, "crackcanyon_edge_fogend_tight");
+		CheckNear(CrackEdge.Blended.MurkReplace, 1.0, 1e-9, "crackcanyon_edge_replace_one");
+		CheckTrue(CrackEdge.Blended.FogRhoPerM >= std::sqrt(3.0) / CrackWall - 1e-9, "crackcanyon_edge_rho_dense");
+		CheckTrue(CrackEdge.Blended.MurkPerM >= 3.5 / CrackWall - 1e-9, "crackcanyon_edge_murk_dense");
+	}
+
+	void TestQaSnapOptionParsingAndPlacementMath()
+	{
+		using namespace SharkQaSnap;
+
+		// 1. ParseStartMapOptions: full qasnap=1 string
+		const FQaSnapOptions OnOpts = ParseStartMapOptions(
+			"hunt=1?qax=-1560?qay=1119?qaz=-350?qap=-3.5?qaw=90?qafrz=1?qal=1?qasnap=1");
+		CheckTrue(OnOpts.bSnapEnabled, "qasnap_enabled_1");
+		CheckTrue(OnOpts.bHasX && OnOpts.bHasY && OnOpts.bHasZ && OnOpts.bHasPitch && OnOpts.bHasYaw, "qasnap_all_coords_parsed");
+		CheckNear(OnOpts.X, -1560.0, 1e-9, "qasnap_x");
+		CheckNear(OnOpts.Y, 1119.0, 1e-9, "qasnap_y");
+		CheckNear(OnOpts.Z, -350.0, 1e-9, "qasnap_z");
+		CheckNear(OnOpts.Pitch, -3.5, 1e-9, "qasnap_pitch");
+		CheckNear(OnOpts.Yaw, 90.0, 1e-9, "qasnap_yaw");
+
+		// Disabled when absent or qasnap=0
+		const FQaSnapOptions AbsentOpts = ParseStartMapOptions("hunt=1?qax=100?qay=200?qaz=-350?qafrz=1");
+		CheckTrue(!AbsentOpts.bSnapEnabled, "qasnap_disabled_when_absent");
+		const FQaSnapOptions ZeroOpts = ParseStartMapOptions("?hunt=1?QASNAP=0?qax=100");
+		CheckTrue(!ZeroOpts.bSnapEnabled, "qasnap_disabled_when_0");
+		CheckTrue(ZeroOpts.bHasX, "qasnap_leading_question_mark");
+
+		// 2. SelectSnapPitch: keep [-5, 0], else 0
+		CheckNear(SelectSnapPitch(true, 0.0), 0.0, 1e-12, "snap_pitch_0");
+		CheckNear(SelectSnapPitch(true, -2.5), -2.5, 1e-12, "snap_pitch_neg25");
+		CheckNear(SelectSnapPitch(true, -5.0), -5.0, 1e-12, "snap_pitch_neg5");
+		CheckNear(SelectSnapPitch(true, 4.0), 0.0, 1e-12, "snap_pitch_pos4_clamped_to_0");
+		CheckNear(SelectSnapPitch(true, -8.0), 0.0, 1e-12, "snap_pitch_neg8_clamped_to_0");
+		CheckNear(SelectSnapPitch(false, -3.0), 0.0, 1e-12, "snap_pitch_absent_0");
+		CheckNear(SelectSnapPitch(true, std::numeric_limits<double>::quiet_NaN()), 0.0, 1e-12, "snap_pitch_nan_0");
+
+		// 3. ComputeSnapPlacement: camera 150 cm above seabed, pawn 31 cm below camera
+		const FSnapPlacement Deep = ComputeSnapPlacement(-900.0, 37.5, 31.0);
+		CheckNear(Deep.TargetCamZ, -750.0, 1e-9, "snap_deep_cam_z");
+		CheckNear(Deep.TargetPawnZ, -781.0, 1e-9, "snap_deep_pawn_z");
+		CheckNear(Deep.TargetCamZ - Deep.TargetPawnZ, 31.0, 1e-9, "snap_deep_eye_offset");
+
+		// Shallow seabed clamps camera cleanly below water surface (WaterSurfaceZ - 25 cm = 12.5 cm)
+		const FSnapPlacement Shallow = ComputeSnapPlacement(-80.0, 37.5, 31.0);
+		CheckNear(Shallow.TargetCamZ, 12.5, 1e-9, "snap_shallow_cam_submerged");
+		CheckNear(Shallow.TargetPawnZ, -18.5, 1e-9, "snap_shallow_pawn_z");
+
+		// 4. Seabed hit Z & actor/component name filtering
+		CheckTrue(IsValidSeabedHitZ(-450.0, 37.5), "valid_hit_below_surface");
+		CheckTrue(!IsValidSeabedHitZ(37.5, 37.5), "reject_hit_at_water_surface");
+		CheckTrue(!IsValidSeabedHitZ(30.0, 37.5), "reject_hit_within_10cm_of_surface");
+		CheckTrue(!IsValidSeabedHitZ(250.0, 37.5), "reject_hit_above_water");
+		CheckTrue(IsIgnoredSurfaceOrNonSeabedName("WaterSurface"), "ignore_watersurface");
+		CheckTrue(IsIgnoredSurfaceOrNonSeabedName("WaterTop_0"), "ignore_watertop");
+		CheckTrue(IsIgnoredSurfaceOrNonSeabedName("SM_WaterGrid"), "ignore_watergrid");
+		CheckTrue(IsIgnoredSurfaceOrNonSeabedName("EdgeMirror_Skirt"), "ignore_edgemirror");
+		CheckTrue(IsIgnoredSurfaceOrNonSeabedName("PlayerBounds_Orig"), "ignore_playerbounds");
+		CheckTrue(IsIgnoredSurfaceOrNonSeabedName("BP_Diver_C_2147482309"), "ignore_diver");
+		CheckTrue(IsIgnoredSurfaceOrNonSeabedName("BP_Shark_C_0"), "ignore_shark");
+		CheckTrue(!IsIgnoredSurfaceOrNonSeabedName("StaticMeshActor_0:SM_CrackCanyon_Terrain"), "accept_terrain_hit");
+		CheckTrue(!IsIgnoredSurfaceOrNonSeabedName("SM_CaribicWreck_TerrainNoHull"), "accept_caribicwreck_terrain");
+	}
 }
 
 int main()
@@ -424,10 +601,12 @@ int main()
 	TestCornerDiagonalAndMurkierSettings();
 	TestRockGateWallCapAndMpcAbyssBlending();
 	TestAfricaReefOobCoastalBackdropClassification();
+	TestStormNightMurkWallAndOwnTintColor();
+	TestQaSnapOptionParsingAndPlacementMath();
 
 	if (GFailures == 0)
 	{
-		std::printf("ALL SharkBoundaryMurkMath C++ TESTS PASSED (16/16 maps + parity + corner continuity + RockGate wall/MPC + AfricaReef OOB backdrop).\n");
+		std::printf("ALL SharkBoundaryMurkMath + SharkQaSnap C++ TESTS PASSED.\n");
 		return 0;
 	}
 	std::fprintf(stderr, "FAILED: %d check(s).\n", GFailures);

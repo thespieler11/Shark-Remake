@@ -90,8 +90,9 @@ namespace
 	//   - CanonicalTurbidity: remake MI_PP_Water FogTurbidity (scripts/stage/v105_pre_fog_blur_pp.py).
 	//   - PresetMurkPerM: remake scripts/levels/levels_presets.json preset.murk.
 	//   - bIsDaytime: true for sunlit daytime levels (eligible for Tahiti-matched bright milky pale
-	//     cyan/white boundary murk wall); false for night/storm levels (L_AustraliaReef, L_CrackCanyon,
-	//     L_FloridaPlatform, L_Mystery, L_PalauReef) so dark maps never brighten at the edge.
+	//     cyan/white boundary murk wall); false for storm/night/dark-mood levels (L_AustraliaReef,
+	//     L_CrackCanyon, L_FloridaPlatform, L_HawaiiWreck, L_Mystery, L_PalauReef) which use a dense
+	//     dark-mood boundary murk tinted from each map's own fog/water color.
 	static const FSharkBoundaryMurkController::FPlayableMapPreset GPlayableMapPresets[] =
 	{
 		// MapName                      MinX       MaxX       MinY       MaxY       fd2001  FarM   FogEndM    Turb     PresetMurk Daytime
@@ -104,7 +105,7 @@ namespace
 		{ TEXT("L_CrackCanyon"),       -5305.00,   2185.00,  -2761.00,   1249.00,   3.20,  150.0,  28.7667,  1.0000,  0.072,     false }, // d95=8.12m (storm)
 		{ TEXT("L_CubaCaves"),         -4249.00,   3241.00,  -2521.00,   5041.00,   2.30,  120.0,  25.3000,  1.0000,  0.065,     true  }, // d95=11.30m
 		{ TEXT("L_FloridaPlatform"),    1223.00,  11113.00,   2447.00,  16129.00,   3.00,   37.5,  11.9667,  1.0000,  0.250,     false }, // d95=8.66m (night)
-		{ TEXT("L_HawaiiWreck"),       -1537.00,   4513.00,   -817.00,   5569.00,   2.00,   90.0,  23.1667,  1.0000,  0.075,     true  }, // d95=12.99m
+		{ TEXT("L_HawaiiWreck"),       -1537.00,   4513.00,   -817.00,   5569.00,   2.00,   90.0,  23.1667,  1.0000,  0.075,     false }, // d95=12.99m (dark-mood deep blue)
 		{ TEXT("L_MontereyReef"),       -119.35,   5484.98,    360.23,   7993.87,   2.25,  120.0,  47.3000,  1.0000,  0.063,     true  }, // d95=11.55m
 		{ TEXT("L_Mystery"),            6551.00,  19729.00,  -8953.00,    121.00,   3.30,  105.0,  22.7250,  1.0000,  0.106,     false }, // d95=7.87m (night)
 		{ TEXT("L_PalauReef"),         -1513.00,   7297.00,  -1417.00,   9049.00,   2.40,  120.0,  24.3667,  0.9682,  0.067,     false }, // d95=10.83m (night)
@@ -127,6 +128,16 @@ namespace
 		// 95% opaque visibility distance for GL_EXP2: 1 - exp(-(rho * d)^2) = 0.95 => rho * d = sqrt(ln(20)) ~= sqrt(3.0).
 		const double Rho = ComputeOrig2001Rho(Fd2001);
 		return (Rho > 1e-6) ? (std::sqrt(3.0) / Rho) : 10.0;
+	}
+
+	static double ComputeMapEffectiveWallM(
+		const FSharkBoundaryMurkController::FPlayableMapPreset& Preset,
+		double MinOpenOverhangM)
+	{
+		const double RawOrigD95M = ComputeOrig2001D95M(Preset.Orig2001FogDensity);
+		return Preset.bIsDaytime
+			? SharkMurk::ComputeEffectiveBoundaryWallM(RawOrigD95M, MinOpenOverhangM)
+			: SharkMurk::ComputeDarkEffectiveBoundaryWallM(RawOrigD95M, MinOpenOverhangM);
 	}
 
 	static bool ProbeScalarParam(const UMaterialInterface* Mat, FName ParamName, float& OutVal)
@@ -361,7 +372,7 @@ void FSharkBoundaryMurkController::OnWorldReady(UWorld* World, const FSharkHydra
 
 	const double OrigRho = ComputeOrig2001Rho(Preset->Orig2001FogDensity);
 	const double RawOrigD95M = ComputeOrig2001D95M(Preset->Orig2001FogDensity);
-	const double EffWallM = SharkMurk::ComputeEffectiveBoundaryWallM(RawOrigD95M, MeasuredMinOpenOverhangM);
+	const double EffWallM = ComputeMapEffectiveWallM(*Preset, MeasuredMinOpenOverhangM);
 	LastEffectiveWallM = EffWallM;
 	const double CanonWallM = Preset->CanonicalFogEndM / FMath::Max(Preset->CanonicalTurbidity, 0.2);
 
@@ -417,14 +428,13 @@ void FSharkBoundaryMurkController::OnWorldHydrated(UWorld* World)
 	MeasureTerrainOverhangBounds(World);
 	if (ActivePreset)
 	{
-		LastEffectiveWallM = SharkMurk::ComputeEffectiveBoundaryWallM(
-			ComputeOrig2001D95M(ActivePreset->Orig2001FogDensity), MeasuredMinOpenOverhangM);
+		LastEffectiveWallM = ComputeMapEffectiveWallM(*ActivePreset, MeasuredMinOpenOverhangM);
 	}
 
 	if (ActivePreset && (FMath::Abs(MeasuredMinOpenOverhangM - PrevOverhang) > 0.05 || CachedOobBackdropComponents.Num() > 0 || CachedEdgeMirrorComponents.Num() > 0))
 	{
 		const double RawOrigD95M = ComputeOrig2001D95M(ActivePreset->Orig2001FogDensity);
-		const double EffWallM = SharkMurk::ComputeEffectiveBoundaryWallM(RawOrigD95M, MeasuredMinOpenOverhangM);
+		const double EffWallM = ComputeMapEffectiveWallM(*ActivePreset, MeasuredMinOpenOverhangM);
 		UE_LOG(LogSharkHydrator, Log,
 			TEXT("[SharkBoundaryMurk] Post-hydration sync on '%s': eff_wall=%.2fm (raw_d95=%.2fm, overhang=%.2fm), edge_mirrors=(actors=%d, comps=%d, hidden=%d), oob_backdrops=%d"),
 			*ActiveMapName,
@@ -1363,8 +1373,7 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 	const SharkMurk::FBlendFactor Factor = SharkMurk::ComputeBlendFactor(
 		CamLoc.X, CamLoc.Y, ActiveBounds, ActiveBand);
 	LastBlendFactor = Factor;
-	LastEffectiveWallM = SharkMurk::ComputeEffectiveBoundaryWallM(
-		ComputeOrig2001D95M(ActivePreset->Orig2001FogDensity), MeasuredMinOpenOverhangM);
+	LastEffectiveWallM = ComputeMapEffectiveWallM(*ActivePreset, MeasuredMinOpenOverhangM);
 
 	const FMurkNames& N = GetMurkNames();
 	bool bDevReady = false;
@@ -1413,17 +1422,18 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 	FLinearColor DevDeep = FLinearColor::Black;
 	const bool bHasDevColors = ReadGameModeDevMurkColors(GM, DevShallow, DevDeep);
 
-	const double RawOrigD95M = ComputeOrig2001D95M(ActivePreset->Orig2001FogDensity);
-	const double EffectiveWallM = SharkMurk::ComputeEffectiveBoundaryWallM(RawOrigD95M, MeasuredMinOpenOverhangM);
+	const double EffectiveWallM = ComputeMapEffectiveWallM(*ActivePreset, MeasuredMinOpenOverhangM);
 	const double EffOrigRho = (EffectiveWallM > 1e-3) ? (std::sqrt(3.0) / EffectiveWallM) : 0.25;
 	const double EffOrigMurkPerM = (EffectiveWallM > 1e-3) ? (3.5 / EffectiveWallM) : 0.50;
 	const double CanonEffWallM = ActivePreset->CanonicalFogEndM / FMath::Max(ActivePreset->CanonicalTurbidity, 0.2);
 
-	// Tahiti-matched bright milky pale cyan/white boundary murk reference (linear RGB).
+	// Tahiti-matched bright milky pale cyan/white boundary murk reference (linear RGB, daytime maps only).
 	// Approved L_TahitiIsland (MurkDeep luma ~0.336, MurkShallow luma ~0.563) stays untouched;
 	// darker daytime maps (e.g. L_RockGate MurkDeep luma 0.082) smoothly lift into this bright
 	// opaque pale murk wall while nearby seabed brightness (WorldBriK / DepthDarkenPerM / CamDarkPerM /
-	// AbyssStartM / AbyssGradStr) remains 100% untouched. Night/storm maps keep bIsDaytime == false.
+	// AbyssStartM / AbyssGradStr) remains 100% untouched.
+	// Storm/night/dark-mood maps (bIsDaytime == false) use BlendDarkBoundaryMurkColor, keeping each
+	// map's own fog/water hue & dark mood while producing a dense edge-hiding murk wall.
 	const SharkMurk::FLinearRgb PaleWallShallowRgb{ 0.26, 0.58, 0.70 };
 	const SharkMurk::FLinearRgb PaleWallDeepRgb{ 0.18, 0.38, 0.46 };
 
@@ -1461,8 +1471,10 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 		SharkMurk::FVisibilityParams OriginalMurk;
 		OriginalMurk.FogTurbidity = CanonTurb;
 		OriginalMurk.FogEndM = EffectiveWallM * CanonTurb; // Ensures EffectiveFogWallM == EffectiveWallM on every map (incl. L_CaribicReef & L_RockGate!)
-		// Keep a clean 1.5 m foreground start (scaled by turbidity) so nearby seabed stays crisp and bright.
-		OriginalMurk.FogStartM = FMath::Min(1.5 * CanonTurb, OriginalMurk.FogEndM * 0.25);
+		// Keep a clean foreground start (1.5 m daytime; 1.0 m storm/night) scaled by turbidity so nearby seabed stays crisp.
+		OriginalMurk.FogStartM = ActivePreset->bIsDaytime
+			? FMath::Min(1.5 * CanonTurb, OriginalMurk.FogEndM * 0.25)
+			: FMath::Min(1.0 * CanonTurb, OriginalMurk.FogEndM * 0.20);
 		OriginalMurk.MurkPerM = EffOrigMurkPerM;
 		OriginalMurk.FogRhoPerM = EffOrigRho;
 		OriginalMurk.MurkReplace = 1.0;
@@ -1538,8 +1550,10 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 		if (State.bHasMurkShallow)
 		{
 			const FLinearColor SrcShallow = (bUseLiveDevVals && bHasDevColors) ? DevShallow : State.BaseMurkShallow;
-			const SharkMurk::FLinearRgb BlendedSh = SharkMurk::BlendBoundaryMurkColor(
-				{ SrcShallow.R, SrcShallow.G, SrcShallow.B }, PaleWallShallowRgb, Blend.Factor.T, ActivePreset->bIsDaytime, 0.75);
+			const SharkMurk::FLinearRgb SrcRgb{ SrcShallow.R, SrcShallow.G, SrcShallow.B };
+			const SharkMurk::FLinearRgb BlendedSh = ActivePreset->bIsDaytime
+				? SharkMurk::BlendBoundaryMurkColor(SrcRgb, PaleWallShallowRgb, Blend.Factor.T, true, 0.75)
+				: SharkMurk::BlendDarkBoundaryMurkColor(SrcRgb, Blend.Factor.T, 0.060, 0.030, 3.0, 0.12);
 			const FLinearColor OutShallow(
 				static_cast<float>(BlendedSh.R), static_cast<float>(BlendedSh.G), static_cast<float>(BlendedSh.B), SrcShallow.A);
 			Mid->SetVectorParameterValue(N.MurkShallow, OutShallow);
@@ -1551,8 +1565,10 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 		if (State.bHasMurkDeep)
 		{
 			const FLinearColor SrcDeep = (bUseLiveDevVals && bHasDevColors) ? DevDeep : State.BaseMurkDeep;
-			const SharkMurk::FLinearRgb BlendedDp = SharkMurk::BlendBoundaryMurkColor(
-				{ SrcDeep.R, SrcDeep.G, SrcDeep.B }, PaleWallDeepRgb, Blend.Factor.T, ActivePreset->bIsDaytime, 0.75);
+			const SharkMurk::FLinearRgb SrcRgb{ SrcDeep.R, SrcDeep.G, SrcDeep.B };
+			const SharkMurk::FLinearRgb BlendedDp = ActivePreset->bIsDaytime
+				? SharkMurk::BlendBoundaryMurkColor(SrcRgb, PaleWallDeepRgb, Blend.Factor.T, true, 0.75)
+				: SharkMurk::BlendDarkBoundaryMurkColor(SrcRgb, Blend.Factor.T, 0.035, 0.018, 3.2, 0.12);
 			const FLinearColor OutDeep(
 				static_cast<float>(BlendedDp.R), static_cast<float>(BlendedDp.G), static_cast<float>(BlendedDp.B), SrcDeep.A);
 			Mid->SetVectorParameterValue(N.MurkDeep, OutDeep);

@@ -359,6 +359,73 @@ namespace SharkMurk
 		};
 	}
 
+	// Blend interior fog/murk RGB on storm/night/dark-mood maps (L_CrackCanyon, L_AustraliaReef,
+	// L_Mystery, L_PalauReef, L_HawaiiWreck, L_FloridaPlatform) toward a dense, visible dark-mood
+	// boundary murk tinted from each map's OWN baked/live color as T -> 1.
+	//
+	// - At T == 0: returns InteriorColor identically (strict interior invariance).
+	// - Preserves each map's own hue ratios (R:G:B) and dark mood (never pale daytime cyan/white).
+	// - Ultra-dark ACES-crushed presets (e.g. CrackCanyon, FloridaPlatform, PalauReef) gently lift
+	//   along their own hue vector into a dark-mood visibility floor (TargetLumaFloor ~0.035..0.060,
+	//   ~10x darker than daytime pale walls) with subtle neutral dark turbidity (SoftDesat = 0.12)
+	//   so the dense boundary murk reads as moody dark fog rather than transparent/crushed black.
+	// - Already-visible deep-blue dark maps (e.g. HawaiiWreck luma ~0.060) keep their own luminance
+	//   without brightening.
+	inline FLinearRgb BlendDarkBoundaryMurkColor(
+		const FLinearRgb& InteriorColor,
+		double T,
+		double TargetLumaFloor = 0.035,
+		double MinDarkLuma = 0.018,
+		double MaxGain = 3.2,
+		double SoftDesat = 0.12)
+	{
+		const double ClampedT = Clamp(T, 0.0, 1.0);
+		if (ClampedT <= 1e-6)
+		{
+			return InteriorColor;
+		}
+
+		const double IntR = std::max(0.0, InteriorColor.R);
+		const double IntG = std::max(0.0, InteriorColor.G);
+		const double IntB = std::max(0.0, InteriorColor.B);
+		const double LumaInt = 0.2126 * IntR + 0.7152 * IntG + 0.0722 * IntB;
+
+		double BaseR = IntR;
+		double BaseG = IntG;
+		double BaseB = IntB;
+		double TargetLuma = LumaInt;
+
+		if (LumaInt <= 1e-6)
+		{
+			// Fallback deep slate-blue tint only if baked color is literally zero.
+			TargetLuma = std::max(0.0, MinDarkLuma);
+			const double RefLuma = 0.2126 * 0.35 + 0.7152 * 0.65 + 0.0722 * 1.0;
+			const double Scale = (RefLuma > 1e-6) ? (TargetLuma / RefLuma) : 0.0;
+			BaseR = 0.35 * Scale;
+			BaseG = 0.65 * Scale;
+			BaseB = 1.00 * Scale;
+		}
+		else if (LumaInt < TargetLumaFloor)
+		{
+			TargetLuma = std::min(TargetLumaFloor, std::max(LumaInt * std::max(MaxGain, 1.0), MinDarkLuma));
+			const double Scale = TargetLuma / LumaInt;
+			BaseR = IntR * Scale;
+			BaseG = IntG * Scale;
+			BaseB = IntB * Scale;
+		}
+
+		const double Desat = Clamp(SoftDesat, 0.0, 0.5);
+		const double TargetR = Lerp(BaseR, TargetLuma, Desat);
+		const double TargetG = Lerp(BaseG, TargetLuma, Desat);
+		const double TargetB = Lerp(BaseB, TargetLuma, Desat);
+
+		return {
+			std::max(0.0, Lerp(IntR, TargetR, ClampedT)),
+			std::max(0.0, Lerp(IntG, TargetG, ClampedT)),
+			std::max(0.0, Lerp(IntB, TargetB, ClampedT))
+		};
+	}
+
 	// Defer boundary murk clamping until BP_SharkGameMode::DevInit finishes (bDevReady == true)
 	// or the fallback timeout elapses (default 1.5 s), so pre-DevInit ticks never clamp stale
 	// cross-level parameters, corrupt pre-band snapshots, or race with ?qax/?qay/?qaz interior teleports.
@@ -420,6 +487,29 @@ namespace SharkMurk
 		if (std::isfinite(MinOpenOverhangM) && MinOpenOverhangM > 1.0)
 		{
 			EffectiveM = std::min(EffectiveM, Clamp(MinOpenOverhangM * 0.85, MinSafeWallM, MaxWallCapM));
+		}
+		return std::max(0.5, EffectiveM);
+	}
+
+	// Effective boundary fog wall distance (m) for storm/night/dark-mood maps.
+	// Unlike daytime maps (where approved Tahiti/CaribicReef keep RawOrigD95M unchanged),
+	// dark/storm maps always cap to DarkMaxWallCapM (6.5 m) and tighten to 0.85 * MinOpenOverhangM
+	// (floored at DarkMinSafeWallM = 5.0 m) whenever hydrated terrain overhang is known (> 1.0 m),
+	// guaranteeing boundary terrain and OOB geometry vanish inside dense dark murk before the mesh ends.
+	inline double ComputeDarkEffectiveBoundaryWallM(
+		double RawOrigD95M,
+		double MinOpenOverhangM = 0.0,
+		double DarkMaxWallCapM = 6.5,
+		double DarkMinSafeWallM = 5.0)
+	{
+		double EffectiveM = DarkMaxWallCapM;
+		if (std::isfinite(RawOrigD95M) && RawOrigD95M > 0.5)
+		{
+			EffectiveM = std::min(EffectiveM, RawOrigD95M);
+		}
+		if (std::isfinite(MinOpenOverhangM) && MinOpenOverhangM > 1.0)
+		{
+			EffectiveM = std::min(EffectiveM, Clamp(MinOpenOverhangM * 0.85, DarkMinSafeWallM, DarkMaxWallCapM));
 		}
 		return std::max(0.5, EffectiveM);
 	}

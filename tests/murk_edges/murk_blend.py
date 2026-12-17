@@ -477,6 +477,51 @@ def blend_boundary_murk_color(
     )
 
 
+def blend_dark_boundary_murk_color(
+    interior_rgb: Tuple[float, float, float],
+    t: float,
+    target_luma_floor: float = 0.035,
+    min_dark_luma: float = 0.018,
+    max_gain: float = 3.2,
+    soft_desat: float = 0.12,
+) -> Tuple[float, float, float]:
+    """Mirror of `SharkMurk::BlendDarkBoundaryMurkColor` in `SharkBoundaryMurkMath.h`."""
+    clamped_t = clamp(t, 0.0, 1.0)
+    if clamped_t <= 1e-6:
+        return interior_rgb
+
+    int_r = max(0.0, interior_rgb[0])
+    int_g = max(0.0, interior_rgb[1])
+    int_b = max(0.0, interior_rgb[2])
+    luma_int = 0.2126 * int_r + 0.7152 * int_g + 0.0722 * int_b
+
+    base_r, base_g, base_b = int_r, int_g, int_b
+    target_luma = luma_int
+
+    if luma_int <= 1e-6:
+        target_luma = max(0.0, min_dark_luma)
+        ref_luma = 0.2126 * 0.35 + 0.7152 * 0.65 + 0.0722 * 1.0
+        scale = (target_luma / ref_luma) if ref_luma > 1e-6 else 0.0
+        base_r, base_g, base_b = 0.35 * scale, 0.65 * scale, 1.00 * scale
+    elif luma_int < target_luma_floor:
+        target_luma = min(target_luma_floor, max(luma_int * max(max_gain, 1.0), min_dark_luma))
+        scale = target_luma / luma_int
+        base_r = int_r * scale
+        base_g = int_g * scale
+        base_b = int_b * scale
+
+    desat = clamp(soft_desat, 0.0, 0.5)
+    target_r = lerp(base_r, target_luma, desat)
+    target_g = lerp(base_g, target_luma, desat)
+    target_b = lerp(base_b, target_luma, desat)
+
+    return (
+        max(0.0, lerp(int_r, target_r, clamped_t)),
+        max(0.0, lerp(int_g, target_g, clamped_t)),
+        max(0.0, lerp(int_b, target_b, clamped_t)),
+    )
+
+
 def should_allow_boundary_clamping(
     dev_ready: bool,
     world_elapsed_sec: float,
@@ -517,6 +562,133 @@ def compute_effective_boundary_wall_m(
     if math.isfinite(min_open_overhang_m) and min_open_overhang_m > 1.0:
         eff = min(eff, clamp(min_open_overhang_m * 0.85, min_safe_wall_m, max_wall_cap_m))
     return max(0.5, eff)
+
+
+def compute_dark_effective_boundary_wall_m(
+    raw_orig_d95_m: float,
+    min_open_overhang_m: float = 0.0,
+    dark_max_wall_cap_m: float = 6.5,
+    dark_min_safe_wall_m: float = 5.0,
+) -> float:
+    """Mirror of `SharkMurk::ComputeDarkEffectiveBoundaryWallM` in `SharkBoundaryMurkMath.h`."""
+    eff = dark_max_wall_cap_m
+    if math.isfinite(raw_orig_d95_m) and raw_orig_d95_m > 0.5:
+        eff = min(eff, raw_orig_d95_m)
+    if math.isfinite(min_open_overhang_m) and min_open_overhang_m > 1.0:
+        eff = min(eff, clamp(min_open_overhang_m * 0.85, dark_min_safe_wall_m, dark_max_wall_cap_m))
+    return max(0.5, eff)
+
+
+@dataclass(frozen=True)
+class QaSnapOptions:
+    """Mirror of `SharkQaSnap::FQaSnapOptions` in `SharkStartMapQA.h`."""
+
+    snap_enabled: bool = False
+    x: Optional[float] = None
+    y: Optional[float] = None
+    z: Optional[float] = None
+    pitch: Optional[float] = None
+    yaw: Optional[float] = None
+
+
+def parse_start_map_snap_options(opts: str) -> QaSnapOptions:
+    """Mirror of `SharkQaSnap::ParseStartMapOptions` in `SharkStartMapQA.h`."""
+    snap_enabled = False
+    x = y = z = pitch = yaw = None
+    for raw_tok in opts.replace("&", "?").split("?"):
+        tok = raw_tok.strip()
+        if "=" not in tok:
+            continue
+        k, v = tok.split("=", 1)
+        key = k.strip().lower()
+        val = v.strip()
+        if not key or not val:
+            continue
+        if key == "qasnap":
+            low = val.lower()
+            if low in ("1", "true"):
+                snap_enabled = True
+            elif low in ("0", "false"):
+                snap_enabled = False
+            else:
+                try:
+                    num = float(low)
+                    if math.isfinite(num):
+                        snap_enabled = num >= 0.5
+                except ValueError:
+                    pass
+        elif key in ("qax", "qay", "qaz", "qap", "qaw"):
+            try:
+                num = float(val)
+                if math.isfinite(num):
+                    if key == "qax":
+                        x = num
+                    elif key == "qay":
+                        y = num
+                    elif key == "qaz":
+                        z = num
+                    elif key == "qap":
+                        pitch = num
+                    elif key == "qaw":
+                        yaw = num
+            except ValueError:
+                pass
+    return QaSnapOptions(snap_enabled=snap_enabled, x=x, y=y, z=z, pitch=pitch, yaw=yaw)
+
+
+def select_snap_pitch(requested_pitch: Optional[float]) -> float:
+    """Mirror of `SharkQaSnap::SelectSnapPitch` in `SharkStartMapQA.h`."""
+    if requested_pitch is not None and math.isfinite(requested_pitch) and -5.0 <= requested_pitch <= 0.0:
+        return float(requested_pitch)
+    return 0.0
+
+
+def compute_snap_placement(
+    hit_z: float,
+    water_surface_z: float = 37.5,
+    cam_offset_z: float = 31.0,
+    target_above_seabed_cm: float = 150.0,
+    submerged_margin_cm: float = 25.0,
+    min_clearance_cm: float = 35.0,
+) -> Tuple[float, float]:
+    """Mirror of `SharkQaSnap::ComputeSnapPlacement` in `SharkStartMapQA.h`. Returns `(target_cam_z, target_pawn_z)`."""
+    safe_off = cam_offset_z if math.isfinite(cam_offset_z) else 31.0
+    target_cam_z = hit_z + target_above_seabed_cm
+    if math.isfinite(water_surface_z):
+        max_submerged = water_surface_z - submerged_margin_cm
+        if target_cam_z > max_submerged:
+            target_cam_z = max(hit_z + min_clearance_cm, max_submerged)
+    return (target_cam_z, target_cam_z - safe_off)
+
+
+def is_valid_seabed_hit_z(hit_z: float, water_surface_z: float = 37.5, surface_margin_cm: float = 10.0) -> bool:
+    """Mirror of `SharkQaSnap::IsValidSeabedHitZ` in `SharkStartMapQA.h`."""
+    return math.isfinite(hit_z) and math.isfinite(water_surface_z) and (hit_z < (water_surface_z - surface_margin_cm))
+
+
+def is_ignored_surface_or_non_seabed_name(name: str) -> bool:
+    """Mirror of `SharkQaSnap::IsIgnoredSurfaceOrNonSeabedName` in `SharkStartMapQA.h`."""
+    low = name.lower()
+    ignored = (
+        "watersurface",
+        "watertop",
+        "watergrid",
+        "waterplane",
+        "skybox",
+        "skysphere",
+        "edgemirror",
+        "sharkoobbackdrop",
+        "playerbounds",
+        "blockingvolume",
+        "marinesnow",
+        "bubbles",
+        "plankton",
+        "lightshaft",
+        "bp_shark",
+        "bp_fish",
+        "bp_diver",
+    )
+    return any(sub in low for sub in ignored)
 
 
 def is_oob_coastal_backdrop_triangle(
