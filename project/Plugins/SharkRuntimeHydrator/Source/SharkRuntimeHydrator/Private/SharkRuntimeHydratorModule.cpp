@@ -4,6 +4,7 @@
 #include "SharkBoundaryMurk.h"
 #include "SharkHydratorManifest.h"
 #include "SharkSkeletalMeshHydrator.h"
+#include "SharkStartMapQA.h"
 #include "SharkStaticMeshHydrator.h"
 #include "SharkTextHydrator.h"
 #include "SharkTextureHydrator.h"
@@ -27,7 +28,6 @@
 #include "IImageWrapperModule.h"
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
-#include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/DateTime.h"
@@ -172,7 +172,8 @@ void FSharkRuntimeHydratorModule::StartupModule()
 	AchievementManager->Initialize(TEXT("1.0.12"));
 	BoundaryMurkController = MakeUnique<FSharkBoundaryMurkController>();
 	BoundaryMurkController->Initialize();
-	ParseStartMapCommandLine();
+	StartMapQA = MakeUnique<FSharkStartMapQA>();
+	StartMapQA->InitializeFromCommandLine();
 
 	TryInitializeRuntime();
 
@@ -264,6 +265,12 @@ void FSharkRuntimeHydratorModule::ShutdownModule()
 	UnregisterScreenshotHotkey();
 	UnregisterHotfixClasses();
 
+	if (StartMapQA.IsValid())
+	{
+		StartMapQA->Shutdown();
+		StartMapQA.Reset();
+	}
+
 	if (BoundaryMurkController.IsValid())
 	{
 		BoundaryMurkController->Shutdown();
@@ -295,12 +302,6 @@ void FSharkRuntimeHydratorModule::ShutdownModule()
 	bDeferringTextureBatch = false;
 	bRuntimeInitialized = false;
 	bCacheReady = false;
-	bStartMapPending = false;
-	bStartMapTriggered = false;
-	StartMapMenuTickCount = 0;
-	StartMapPackagePath.Reset();
-	StartMapNormalizedName.Reset();
-	StartMapOptions.Reset();
 }
 
 void FSharkRuntimeHydratorModule::RegisterHotfixClasses()
@@ -941,198 +942,17 @@ void FSharkRuntimeHydratorModule::HandleWorldPostActorTick(UWorld* World, ELevel
 		BoundaryMurkController->OnWorldPostActorTick(World, TickType, DeltaSeconds);
 	}
 
-	if (bStartMapPending && !bStartMapTriggered)
+	if (StartMapQA.IsValid() && StartMapQA->IsActive())
 	{
-		TryTriggerStartMapRedirect(World);
-	}
-}
-
-void FSharkRuntimeHydratorModule::ParseStartMapCommandLine()
-{
-	bStartMapPending = false;
-	bStartMapTriggered = false;
-	StartMapMenuTickCount = 0;
-	StartMapPackagePath.Reset();
-	StartMapNormalizedName.Reset();
-	StartMapOptions.Reset();
-
-	const TCHAR* CmdLine = FCommandLine::Get();
-	FString RawMapArg;
-	if (!FParse::Value(CmdLine, TEXT("StartMap="), RawMapArg, /*bShouldStopOnSeparator=*/false))
-	{
-		return;
-	}
-
-	RawMapArg.TrimStartAndEndInline();
-	RawMapArg.TrimQuotesInline();
-	RawMapArg.RemoveFromStart(TEXT("\""), ESearchCase::CaseSensitive);
-	RawMapArg.RemoveFromEnd(TEXT("\""), ESearchCase::CaseSensitive);
-	RawMapArg.TrimStartAndEndInline();
-	if (RawMapArg.IsEmpty())
-	{
-		return;
-	}
-
-	// Support optional embedded options in -StartMap=/Game/Shark/Maps/L_RockGate?hunt=1?qafrz=1
-	FString MapPart = RawMapArg;
-	FString InlineOpts;
-	int32 QueryIdx = INDEX_NONE;
-	if (MapPart.FindChar(TEXT('?'), QueryIdx))
-	{
-		InlineOpts = MapPart.Mid(QueryIdx + 1);
-		MapPart.LeftInline(QueryIdx, EAllowShrinking::No);
-	}
-
-	MapPart.ReplaceInline(TEXT("\\"), TEXT("/"));
-	MapPart.TrimStartAndEndInline();
-
-	// Strip optional trailing ".ObjectName" suffix (e.g. /Game/Shark/Maps/L_RockGate.L_RockGate)
-	int32 DotIdx = INDEX_NONE;
-	if (MapPart.FindLastChar(TEXT('.'), DotIdx))
-	{
-		int32 SlashIdx = INDEX_NONE;
-		MapPart.FindLastChar(TEXT('/'), SlashIdx);
-		if (DotIdx > SlashIdx)
+		FSharkMurkQaTelemetry Telemetry;
+		const FSharkMurkQaTelemetry* TelemetryPtr = nullptr;
+		if (BoundaryMurkController.IsValid())
 		{
-			MapPart.LeftInline(DotIdx, EAllowShrinking::No);
+			BoundaryMurkController->FillQaTelemetry(Telemetry);
+			TelemetryPtr = &Telemetry;
 		}
+		StartMapQA->OnWorldPostActorTick(World, DeltaSeconds, TelemetryPtr);
 	}
-
-	if (MapPart.IsEmpty())
-	{
-		return;
-	}
-
-	// If a package path was provided, only allow /Game/Shark/Maps/<Map> (no subdirs or other roots).
-	if (MapPart.Contains(TEXT("/")))
-	{
-		const TCHAR* MapsPrefix = TEXT("/Game/Shark/Maps/");
-		const int32 PrefixLen = FCString::Strlen(MapsPrefix);
-		if (!MapPart.StartsWith(MapsPrefix, ESearchCase::IgnoreCase)
-			|| MapPart.Mid(PrefixLen).Contains(TEXT("/")))
-		{
-			UE_LOG(LogSharkHydrator, Warning,
-				TEXT("[SharkStartMap] Ignoring -StartMap='%s': expected <Map> or /Game/Shark/Maps/<Map>."),
-				*RawMapArg);
-			return;
-		}
-	}
-
-	// Strictly allow-list the 16 playable maps (rejects L_MainMenu, L_SunkenCity, and unknown maps).
-	const FString CandidateNorm = FSharkBoundaryMurkController::NormalizeMapName(MapPart);
-	const FSharkBoundaryMurkController::FPlayableMapPreset* Preset =
-		FSharkBoundaryMurkController::FindPlayableMapPreset(CandidateNorm);
-	if (!Preset && !CandidateNorm.StartsWith(TEXT("L_"), ESearchCase::IgnoreCase) && !MapPart.Contains(TEXT("/")))
-	{
-		Preset = FSharkBoundaryMurkController::FindPlayableMapPreset(TEXT("L_") + CandidateNorm);
-	}
-	if (!Preset)
-	{
-		UE_LOG(LogSharkHydrator, Warning,
-			TEXT("[SharkStartMap] Ignoring -StartMap='%s' (norm='%s'): not one of the 16 playable maps."),
-			*RawMapArg, *CandidateNorm);
-		return;
-	}
-
-	StartMapNormalizedName = Preset->MapName;
-	StartMapPackagePath = FString::Printf(TEXT("/Game/Shark/Maps/%s"), Preset->MapName);
-
-	// Optional explicit -StartMapOpts=<opts> (accepts '?' separators; "none" forces empty options).
-	FString ExplicitOpts;
-	const bool bHasExplicitOpts = FParse::Value(CmdLine, TEXT("StartMapOpts="), ExplicitOpts, /*bShouldStopOnSeparator=*/false);
-	if (bHasExplicitOpts)
-	{
-		ExplicitOpts.TrimStartAndEndInline();
-		ExplicitOpts.TrimQuotesInline();
-		ExplicitOpts.RemoveFromStart(TEXT("\""), ESearchCase::CaseSensitive);
-		ExplicitOpts.RemoveFromEnd(TEXT("\""), ESearchCase::CaseSensitive);
-		ExplicitOpts.TrimStartAndEndInline();
-		while (ExplicitOpts.StartsWith(TEXT("?")))
-		{
-			ExplicitOpts.RightChopInline(1, EAllowShrinking::No);
-		}
-	}
-
-	while (InlineOpts.StartsWith(TEXT("?")))
-	{
-		InlineOpts.RightChopInline(1, EAllowShrinking::No);
-	}
-
-	if (bHasExplicitOpts && ExplicitOpts.Equals(TEXT("none"), ESearchCase::IgnoreCase))
-	{
-		StartMapOptions.Reset();
-	}
-	else if (!InlineOpts.IsEmpty() && !ExplicitOpts.IsEmpty())
-	{
-		StartMapOptions = InlineOpts + TEXT("?") + ExplicitOpts;
-	}
-	else if (!ExplicitOpts.IsEmpty())
-	{
-		StartMapOptions = ExplicitOpts;
-	}
-	else if (!InlineOpts.IsEmpty())
-	{
-		StartMapOptions = InlineOpts;
-	}
-	else
-	{
-		// BP_SharkGameMode::StartInMenu defaults to true; default to hunt=1 so the dive starts immediately.
-		StartMapOptions = TEXT("hunt=1");
-	}
-
-	bStartMapPending = true;
-	UE_LOG(LogSharkHydrator, Log,
-		TEXT("[SharkStartMap] Armed one-shot redirect: map='%s' (norm='%s'), opts='%s'"),
-		*StartMapPackagePath, *StartMapNormalizedName, *StartMapOptions);
-}
-
-void FSharkRuntimeHydratorModule::TryTriggerStartMapRedirect(UWorld* World)
-{
-	if (!bStartMapPending || bStartMapTriggered || !IsValid(World) || !World->IsGameWorld())
-	{
-		return;
-	}
-
-	if (!World->HasBegunPlay() || World->GetFirstPlayerController() == nullptr)
-	{
-		return;
-	}
-
-	FString CurrentRaw;
-	if (UPackage* Pkg = World->GetOutermost())
-	{
-		CurrentRaw = Pkg->GetName();
-	}
-	if (CurrentRaw.IsEmpty())
-	{
-		CurrentRaw = World->GetName();
-	}
-	const FString CurrentNorm = FSharkBoundaryMurkController::NormalizeMapName(CurrentRaw);
-
-	// If already on the requested map, consume without reopening.
-	if (CurrentNorm.Equals(StartMapNormalizedName, ESearchCase::IgnoreCase))
-	{
-		bStartMapPending = false;
-		bStartMapTriggered = true;
-		return;
-	}
-
-	// Wait a few ticks after L_MainMenu begins play so MoviePlayer & frame-1 HUD init unwind cleanly.
-	++StartMapMenuTickCount;
-	if (StartMapMenuTickCount < 5)
-	{
-		return;
-	}
-
-	// Mark consumed BEFORE OpenLevel so returning to L_MainMenu later never re-triggers.
-	bStartMapPending = false;
-	bStartMapTriggered = true;
-
-	UE_LOG(LogSharkHydrator, Log,
-		TEXT("[SharkStartMap] Opening '%s' with options '%s' (from '%s' after %d ticks)."),
-		*StartMapPackagePath, *StartMapOptions, *CurrentNorm, StartMapMenuTickCount);
-
-	UGameplayStatics::OpenLevel(World, FName(*StartMapPackagePath), /*bAbsolute=*/true, StartMapOptions);
 }
 
 void FSharkRuntimeHydratorModule::HandleActorSpawned(AActor* SpawnedActor)

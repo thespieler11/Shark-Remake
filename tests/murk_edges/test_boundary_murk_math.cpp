@@ -291,17 +291,20 @@ namespace
 		CheckNear(RockCenter.Blended.AbyssStartM, 14.0, 1e-9, "rockgate_center_abyss_start");
 		CheckNear(RockCenter.Blended.AbyssGradStr, 0.75, 1e-9, "rockgate_center_abyss_grad");
 
-		// 3. Murk color blend shifts RockGate clear royal blue into murky 2001 teal at t=1 without brightening dark maps
+		// 3. Murk color blend shifts RockGate clear royal blue into visible murky 2001 green-teal at t=1
+		//    (preserving daytime murk visibility instead of dark navy collapse) without ever brightening dark night maps.
 		const FLinearRgb RgDeepInt{ 0.0257, 0.0899, 0.1643 };
 		const FLinearRgb Rg2001{ 0.0000, 0.0343, 0.0423 };
-		const FLinearRgb RgCenterCol = BlendBoundaryMurkColor(RgDeepInt, Rg2001, 0.0, 0.60);
+		const FLinearRgb RgCenterCol = BlendBoundaryMurkColor(RgDeepInt, Rg2001, 0.0, 0.75);
 		CheckNear(RgCenterCol.B, RgDeepInt.B, 1e-12, "rockgate_color_interior_exact");
-		const FLinearRgb RgEdgeCol = BlendBoundaryMurkColor(RgDeepInt, Rg2001, 1.0, 0.60);
-		CheckTrue(RgEdgeCol.B < 0.10, "rockgate_color_no_longer_clear_blue");
-		CheckNear(RgEdgeCol.G, RgDeepInt.G + (Rg2001.G - RgDeepInt.G) * 0.60, 1e-9, "rockgate_color_edge_g");
+		const FLinearRgb RgEdgeCol = BlendBoundaryMurkColor(RgDeepInt, Rg2001, 1.0, 0.75);
+		CheckTrue((RgEdgeCol.B / RgEdgeCol.G) < (RgDeepInt.B / RgDeepInt.G), "rockgate_color_shifted_toward_teal");
+		CheckTrue(RgEdgeCol.G > 0.070, "rockgate_color_not_dark_navy_void");
+		CheckTrue(RgEdgeCol.R <= RgDeepInt.R && RgEdgeCol.G <= RgDeepInt.G && RgEdgeCol.B <= RgDeepInt.B, "rockgate_color_no_channel_brighten");
 		const FLinearRgb NightInt{ 0.0005, 0.0010, 0.0020 };
-		const FLinearRgb NightEdge = BlendBoundaryMurkColor(NightInt, FLinearRgb{ 0.01, 0.02, 0.03 }, 1.0, 0.60);
+		const FLinearRgb NightEdge = BlendBoundaryMurkColor(NightInt, FLinearRgb{ 0.01, 0.02, 0.03 }, 1.0, 0.75);
 		CheckNear(NightEdge.R, NightInt.R, 1e-12, "night_color_never_brightens_r");
+		CheckNear(NightEdge.G, NightInt.G, 1e-12, "night_color_never_brightens_g");
 		CheckNear(NightEdge.B, NightInt.B, 1e-12, "night_color_never_brightens_b");
 
 		// 4. Delay(0.2) PPV promotion guard prevents racing BP_SharkGameMode::DevInit

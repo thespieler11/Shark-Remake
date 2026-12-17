@@ -286,8 +286,9 @@ namespace SharkMurk
 		return Out;
 	}
 
-	// Blend interior fog/murk RGB smoothly toward the map's darker 2001 world.scr water_bell
-	// murk color as T -> 1, without brightening already-darker night presets.
+	// Blend interior fog/murk RGB smoothly toward the map's 2001 world.scr water_bell
+	// murk hue as T -> 1, without over-darkening bright daytime maps into dark navy blue
+	// and without ever brightening any channel on already-dark night presets.
 	inline FLinearRgb BlendBoundaryMurkColor(
 		const FLinearRgb& InteriorColor,
 		const FLinearRgb& Orig2001Color,
@@ -295,9 +296,30 @@ namespace SharkMurk
 		double MaxBlendWeight = 0.60)
 	{
 		const double W = Clamp(T, 0.0, 1.0) * Clamp(MaxBlendWeight, 0.0, 1.0);
-		const double TargetR = std::min(InteriorColor.R, Orig2001Color.R);
-		const double TargetG = std::min(InteriorColor.G, Orig2001Color.G);
-		const double TargetB = std::min(InteriorColor.B, Orig2001Color.B);
+		double TargetR = std::min(InteriorColor.R, Orig2001Color.R);
+		double TargetG = std::min(InteriorColor.G, Orig2001Color.G);
+		double TargetB = std::min(InteriorColor.B, Orig2001Color.B);
+
+		const double LumaInt = 0.2126 * std::max(0.0, InteriorColor.R)
+			+ 0.7152 * std::max(0.0, InteriorColor.G)
+			+ 0.0722 * std::max(0.0, InteriorColor.B);
+		const double LumaOrig = 0.2126 * std::max(0.0, Orig2001Color.R)
+			+ 0.7152 * std::max(0.0, Orig2001Color.G)
+			+ 0.0722 * std::max(0.0, Orig2001Color.B);
+
+		// On bright daytime presets (LumaInt > LumaOrig), preserve >= 70% of interior luminance
+		// while adopting 2001's murky green-teal chromaticity (clamped <= Interior per channel so
+		// no channel ever brightens), preventing clear-blue maps like L_RockGate from collapsing
+		// into dark navy void under UE5 ACES tonemapping and -0.5 EV exposure.
+		if (LumaInt > LumaOrig && LumaOrig > 1e-5)
+		{
+			const double LumaTarget = std::max(LumaOrig, 0.70 * LumaInt);
+			const double Scale = LumaTarget / LumaOrig;
+			TargetR = std::min(InteriorColor.R, Orig2001Color.R * Scale);
+			TargetG = std::min(InteriorColor.G, Orig2001Color.G * Scale);
+			TargetB = std::min(InteriorColor.B, Orig2001Color.B * Scale);
+		}
+
 		return {
 			std::max(0.0, Lerp(InteriorColor.R, TargetR, W)),
 			std::max(0.0, Lerp(InteriorColor.G, TargetG, W)),

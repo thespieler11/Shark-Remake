@@ -1,6 +1,7 @@
 #include "SharkBoundaryMurk.h"
 #include "SharkHydratorManifest.h"
 #include "SharkHydratorTypes.h"
+#include "SharkStartMapQA.h"
 
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -273,10 +274,13 @@ void FSharkBoundaryMurkController::ResetWorldState()
 	WorldElapsedSec = 0.0;
 	ActiveWorld.Reset();
 	ActiveMapName.Reset();
+	ActiveBoundsSource.Reset();
 	ActivePreset = nullptr;
 	ActiveBounds = SharkMurk::FPlayableBounds2D();
 	ActiveBand = SharkMurk::FBandConfig();
+	LastBlendFactor = SharkMurk::FBlendFactor();
 	MeasuredMinOpenOverhangM = 0.0;
+	LastEffectiveWallM = 0.0;
 	CachedDevMpc.Reset();
 	BaseAbyssStartM = 14.0f;
 	BaseAbyssGradStr = 0.75f;
@@ -365,9 +369,11 @@ void FSharkBoundaryMurkController::OnWorldReady(UWorld* World, const FSharkHydra
 
 	ActiveWorld = World;
 	ActiveMapName = Preset->MapName;
+	ActiveBoundsSource = BoundsSource;
 	ActivePreset = Preset;
 	ActiveBounds = ResolvedBounds;
 	ActiveBand = SharkMurk::ComputeAdaptiveBandConfig(ActiveBounds);
+	LastBlendFactor = SharkMurk::FBlendFactor();
 	bActiveOnCurrentWorld = true;
 
 	DiscoverEdgeMirrorActors(World);
@@ -379,6 +385,7 @@ void FSharkBoundaryMurkController::OnWorldReady(UWorld* World, const FSharkHydra
 	const double OrigRho = ComputeOrig2001Rho(Preset->Orig2001FogDensity);
 	const double RawOrigD95M = ComputeOrig2001D95M(Preset->Orig2001FogDensity);
 	const double EffWallM = SharkMurk::ComputeEffectiveBoundaryWallM(RawOrigD95M, MeasuredMinOpenOverhangM);
+	LastEffectiveWallM = EffWallM;
 	const double CanonWallM = Preset->CanonicalFogEndM / FMath::Max(Preset->CanonicalTurbidity, 0.2);
 
 	UE_LOG(LogSharkHydrator, Log,
@@ -432,6 +439,11 @@ void FSharkBoundaryMurkController::OnWorldHydrated(UWorld* World)
 	DiscoverOobBackdropComponents(World);
 	const double PrevOverhang = MeasuredMinOpenOverhangM;
 	MeasureTerrainOverhangBounds(World);
+	if (ActivePreset)
+	{
+		LastEffectiveWallM = SharkMurk::ComputeEffectiveBoundaryWallM(
+			ComputeOrig2001D95M(ActivePreset->Orig2001FogDensity), MeasuredMinOpenOverhangM);
+	}
 
 	if (ActivePreset && (FMath::Abs(MeasuredMinOpenOverhangM - PrevOverhang) > 0.05 || CachedOobBackdropComponents.Num() > 0 || CachedEdgeMirrorComponents.Num() > 0))
 	{
@@ -1137,10 +1149,13 @@ void FSharkBoundaryMurkController::RefreshTrackedMids(UWorld* World, AGameModeBa
 	}
 
 	// If DevReady transitions false -> true while already clamping (e.g. diver spawned inside band),
-	// re-snapshot baselines now that DevInit / DevApply / DevTuneV6 have populated final interior values.
+	// re-snapshot baselines now that DevInit / DevApply / DevTuneV6 have populated final interior values,
+	// and force an immediate PPV/camera scan on this tick to catch any secondary active non-MID blendables.
+	bool bForceScanOnDevReady = false;
 	if (bDevReady && !bSeenDevReady)
 	{
 		bSeenDevReady = true;
+		bForceScanOnDevReady = true;
 		if (bWasClamping)
 		{
 			SnapshotAllTrackedMids();
@@ -1148,10 +1163,17 @@ void FSharkBoundaryMurkController::RefreshTrackedMids(UWorld* World, AGameModeBa
 		}
 	}
 
-	const bool bCanPromoteNonMids = SharkMurk::ShouldPromoteNonMidBlendable(bDevReady, WorldElapsedSec, bHasGmDevMid);
+	const bool bCanPromotePreDevFallback = SharkMurk::ShouldPromoteNonMidBlendable(bDevReady, WorldElapsedSec, bHasGmDevMid);
+	// Once DevReady is true, BP_SharkGameMode::DevInit has already finished zeroing its target
+	// MI_PP_Water / MI_PP_Scatter assets (Weight=0.0). Any remaining active (Weight > 0) non-MID
+	// fog blendable on a PPV or camera is a secondary asset (e.g. ShipTune MI_PP_L_*_01 or extra PPV)
+	// that would otherwise bypass boundary murk; promote & track it without marking it as a pre-DevInit duplicate.
+	const bool bCanPromoteSecondaryPostDev = bDevReady;
+	const bool bCanPromoteNonMids = bCanPromotePreDevFallback || bCanPromoteSecondaryPostDev;
+	const bool bMarkAsPreDevDuplicate = !bDevReady;
 
 	// 2. Scan active PostProcessVolumes and player CameraComponents for any other underwater PP blendables.
-	if (bScanPostProcessVolumes && IsValid(World))
+	if ((bScanPostProcessVolumes || bForceScanOnDevReady) && IsValid(World))
 	{
 		for (TActorIterator<APostProcessVolume> It(World); It; ++It)
 		{
@@ -1179,9 +1201,10 @@ void FSharkBoundaryMurkController::RefreshTrackedMids(UWorld* World, AGameModeBa
 							if (UMaterialInstanceDynamic* PromotedMid = UMaterialInstanceDynamic::Create(NonMid, PPV))
 							{
 								Blendable.Object = PromotedMid;
-								TrackMidIfRelevant(PromotedMid, /*bIsGmDevMid=*/false, /*bIsSurfaceMid=*/false, /*bPromotedByMurk=*/true);
+								TrackMidIfRelevant(PromotedMid, /*bIsGmDevMid=*/false, /*bIsSurfaceMid=*/false, /*bPromotedByMurk=*/bMarkAsPreDevDuplicate);
 								UE_LOG(LogSharkHydrator, Log,
-									TEXT("[SharkBoundaryMurk] Promoted fallback non-MID PPV blendable '%s' on '%s' to MID (elapsed=%.2fs)"),
+									TEXT("[SharkBoundaryMurk] Promoted %s non-MID PPV blendable '%s' on '%s' to MID (elapsed=%.2fs)"),
+									bMarkAsPreDevDuplicate ? TEXT("fallback") : TEXT("post-DevReady secondary"),
 									*NonMid->GetName(), *PPV->GetName(), WorldElapsedSec);
 							}
 						}
@@ -1231,9 +1254,10 @@ void FSharkBoundaryMurkController::RefreshTrackedMids(UWorld* World, AGameModeBa
 									if (UMaterialInstanceDynamic* PromotedMid = UMaterialInstanceDynamic::Create(NonMid, CamComp))
 									{
 										Blendable.Object = PromotedMid;
-										TrackMidIfRelevant(PromotedMid, /*bIsGmDevMid=*/false, /*bIsSurfaceMid=*/false, /*bPromotedByMurk=*/true);
+										TrackMidIfRelevant(PromotedMid, /*bIsGmDevMid=*/false, /*bIsSurfaceMid=*/false, /*bPromotedByMurk=*/bMarkAsPreDevDuplicate);
 										UE_LOG(LogSharkHydrator, Log,
-											TEXT("[SharkBoundaryMurk] Promoted fallback non-MID camera blendable '%s' on '%s' to MID (elapsed=%.2fs)"),
+											TEXT("[SharkBoundaryMurk] Promoted %s non-MID camera blendable '%s' on '%s' to MID (elapsed=%.2fs)"),
+											bMarkAsPreDevDuplicate ? TEXT("fallback") : TEXT("post-DevReady secondary"),
 											*NonMid->GetName(), *Owner->GetName(), WorldElapsedSec);
 									}
 								}
@@ -1486,6 +1510,9 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 
 	const SharkMurk::FBlendFactor Factor = SharkMurk::ComputeBlendFactor(
 		CamLoc.X, CamLoc.Y, ActiveBounds, ActiveBand);
+	LastBlendFactor = Factor;
+	LastEffectiveWallM = SharkMurk::ComputeEffectiveBoundaryWallM(
+		ComputeOrig2001D95M(ActivePreset->Orig2001FogDensity), MeasuredMinOpenOverhangM);
 	const bool bShouldClamp = (!bCameraWellAboveWater) && (Factor.T > 1e-5);
 
 	// Interior & above-water guarantee:
@@ -1576,8 +1603,11 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 		OriginalMurk.FogRhoPerM = EffOrigRho;
 		OriginalMurk.MurkReplace = 1.0;
 		OriginalMurk.EdgeDistM = EffectiveWallM;
-		OriginalMurk.DepthDarkenPerM = FMath::Max(CanonicalInterior.DepthDarkenPerM, 0.045);
-		OriginalMurk.CamDarkPerM = FMath::Max(CanonicalInterior.CamDarkPerM, 0.020);
+		// Keep DepthDarkenPerM / CamDarkPerM gentle (0.015 / 0.007 floor, preserving higher canonical values
+		// like L_TahitiIsland's 0.0225) so bright maps like L_RockGate are not darkened 27% into dark navy void
+		// while their fog wall closes in to EffectiveWallM.
+		OriginalMurk.DepthDarkenPerM = FMath::Max(CanonicalInterior.DepthDarkenPerM, 0.015);
+		OriginalMurk.CamDarkPerM = FMath::Max(CanonicalInterior.CamDarkPerM, 0.007);
 
 		SharkMurk::FVisibilityParams UserParams = CanonicalInterior;
 		if (State.bHasFogEndM)
@@ -1670,7 +1700,7 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 		{
 			const FLinearColor SrcShallow = (State.bIsGmDevMid && bHasDevColors) ? DevShallow : State.BaseMurkShallow;
 			const SharkMurk::FLinearRgb BlendedSh = SharkMurk::BlendBoundaryMurkColor(
-				{ SrcShallow.R, SrcShallow.G, SrcShallow.B }, Orig2001ShallowRgb, Blend.Factor.T, 0.60);
+				{ SrcShallow.R, SrcShallow.G, SrcShallow.B }, Orig2001ShallowRgb, Blend.Factor.T, 0.75);
 			Mid->SetVectorParameterValue(N.MurkShallow, FLinearColor(
 				static_cast<float>(BlendedSh.R), static_cast<float>(BlendedSh.G), static_cast<float>(BlendedSh.B), SrcShallow.A));
 		}
@@ -1678,7 +1708,7 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 		{
 			const FLinearColor SrcDeep = (State.bIsGmDevMid && bHasDevColors) ? DevDeep : State.BaseMurkDeep;
 			const SharkMurk::FLinearRgb BlendedDp = SharkMurk::BlendBoundaryMurkColor(
-				{ SrcDeep.R, SrcDeep.G, SrcDeep.B }, Orig2001DeepRgb, Blend.Factor.T, 0.60);
+				{ SrcDeep.R, SrcDeep.G, SrcDeep.B }, Orig2001DeepRgb, Blend.Factor.T, 0.75);
 			const FLinearColor OutDeep(
 				static_cast<float>(BlendedDp.R), static_cast<float>(BlendedDp.G), static_cast<float>(BlendedDp.B), SrcDeep.A);
 			Mid->SetVectorParameterValue(N.MurkDeep, OutDeep);
@@ -1754,6 +1784,23 @@ void FSharkBoundaryMurkController::OnWorldPostActorTick(UWorld* World, ELevelTic
 			EffectiveWallM, LogFogEndM, LogRho, LogDD, LogCDK, LogWorldBriK,
 			LogDeepColor.R, LogDeepColor.G, LogDeepColor.B, TrackedMids.Num());
 	}
+}
+
+void FSharkBoundaryMurkController::FillQaTelemetry(FSharkMurkQaTelemetry& OutTelemetry) const
+{
+	OutTelemetry.bControllerActive = bActiveOnCurrentWorld;
+	OutTelemetry.bBoundsValid = bActiveOnCurrentWorld && ActiveBounds.IsValid();
+	OutTelemetry.BoundsSource = ActiveBoundsSource;
+	OutTelemetry.MinX = ActiveBounds.MinX;
+	OutTelemetry.MaxX = ActiveBounds.MaxX;
+	OutTelemetry.MinY = ActiveBounds.MinY;
+	OutTelemetry.MaxY = ActiveBounds.MaxY;
+	OutTelemetry.DistanceCm = LastBlendFactor.DistanceCm;
+	OutTelemetry.BandU = LastBlendFactor.BandU;
+	OutTelemetry.EdgeT = LastBlendFactor.T;
+	OutTelemetry.bClamping = bWasClamping;
+	OutTelemetry.EffectiveWallM = LastEffectiveWallM;
+	OutTelemetry.OverhangM = MeasuredMinOpenOverhangM;
 }
 
 // ----------------------------------------------------------------------------

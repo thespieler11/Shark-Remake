@@ -541,17 +541,20 @@ class TestBoundaryMurkBlend(unittest.TestCase):
         self.assertAlmostEqual(edge.blended.surf_fog_k, 0.15, places=9)
         self.assertAlmostEqual(edge.blended.world_bri_k, 1.15, places=9)
 
-        # Murk color shifts RockGate's clear royal blue toward authentic 2001 murky teal at t=1,
-        # preserves exact interior at t=0, and never brightens dark night maps.
+        # Murk color shifts RockGate's clear royal blue toward authentic 2001 murky green-teal at t=1
+        # while preserving >= 70% luminance (avoiding dark navy collapse) and never brightening dark night maps.
         rg_deep_int = (0.0257, 0.0899, 0.1643)
         rg_2001 = (0.0000, 0.0343, 0.0423)
         self.assertEqual(blend_boundary_murk_color(rg_deep_int, rg_2001, 0.0), rg_deep_int)
-        rg_edge_col = blend_boundary_murk_color(rg_deep_int, rg_2001, 1.0, 0.60)
-        self.assertLess(rg_edge_col[2], 0.10)  # no longer clear royal blue
-        self.assertAlmostEqual(rg_edge_col[1], rg_deep_int[1] + (rg_2001[1] - rg_deep_int[1]) * 0.60, places=9)
-        # Night map (FloridaPlatform) already darker on R -> never brightened
+        rg_edge_col = blend_boundary_murk_color(rg_deep_int, rg_2001, 1.0, 0.75)
+        self.assertLess(rg_edge_col[2] / rg_edge_col[1], rg_deep_int[2] / rg_deep_int[1])  # shifted from royal blue -> teal
+        self.assertGreater(rg_edge_col[1], 0.070)  # stays visibly murky (not dark navy void)
+        self.assertLessEqual(rg_edge_col[0], rg_deep_int[0])
+        self.assertLessEqual(rg_edge_col[1], rg_deep_int[1])
+        self.assertLessEqual(rg_edge_col[2], rg_deep_int[2])
+        # Night map (FloridaPlatform) already darker than 2001 -> exact identity, never brightened
         night_col = (0.0005, 0.0010, 0.0020)
-        self.assertEqual(blend_boundary_murk_color(night_col, (0.01, 0.02, 0.03), 1.0), night_col)
+        self.assertEqual(blend_boundary_murk_color(night_col, (0.01, 0.02, 0.03), 1.0, 0.75), night_col)
 
         # Delay(0.2) PPV promotion guard prevents racing BP_SharkGameMode::DevInit
         self.assertFalse(should_promote_non_mid_blendable(False, 0.05, False))  # Tick 4 during Delay(0.2)

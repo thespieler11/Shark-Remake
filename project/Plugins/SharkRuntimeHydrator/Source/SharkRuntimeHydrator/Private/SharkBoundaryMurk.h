@@ -13,6 +13,7 @@ class UPrimitiveComponent;
 class UStaticMeshComponent;
 class UWorld;
 class FSharkHydratorManifest;
+struct FSharkMurkQaTelemetry;
 
 /**
  * Runtime boundary-murk & edge-mirror controller for Shark! Remake (zero-cook C++).
@@ -76,6 +77,9 @@ public:
 
 	/** Post-actor-tick authoritative enforcement (runs after all Blueprint ticks/settings). */
 	void OnWorldPostActorTick(UWorld* World, ELevelTick TickType, float DeltaSeconds);
+
+	/** Populate optional scratch-only QA telemetry snapshot (zero effect when -StartMap= is inactive). */
+	void FillQaTelemetry(FSharkMurkQaTelemetry& OutTelemetry) const;
 
 	/** Strip package path, trailing object suffix, and PIE/streaming prefixes ("UEDPIE_0_L_Foo" -> "L_Foo"). */
 	static FString NormalizeMapName(const FString& RawName);
@@ -171,10 +175,13 @@ private:
 
 	TWeakObjectPtr<UWorld> ActiveWorld;
 	FString ActiveMapName;
+	FString ActiveBoundsSource;
 	const FPlayableMapPreset* ActivePreset = nullptr;
 	SharkMurk::FPlayableBounds2D ActiveBounds;
 	SharkMurk::FBandConfig ActiveBand;
+	SharkMurk::FBlendFactor LastBlendFactor;
 	double MeasuredMinOpenOverhangM = 0.0;
+	double LastEffectiveWallM = 0.0;
 
 	TWeakObjectPtr<UMaterialParameterCollection> CachedDevMpc;
 	float BaseAbyssStartM = 14.0f;

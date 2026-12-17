@@ -428,10 +428,31 @@ def blend_boundary_murk_color(
 ) -> Tuple[float, float, float]:
     """Mirror of `SharkMurk::BlendBoundaryMurkColor` in `SharkBoundaryMurkMath.h`."""
     w = clamp(t, 0.0, 1.0) * clamp(max_blend_weight, 0.0, 1.0)
+    tr = min(interior_rgb[0], orig_2001_rgb[0])
+    tg = min(interior_rgb[1], orig_2001_rgb[1])
+    tb = min(interior_rgb[2], orig_2001_rgb[2])
+
+    luma_int = (
+        0.2126 * max(0.0, interior_rgb[0])
+        + 0.7152 * max(0.0, interior_rgb[1])
+        + 0.0722 * max(0.0, interior_rgb[2])
+    )
+    luma_orig = (
+        0.2126 * max(0.0, orig_2001_rgb[0])
+        + 0.7152 * max(0.0, orig_2001_rgb[1])
+        + 0.0722 * max(0.0, orig_2001_rgb[2])
+    )
+    if luma_int > luma_orig and luma_orig > 1e-5:
+        luma_target = max(luma_orig, 0.70 * luma_int)
+        scale = luma_target / luma_orig
+        tr = min(interior_rgb[0], orig_2001_rgb[0] * scale)
+        tg = min(interior_rgb[1], orig_2001_rgb[1] * scale)
+        tb = min(interior_rgb[2], orig_2001_rgb[2] * scale)
+
     return (
-        max(0.0, lerp(interior_rgb[0], min(interior_rgb[0], orig_2001_rgb[0]), w)),
-        max(0.0, lerp(interior_rgb[1], min(interior_rgb[1], orig_2001_rgb[1]), w)),
-        max(0.0, lerp(interior_rgb[2], min(interior_rgb[2], orig_2001_rgb[2]), w)),
+        max(0.0, lerp(interior_rgb[0], tr, w)),
+        max(0.0, lerp(interior_rgb[1], tg, w)),
+        max(0.0, lerp(interior_rgb[2], tb, w)),
     )
 
 

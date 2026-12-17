@@ -66,8 +66,10 @@ The implementation lives purely in C++ inside the `SharkRuntimeHydrator` plugin 
 |---|---|---|
 | CVar `shark.EdgeMirror` | `0` | `0` = legacy `EdgeMirror_Skirt` (`Cand75EdgeMirror`) actors hidden and enforced hidden (murk-edges mode). `1` = re-enables legacy mirrored terrain skirts live at runtime. |
 | CLI `-EnableEdgeMirrors` | Off | Sets `shark.EdgeMirror` to `1` (`ECVF_SetByCommandline`) at startup to re-enable legacy mirrored skirts. Can still be toggled live via console `shark.EdgeMirror 0/1`. |
-| CLI `-StartMap=<Map>` | Off | Optional scratch/QA one-shot direct-map launch hook in `SharkRuntimeHydratorModule` for UE 5.8 Shipping builds (which ignore positional map args). Strictly allow-listed to the 16 playable maps (e.g. `L_RockGate` or `/Game/Shark/Maps/L_RockGate`); completely inactive when absent, and makes zero UI/menu changes. Defaults options to `hunt=1`. |
+| CLI `-StartMap=<Map>` | Off | Optional scratch/QA one-shot direct-map launch hook in `SharkStartMapQA` for UE 5.8 Shipping builds (which ignore positional map args). Strictly allow-listed to the 16 playable maps (e.g. `L_RockGate` or `/Game/Shark/Maps/L_RockGate`); completely inactive when absent, and makes zero UI/menu changes. When active, also appends 1 Hz QA telemetry to `<ProjectSavedDir>/QA/murk_qa.txt`. Defaults options to `hunt=1`. |
 | CLI `-StartMapOpts=<Opts>` | `hunt=1` | Optional `?`-separated URL options passed to `UGameplayStatics::OpenLevel` alongside `-StartMap=` (e.g. `hunt=1?qax=3300?qay=1386?qaz=-470?qap=4?qaw=0?qafrz=1?qal=1`; pass `none` for empty options). Ignored when `-StartMap=` is absent. |
+| CLI `-StartMapGamma=<val>` | Off | Optional scratch/QA display gamma override (`[1.0..5.0]`, sets `GEngine->DisplayGamma` after `DevApply`). Strictly gated on `-StartMap=`; completely inactive otherwise. |
+| CLI `-StartMapExposureBias=<ev>` | Off | Optional scratch/QA PPV `AutoExposureBias` override (`[-4.0..6.0]`). Strictly gated on `-StartMap=`; completely inactive otherwise. |
 
 Boundary murk itself has **no disable switch** in graphics settings, Dev Studio, or mods so map cutoffs can never be revealed.
 
