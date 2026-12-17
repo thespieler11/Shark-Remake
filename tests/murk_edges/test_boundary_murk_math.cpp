@@ -589,8 +589,87 @@ namespace
 		CheckTrue(IsIgnoredSurfaceOrNonSeabedName("PlayerBounds_Orig"), "ignore_playerbounds");
 		CheckTrue(IsIgnoredSurfaceOrNonSeabedName("BP_Diver_C_2147482309"), "ignore_diver");
 		CheckTrue(IsIgnoredSurfaceOrNonSeabedName("BP_Shark_C_0"), "ignore_shark");
+		CheckTrue(IsIgnoredSurfaceOrNonSeabedName("AbyssPlane_0"), "ignore_abyss_plane");
+		CheckTrue(IsIgnoredSurfaceOrNonSeabedName("Sky_side1"), "ignore_sky_side");
+		CheckTrue(IsIgnoredSurfaceOrNonSeabedName("SharkOobBackdrop"), "ignore_oob_backdrop");
 		CheckTrue(!IsIgnoredSurfaceOrNonSeabedName("StaticMeshActor_0:SM_CrackCanyon_Terrain"), "accept_terrain_hit");
 		CheckTrue(!IsIgnoredSurfaceOrNonSeabedName("SM_CaribicWreck_TerrainNoHull"), "accept_caribicwreck_terrain");
+
+		// 5. Round 8: Engine primitive / Cube rejection & hydrated terrain identification
+		CheckTrue(IsEnginePrimitiveMeshNameOrPath("Cube", "/Engine/BasicShapes/Cube"), "reject_engine_basicshape_cube");
+		CheckTrue(IsEnginePrimitiveMeshNameOrPath("Cube", ""), "reject_cube_by_name");
+		CheckTrue(IsEnginePrimitiveMeshNameOrPath("Plane", "/Engine/BasicShapes/Plane"), "reject_engine_plane");
+		CheckTrue(IsEnginePrimitiveMeshNameOrPath("EditorCube", "/Engine/EditorMeshes/EditorCube"), "reject_editor_cube");
+		CheckTrue(!IsEnginePrimitiveMeshNameOrPath("SM_CubaCaves_Terrain", "/Game/Shark/Levels/CubaCaves/Terrain/SM_CubaCaves_Terrain"), "keep_cubacaves_terrain");
+		CheckTrue(!IsEnginePrimitiveMeshNameOrPath("SM_AfricaReef_Terrain", "/Game/Shark/Levels/AfricaReef/Terrain/SM_AfricaReef_Terrain"), "keep_africareef_terrain");
+
+		CheckTrue(IsHydratedTerrainMeshNameOrPath("SM_AfricaReef_Terrain", "/Game/Shark/Levels/AfricaReef/Terrain/SM_AfricaReef_Terrain"), "identify_africareef_terrain");
+		CheckTrue(IsHydratedTerrainMeshNameOrPath("FMesh_B5_TerrainNoHull", "/Game/Shark/Levels/CaribicWreck/FMesh_B5_TerrainNoHull"), "identify_caribicwreck_terrainnohull");
+		CheckTrue(!IsHydratedTerrainMeshNameOrPath("Cube", "/Engine/BasicShapes/Cube"), "cube_is_not_terrain");
+		CheckTrue(!IsHydratedTerrainMeshNameOrPath("SM_AfricaReef_EdgeMirror", "/Game/Shark/Maps/EdgeMirrors/SM_AfricaReef_EdgeMirror"), "edgemirror_is_not_terrain");
+		CheckTrue(!IsHydratedTerrainMeshNameOrPath("SM_RockProp", "/Game/Shark/Levels/AfricaReef/Props/SM_RockProp"), "prop_is_not_terrain");
+
+		// 6. ClassifySnapHit: reproduce StaticMeshActor_494:Cube bug + hidden/tag/volume guards
+		CheckTrue(
+			ClassifySnapHit("StaticMeshActor_494", "StaticMeshActor", "StaticMeshComponent0", "Cube", "/Engine/BasicShapes/Cube", false, false, false) == EHitCategory::Ignored,
+			"classify_staticmeshactor_494_cube_ignored");
+		CheckTrue(
+			ClassifySnapHit("StaticMeshActor_0", "StaticMeshActor", "StaticMeshComponent0", "SM_AfricaReef_Terrain", "/Game/Shark/Levels/AfricaReef/Terrain/SM_AfricaReef_Terrain", false, false, false) == EHitCategory::TerrainSeabed,
+			"classify_visible_africareef_terrain");
+		CheckTrue(
+			ClassifySnapHit("StaticMeshActor_0", "StaticMeshActor", "StaticMeshComponent0", "SM_CaribicWreck_Terrain", "/Game/Shark/Levels/CaribicWreck/Terrain/SM_CaribicWreck_Terrain", false, false, true) == EHitCategory::Ignored,
+			"classify_hidden_terrain_ignored");
+		CheckTrue(
+			ClassifySnapHit("StaticMeshActor_0", "StaticMeshActor", "StaticMeshComponent_1", "SM_AfricaReef_Terrain", "/Game/Shark/Levels/AfricaReef/Terrain/SM_AfricaReef_Terrain", true, false, false) == EHitCategory::Ignored,
+			"classify_oob_backdrop_tag_on_terrain_actor_ignored");
+		CheckTrue(
+			ClassifySnapHit("BlockingVolume_1", "BlockingVolume", "BrushComponent0", "", "", false, true, false) == EHitCategory::Ignored,
+			"classify_volume_ignored");
+		CheckTrue(
+			ClassifySnapHit("StaticMeshActor_12", "StaticMeshActor", "StaticMeshComponent0", "SM_CoralProp", "/Game/Shark/Levels/AfricaReef/Props/SM_CoralProp", false, false, false) == EHitCategory::OtherWorldGeo,
+			"classify_non_terrain_prop_other");
+
+		// 7. SelectBestSeabedCandidate: never lock on Cube-only or non-terrain-only; pick highest valid below-water terrain hit
+		{
+			const std::vector<FTraceHitCandidate> CubeOnly = {
+				{ -2639.0, EHitCategory::Ignored, "StaticMeshActor_494:Cube", "StaticMeshComponent0" },
+			};
+			const FSeabedSelectionResult Res = SelectBestSeabedCandidate(CubeOnly, 37.5, 10.0, true);
+			CheckTrue(!Res.bFound, "cube_only_never_locks");
+			CheckTrue(Res.TotalCandidates == 1 && Res.IgnoredCount == 1 && Res.ValidTerrainCount == 0, "cube_only_counts");
+		}
+		{
+			const std::vector<FTraceHitCandidate> NonTerrainOnly = {
+				{ -120.0, EHitCategory::OtherWorldGeo, "StaticMeshActor_12:SM_CoralProp", "StaticMeshComponent0" },
+				{ -2639.0, EHitCategory::Ignored, "StaticMeshActor_494:Cube", "StaticMeshComponent0" },
+			};
+			const FSeabedSelectionResult Res = SelectBestSeabedCandidate(NonTerrainOnly, 37.5, 10.0, true);
+			CheckTrue(!Res.bFound, "non_terrain_only_keeps_retrying");
+			CheckTrue(Res.TotalCandidates == 2 && Res.ValidBelowWaterCount == 1 && Res.ValidTerrainCount == 0 && Res.IgnoredCount == 1, "non_terrain_only_counts");
+		}
+		{
+			const std::vector<FTraceHitCandidate> MultiHits = {
+				{  220.0, EHitCategory::TerrainSeabed, "StaticMeshActor_0:SM_AfricaReef_Terrain", "StaticMeshComponent0" }, // above-water cliff (skip)
+				{   37.5, EHitCategory::Ignored,       "WaterSurface:SM_WaterGrid",               "StaticMeshComponent0" }, // water plane (ignored)
+				{ -420.0, EHitCategory::TerrainSeabed, "StaticMeshActor_0:SM_AfricaReef_Terrain", "StaticMeshComponent0" }, // deeper seabed
+				{ -180.0, EHitCategory::TerrainSeabed, "StaticMeshActor_0:SM_AfricaReef_Terrain", "StaticMeshComponent0" }, // highest valid seabed
+				{ -2639.0, EHitCategory::Ignored,      "StaticMeshActor_494:Cube",                "StaticMeshComponent0" }, // deep Cube (ignored)
+			};
+			const FSeabedSelectionResult Res = SelectBestSeabedCandidate(MultiHits, 37.5, 10.0, true);
+			CheckTrue(Res.bFound, "multi_hits_finds_terrain");
+			CheckTrue(Res.SelectedIndex == 3, "multi_hits_picks_highest_below_water_terrain");
+			CheckTrue(Res.TotalCandidates == 5 && Res.ValidTerrainCount == 2 && Res.IgnoredCount == 2, "multi_hits_sanity_counts");
+		}
+
+		// 8. ShouldAttemptSeabedSnap readiness & 6.0 s retry window gating
+		CheckTrue(!ShouldAttemptSeabedSnap(true, true, 0.20), "wait_until_min_settle");
+		CheckTrue(!ShouldAttemptSeabedSnap(false, true, 0.36), "wait_for_dev_ready_at_036s");
+		CheckTrue(!ShouldAttemptSeabedSnap(true, false, 0.36), "wait_for_terrain_collision_ready");
+		CheckTrue(ShouldAttemptSeabedSnap(true, true, 0.36), "attempt_once_dev_and_terrain_ready");
+		CheckTrue(ShouldAttemptSeabedSnap(false, true, 2.05), "dev_ready_fallback_after_2s_if_terrain_ready");
+		CheckTrue(!ShouldAttemptSeabedSnap(false, false, 2.05), "still_wait_if_terrain_not_ready_after_2s");
+		CheckTrue(ShouldAttemptSeabedSnap(true, true, 5.95), "retry_active_within_6s_window");
+		CheckTrue(!ShouldAttemptSeabedSnap(true, true, 6.05), "stop_retrying_after_6s_window");
 	}
 }
 

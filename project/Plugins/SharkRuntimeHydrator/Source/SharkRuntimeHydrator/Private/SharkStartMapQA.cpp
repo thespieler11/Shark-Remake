@@ -1,9 +1,12 @@
 #include "SharkStartMapQA.h"
 #include "SharkHydratorTypes.h"
+#include "SharkRuntimeHydratorModule.h"
 
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Chaos/TriangleMeshImplicitObject.h"
 #include "CollisionQueryParams.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Containers/StringConv.h"
@@ -20,6 +23,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "GameFramework/Volume.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
@@ -33,6 +37,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "StaticMeshResources.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 
@@ -124,57 +130,102 @@ namespace
 		return Clean.IsEmpty() ? TEXT("NONE") : Clean;
 	}
 
-	static bool QaIsIgnoredSnapActorOrComp(const AActor* Actor, const UPrimitiveComponent* Comp)
+	static const TCHAR* QaHitCategoryToString(SharkQaSnap::EHitCategory Cat)
+	{
+		switch (Cat)
+		{
+		case SharkQaSnap::EHitCategory::TerrainSeabed: return TEXT("terrain");
+		case SharkQaSnap::EHitCategory::OtherWorldGeo: return TEXT("other");
+		default: return TEXT("ignored");
+		}
+	}
+
+	static SharkQaSnap::EHitCategory QaClassifySnapHit(const AActor* Actor, const UPrimitiveComponent* Comp)
 	{
 		static const FName EdgeMirrorTag(TEXT("Cand75EdgeMirror"));
 		static const FName OobBackdropTag(TEXT("SharkOobBackdrop"));
+		static const FName HiddenThirdPartyTag(TEXT("HiddenThirdParty"));
+		static const FName TerrainTag(TEXT("Terrain"));
+
+		bool bHasIgnoredTag = false;
+		bool bIsPawnOrVolume = false;
+		bool bIsHiddenOrInvisible = false;
+		bool bHasTerrainTag = false;
+
+		std::string ActorName;
+		std::string ClassName;
+		std::string CompName;
+		std::string MeshName;
+		std::string MeshPkgPath;
 
 		if (IsValid(Actor))
 		{
-			if (Actor->IsA<APawn>())
+			if (Actor->IsA<APawn>() || Actor->IsA<AVolume>())
 			{
-				return true;
+				bIsPawnOrVolume = true;
 			}
-			if (Actor->ActorHasTag(EdgeMirrorTag) || Actor->ActorHasTag(OobBackdropTag))
+			if (Actor->ActorHasTag(EdgeMirrorTag)
+				|| Actor->ActorHasTag(OobBackdropTag)
+				|| Actor->ActorHasTag(HiddenThirdPartyTag))
 			{
-				return true;
+				bHasIgnoredTag = true;
 			}
-			if (SharkQaSnap::IsIgnoredSurfaceOrNonSeabedName(QaToUtf8StdString(Actor->GetName())))
+			if (Actor->ActorHasTag(TerrainTag))
 			{
-				return true;
+				bHasTerrainTag = true;
 			}
+			if (Actor->IsHidden())
+			{
+				bIsHiddenOrInvisible = true;
+			}
+			ActorName = QaToUtf8StdString(Actor->GetName());
 			if (const UClass* Cls = Actor->GetClass())
 			{
-				if (SharkQaSnap::IsIgnoredSurfaceOrNonSeabedName(QaToUtf8StdString(Cls->GetName())))
-				{
-					return true;
-				}
+				ClassName = QaToUtf8StdString(Cls->GetName());
 			}
 		}
 
 		if (IsValid(Comp))
 		{
-			if (Comp->ComponentHasTag(EdgeMirrorTag) || Comp->ComponentHasTag(OobBackdropTag))
+			if (Comp->ComponentHasTag(EdgeMirrorTag)
+				|| Comp->ComponentHasTag(OobBackdropTag)
+				|| Comp->ComponentHasTag(HiddenThirdPartyTag))
 			{
-				return true;
+				bHasIgnoredTag = true;
 			}
-			if (SharkQaSnap::IsIgnoredSurfaceOrNonSeabedName(QaToUtf8StdString(Comp->GetName())))
+			if (Comp->ComponentHasTag(TerrainTag))
 			{
-				return true;
+				bHasTerrainTag = true;
 			}
+			if (Comp->bHiddenInGame || !Comp->IsVisible())
+			{
+				bIsHiddenOrInvisible = true;
+			}
+			CompName = QaToUtf8StdString(Comp->GetName());
+
 			if (const UStaticMeshComponent* SMC = Cast<UStaticMeshComponent>(Comp))
 			{
 				if (const UStaticMesh* SM = SMC->GetStaticMesh())
 				{
-					if (SharkQaSnap::IsIgnoredSurfaceOrNonSeabedName(QaToUtf8StdString(SM->GetName())))
+					MeshName = QaToUtf8StdString(SM->GetName());
+					if (const UPackage* Pkg = SM->GetOutermost())
 					{
-						return true;
+						MeshPkgPath = QaToUtf8StdString(Pkg->GetName());
 					}
 				}
 			}
 		}
 
-		return false;
+		return SharkQaSnap::ClassifySnapHit(
+			ActorName,
+			ClassName,
+			CompName,
+			MeshName,
+			MeshPkgPath,
+			bHasIgnoredTag,
+			bIsPawnOrVolume,
+			bIsHiddenOrInvisible,
+			bHasTerrainTag);
 	}
 
 	static FString QaDescribeHitActor(const AActor* Actor, const UPrimitiveComponent* Comp)
@@ -543,14 +594,19 @@ void FSharkStartMapQA::ResetWorldSnapState()
 {
 	bSnapHit = false;
 	bSnapLogged = false;
+	bSnapCandsLogged = false;
 	bSnappedThisTick = false;
 	SnapHitZ = 0.0;
 	SnapCamOffsetZ = 31.0;
 	SnapHitActorName.Reset();
+	SnapHitCompName.Reset();
 	SnappedPawnLoc = FVector::ZeroVector;
 	SnappedControlRot = FRotator::ZeroRotator;
 	LastSnapTraceElapsedSec = -10.0;
 	SnapTraceAttempts = 0;
+	LastSnapCandidateCount = 0;
+	LastRetryTraceOutput = FQaSnapTraceOutput();
+	bHasLastRetryTraceOutput = false;
 }
 
 void FSharkStartMapQA::Shutdown()
@@ -655,15 +711,95 @@ void FSharkStartMapQA::ApplyQaBrightnessOverrides(UWorld* World)
 	}
 }
 
+bool FSharkStartMapQA::CheckHydrationAndTerrainCollisionReady(
+	UWorld* World,
+	TArray<UStaticMeshComponent*>& OutReadyTerrainComps,
+	int32& OutHydratedStaticMeshCount) const
+{
+	OutReadyTerrainComps.Reset();
+	OutHydratedStaticMeshCount = 0;
+
+	if (!IsValid(World))
+	{
+		return false;
+	}
+
+	if (FSharkRuntimeHydratorModule::IsAvailable())
+	{
+		const FSharkRuntimeHydratorModule& Hydrator = FSharkRuntimeHydratorModule::Get();
+		OutHydratedStaticMeshCount = Hydrator.GetStats().StaticMeshesHydrated;
+		if (Hydrator.IsCacheReady() && OutHydratedStaticMeshCount <= 0)
+		{
+			return false;
+		}
+	}
+
+	for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+	{
+		UStaticMeshComponent* SMC = *It;
+		if (!IsValid(SMC)
+			|| SMC->IsTemplate()
+			|| !SMC->IsRegistered()
+			|| SMC->GetWorld() != World
+			|| SMC->IsA<UInstancedStaticMeshComponent>())
+		{
+			continue;
+		}
+
+		if (!SMC->IsCollisionEnabled() || !SMC->IsPhysicsStateCreated())
+		{
+			continue;
+		}
+
+		if (QaClassifySnapHit(SMC->GetOwner(), SMC) != SharkQaSnap::EHitCategory::TerrainSeabed)
+		{
+			continue;
+		}
+
+		UStaticMesh* SM = SMC->GetStaticMesh();
+		if (!IsValid(SM))
+		{
+			continue;
+		}
+
+		const FStaticMeshRenderData* RD = SM->GetRenderData();
+		if (!RD || RD->LODResources.Num() == 0
+			|| RD->LODResources[0].VertexBuffers.PositionVertexBuffer.GetNumVertices() <= 32)
+		{
+			continue;
+		}
+
+		const FBox CompBox = SMC->Bounds.GetBox();
+		if (!CompBox.IsValid || (CompBox.GetSize().X <= 500.0 && CompBox.GetSize().Y <= 500.0))
+		{
+			continue;
+		}
+
+		UBodySetup* BS = SM->GetBodySetup();
+		if (!IsValid(BS)
+			|| !BS->bCreatedPhysicsMeshes
+			|| (BS->TriMeshGeometries.Num() == 0 && BS->AggGeom.GetElementCount() == 0))
+		{
+			continue;
+		}
+
+		OutReadyTerrainComps.AddUnique(SMC);
+	}
+
+	return OutReadyTerrainComps.Num() > 0;
+}
+
 bool FSharkStartMapQA::PerformSeabedLineTrace(
 	UWorld* World,
 	double TraceX,
 	double TraceY,
 	double WaterSurfaceZ,
 	APawn* IgnorePawn,
-	double& OutHitZ,
-	FString& OutHitActorName) const
+	const TArray<UStaticMeshComponent*>& ReadyTerrainComps,
+	FQaSnapTraceOutput& OutTrace) const
 {
+	OutTrace = FQaSnapTraceOutput();
+
 	if (!IsValid(World))
 	{
 		return false;
@@ -671,9 +807,64 @@ bool FSharkStartMapQA::PerformSeabedLineTrace(
 
 	static constexpr double StartAboveZ = 2000.0;
 	static constexpr double EndBelowZ = -20000.0;
-	static constexpr int32 MaxStepIterations = 16;
+	static constexpr int32 MaxStepIterations = 32;
+	static constexpr int32 MaxLoggedCandidates = 64;
 
-	auto RunSteppedTrace = [&](int32 TraceMode) -> bool
+	auto AddCandidate = [&](
+		const FHitResult& Hit,
+		const TCHAR* ChannelTag,
+		const AActor* FallbackActor = nullptr,
+		const UPrimitiveComponent* FallbackComp = nullptr) -> SharkQaSnap::EHitCategory
+	{
+		const AActor* HitActor = Hit.GetActor() ? Hit.GetActor() : FallbackActor;
+		const UPrimitiveComponent* HitComp = Hit.GetComponent() ? Hit.GetComponent() : FallbackComp;
+		const SharkQaSnap::EHitCategory Cat = QaClassifySnapHit(HitActor, HitComp);
+		const double HitZ = static_cast<double>(Hit.ImpactPoint.Z);
+		if (!FMath::IsFinite(HitZ))
+		{
+			return Cat;
+		}
+
+		const FString ActorDesc = QaDescribeHitActor(HitActor, HitComp);
+		const FString CompName = IsValid(HitComp) ? QaSanitizeLogToken(HitComp->GetName()) : TEXT("NONE");
+
+		for (const FQaSnapCandidateLog& Existing : OutTrace.Candidates)
+		{
+			if (FMath::Abs(Existing.HitZ - HitZ) < 1.0
+				&& Existing.ActorDesc.Equals(ActorDesc, ESearchCase::IgnoreCase)
+				&& Existing.CompName.Equals(CompName, ESearchCase::IgnoreCase))
+			{
+				return Cat;
+			}
+		}
+
+		if (OutTrace.Candidates.Num() < MaxLoggedCandidates || Cat == SharkQaSnap::EHitCategory::TerrainSeabed)
+		{
+			FQaSnapCandidateLog Entry;
+			Entry.HitZ = HitZ;
+			Entry.Category = Cat;
+			Entry.ActorDesc = ActorDesc;
+			Entry.CompName = CompName;
+			Entry.ChannelTag = ChannelTag ? FString(ChannelTag) : TEXT("?");
+			OutTrace.Candidates.Add(MoveTemp(Entry));
+		}
+		return Cat;
+	};
+
+	auto HasBelowWaterTerrainCandidate = [&]() -> bool
+	{
+		for (const FQaSnapCandidateLog& Cand : OutTrace.Candidates)
+		{
+			if (Cand.Category == SharkQaSnap::EHitCategory::TerrainSeabed
+				&& SharkQaSnap::IsValidSeabedHitZ(Cand.HitZ, WaterSurfaceZ))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	auto RunSteppedWorldTrace = [&](int32 TraceMode, const TCHAR* ChannelTag)
 	{
 		FCollisionQueryParams Params(FName(TEXT("SharkQaSeabedSnap")), /*bInTraceComplex=*/true);
 		Params.bReturnPhysicalMaterial = false;
@@ -682,6 +873,9 @@ bool FSharkStartMapQA::PerformSeabedLineTrace(
 			Params.AddIgnoredActor(IgnorePawn);
 		}
 
+		TSet<const UPrimitiveComponent*> IgnoredComps;
+		TSet<const AActor*> IgnoredActors;
+
 		double CurStartZ = StartAboveZ;
 		for (int32 Iter = 0; Iter < MaxStepIterations && CurStartZ > EndBelowZ + 10.0; ++Iter)
 		{
@@ -689,22 +883,21 @@ bool FSharkStartMapQA::PerformSeabedLineTrace(
 			const FVector End(TraceX, TraceY, EndBelowZ);
 
 			TArray<FHitResult> Hits;
-			bool bAnyHit = false;
 			if (TraceMode == 0)
 			{
-				bAnyHit = World->LineTraceMultiByChannel(Hits, Start, End, ECC_Visibility, Params);
+				World->LineTraceMultiByChannel(Hits, Start, End, ECC_Visibility, Params);
 			}
 			else if (TraceMode == 1)
 			{
 				FCollisionObjectQueryParams ObjParams(ECC_WorldStatic);
-				bAnyHit = World->LineTraceMultiByObjectType(Hits, Start, End, ObjParams, Params);
+				World->LineTraceMultiByObjectType(Hits, Start, End, ObjParams, Params);
 			}
 			else
 			{
-				bAnyHit = World->LineTraceMultiByChannel(Hits, Start, End, ECC_WorldStatic, Params);
+				World->LineTraceMultiByChannel(Hits, Start, End, ECC_WorldStatic, Params);
 			}
 
-			if (!bAnyHit || Hits.Num() == 0)
+			if (Hits.Num() == 0)
 			{
 				break;
 			}
@@ -714,37 +907,76 @@ bool FSharkStartMapQA::PerformSeabedLineTrace(
 				return A.Distance < B.Distance;
 			});
 
-			double LowestHitZ = CurStartZ;
+			bool bHitTerrainBelowWater = false;
+			bool bHitTerrainAboveWater = false;
+			bool bAddedNewIgnore = false;
+			double LowestTerrainZ = CurStartZ;
+			double LowestAnyZ = CurStartZ;
+
 			for (const FHitResult& Hit : Hits)
 			{
 				const double HitZ = static_cast<double>(Hit.ImpactPoint.Z);
 				if (FMath::IsFinite(HitZ))
 				{
-					LowestHitZ = FMath::Min(LowestHitZ, HitZ);
+					LowestAnyZ = FMath::Min(LowestAnyZ, HitZ);
 				}
 
+				const SharkQaSnap::EHitCategory Cat = AddCandidate(Hit, ChannelTag);
 				const AActor* HitActor = Hit.GetActor();
 				const UPrimitiveComponent* HitComp = Hit.GetComponent();
-				const bool bIgnoredActorOrComp = QaIsIgnoredSnapActorOrComp(HitActor, HitComp);
-				const bool bBelowSurface = SharkQaSnap::IsValidSeabedHitZ(HitZ, WaterSurfaceZ);
 
-				if (!bIgnoredActorOrComp && bBelowSurface)
+				if (Cat == SharkQaSnap::EHitCategory::TerrainSeabed)
 				{
-					OutHitZ = HitZ;
-					OutHitActorName = QaDescribeHitActor(HitActor, HitComp);
-					return true;
+					if (FMath::IsFinite(HitZ))
+					{
+						LowestTerrainZ = FMath::Min(LowestTerrainZ, HitZ);
+					}
+					if (SharkQaSnap::IsValidSeabedHitZ(HitZ, WaterSurfaceZ))
+					{
+						bHitTerrainBelowWater = true;
+					}
+					else
+					{
+						bHitTerrainAboveWater = true;
+					}
 				}
-
-				// Ignore non-seabed actors (pawns, water planes, bounds) so subsequent steps pass right through them.
-				// Never blacklist valid terrain/rock actors that merely had an above-water cliff face!
-				if (bIgnoredActorOrComp && IsValid(HitActor))
+				else
 				{
-					Params.AddIgnoredActor(HitActor);
+					// Ignore non-terrain / Cube / volume / backdrop components so blocking non-terrain
+					// actors never shadow hydrated seabed terrain beneath them. Use component-level
+					// ignores so sibling components (e.g. SharkOobBackdrop) never blacklist Terrain!
+					if (IsValid(HitComp) && !IgnoredComps.Contains(HitComp))
+					{
+						IgnoredComps.Add(HitComp);
+						Params.AddIgnoredComponent(HitComp);
+						bAddedNewIgnore = true;
+					}
+					else if (IsValid(HitActor)
+						&& (HitActor->IsA<APawn>() || HitActor->IsA<AVolume>())
+						&& !IgnoredActors.Contains(HitActor))
+					{
+						IgnoredActors.Add(HitActor);
+						Params.AddIgnoredActor(HitActor);
+						bAddedNewIgnore = true;
+					}
 				}
 			}
 
-			double NextStartZ = LowestHitZ - 5.0;
-			if (LowestHitZ >= WaterSurfaceZ - 10.0)
+			if (bHitTerrainBelowWater)
+			{
+				break;
+			}
+
+			// Re-trace from the same CurStartZ when blocking non-terrain components were just ignored,
+			// so nothing between CurStartZ and those blockers is skipped.
+			if (!bHitTerrainAboveWater && bAddedNewIgnore)
+			{
+				continue;
+			}
+
+			const double RefZ = bHitTerrainAboveWater ? LowestTerrainZ : LowestAnyZ;
+			double NextStartZ = RefZ - 5.0;
+			if (RefZ >= WaterSurfaceZ - 10.0)
 			{
 				NextStartZ = FMath::Min(NextStartZ, WaterSurfaceZ - 5.0);
 			}
@@ -754,20 +986,154 @@ bool FSharkStartMapQA::PerformSeabedLineTrace(
 			}
 			CurStartZ = NextStartZ;
 		}
-		return false;
 	};
 
-	// Hydrated terrain meshes cook complex Chaos BVH trimeshes (CTF_UseComplexAsSimple) and respond
-	// to ECC_Visibility (TraceTypeQuery1, matching s2_test.py seabed traces) and ECC_WorldStatic.
-	if (RunSteppedTrace(0))
+	// 1. World multi-traces (ECC_Visibility + ECC_WorldStatic) stepping past non-terrain blockers.
+	RunSteppedWorldTrace(0, TEXT("vis"));
+	if (!HasBelowWaterTerrainCandidate())
 	{
+		RunSteppedWorldTrace(1, TEXT("ws_obj"));
+	}
+	if (!HasBelowWaterTerrainCandidate())
+	{
+		RunSteppedWorldTrace(2, TEXT("ws_ch"));
+	}
+
+	// 2. Direct Chaos trimesh trace against every visible hydrated Terrain component (channel-agnostic
+	//    backup guaranteeing terrain is probed even if a map's Terrain component has custom channel responses).
+	FCollisionQueryParams CompParams(FName(TEXT("SharkQaSeabedSnapTerrainComp")), /*bInTraceComplex=*/true);
+	CompParams.bReturnPhysicalMaterial = false;
+	for (UStaticMeshComponent* TerrainComp : ReadyTerrainComps)
+	{
+		if (!IsValid(TerrainComp))
+		{
+			continue;
+		}
+
+		double CurStartZ = StartAboveZ;
+		for (int32 Iter = 0; Iter < 8 && CurStartZ > EndBelowZ + 10.0; ++Iter)
+		{
+			FHitResult CompHit;
+			const FVector Start(TraceX, TraceY, CurStartZ);
+			const FVector End(TraceX, TraceY, EndBelowZ);
+			if (!TerrainComp->LineTraceComponent(CompHit, Start, End, CompParams))
+			{
+				break;
+			}
+
+			AddCandidate(CompHit, TEXT("tcomp"), TerrainComp->GetOwner(), TerrainComp);
+			const double HitZ = static_cast<double>(CompHit.ImpactPoint.Z);
+			if (SharkQaSnap::IsValidSeabedHitZ(HitZ, WaterSurfaceZ))
+			{
+				break;
+			}
+
+			double NextStartZ = FMath::IsFinite(HitZ) ? (HitZ - 5.0) : (CurStartZ - 25.0);
+			if (!FMath::IsFinite(HitZ) || HitZ >= WaterSurfaceZ - 10.0)
+			{
+				NextStartZ = FMath::Min(NextStartZ, WaterSurfaceZ - 5.0);
+			}
+			if (NextStartZ >= CurStartZ - 1.0)
+			{
+				NextStartZ = CurStartZ - 25.0;
+			}
+			CurStartZ = NextStartZ;
+		}
+	}
+
+	// 3. Sort candidates highest Z first for deterministic debugging & select the highest valid seabed terrain hit.
+	OutTrace.Candidates.Sort([](const FQaSnapCandidateLog& A, const FQaSnapCandidateLog& B)
+	{
+		return A.HitZ > B.HitZ;
+	});
+
+	std::vector<SharkQaSnap::FTraceHitCandidate> PureCands;
+	PureCands.reserve(static_cast<size_t>(OutTrace.Candidates.Num()));
+	for (const FQaSnapCandidateLog& Cand : OutTrace.Candidates)
+	{
+		SharkQaSnap::FTraceHitCandidate Pure;
+		Pure.HitZ = Cand.HitZ;
+		Pure.Category = Cand.Category;
+		Pure.ActorName = QaToUtf8StdString(Cand.ActorDesc);
+		Pure.ComponentName = QaToUtf8StdString(Cand.CompName);
+		PureCands.push_back(std::move(Pure));
+	}
+
+	OutTrace.Selection = SharkQaSnap::SelectBestSeabedCandidate(
+		PureCands, WaterSurfaceZ, /*SurfaceMarginCm=*/10.0, /*bRequireTerrain=*/true);
+
+	if (OutTrace.Selection.bFound
+		&& OutTrace.Candidates.IsValidIndex(OutTrace.Selection.SelectedIndex))
+	{
+		const FQaSnapCandidateLog& Best = OutTrace.Candidates[OutTrace.Selection.SelectedIndex];
+		OutTrace.bFoundTerrainHit = true;
+		OutTrace.HitZ = Best.HitZ;
+		OutTrace.HitActorName = Best.ActorDesc;
+		OutTrace.HitCompName = Best.CompName;
 		return true;
 	}
-	if (RunSteppedTrace(1))
+
+	return false;
+}
+
+void FSharkStartMapQA::LogSnapCandidatesOnce(
+	double TraceX,
+	double TraceY,
+	double WaterSurfaceZ,
+	bool bDevReady,
+	int32 HydratedStaticMeshCount,
+	int32 ReadyTerrainCompCount,
+	const FQaSnapTraceOutput& TraceOut,
+	const TCHAR* StatusTag)
+{
+	if (bSnapCandsLogged || !bStartMapSessionActive)
 	{
-		return true;
+		return;
 	}
-	return RunSteppedTrace(2);
+	bSnapCandsLogged = true;
+
+	FString HitsList;
+	for (const FQaSnapCandidateLog& Cand : TraceOut.Candidates)
+	{
+		if (!HitsList.IsEmpty())
+		{
+			HitsList += TEXT(";");
+		}
+		HitsList += FString::Printf(
+			TEXT("%s|%s|z=%.1f|%s|%s"),
+			*Cand.ActorDesc,
+			*Cand.CompName,
+			Cand.HitZ,
+			QaHitCategoryToString(Cand.Category),
+			*Cand.ChannelTag);
+	}
+	if (HitsList.IsEmpty())
+	{
+		HitsList = TEXT("NONE");
+	}
+
+	const FString Ts = FDateTime::Now().ToIso8601();
+	const TCHAR* SafeStatus = StatusTag ? StatusTag : TEXT("unknown");
+	const FString Line = FString::Printf(
+		TEXT("[QA_SNAP_CANDS] ts=%s t=%.2fs attempts=%d xy=(%.1f,%.1f) water_z=%.1f dev_ready=%d hyd_sm=%d ready_terrain=%d cands=%d valid_below=%d terrain=%d ignored=%d status=%s hits=[%s]"),
+		*Ts,
+		WorldElapsedSec,
+		SnapTraceAttempts,
+		TraceX,
+		TraceY,
+		WaterSurfaceZ,
+		bDevReady ? 1 : 0,
+		HydratedStaticMeshCount,
+		ReadyTerrainCompCount,
+		TraceOut.Selection.TotalCandidates,
+		TraceOut.Selection.ValidBelowWaterCount,
+		TraceOut.Selection.ValidTerrainCount,
+		TraceOut.Selection.IgnoredCount,
+		SafeStatus,
+		*HitsList);
+
+	AppendQaLogLine(Line);
+	UE_LOG(LogSharkHydrator, Log, TEXT("%s"), *Line);
 }
 
 void FSharkStartMapQA::HoldSnappedPawn(APlayerController* PC, APawn* Pawn)
@@ -818,34 +1184,68 @@ void FSharkStartMapQA::UpdateSeabedSnap(UWorld* World)
 		return;
 	}
 
-	// Wait until BP_SharkGameMode::hunt()'s Delay(0.2) + ?qax/?qay/?qaz teleport + DevInit have settled.
+	// Wait until BP_SharkGameMode::hunt()'s Delay(0.2) + ?qax/?qay/?qaz teleport + DevInit + terrain hydration settle.
 	AGameModeBase* GM = World->GetAuthGameMode();
 	bool bDevReady = false;
+	float WaterSurfaceZ = 37.5f;
 	if (IsValid(GM))
 	{
 		QaReadBoolProp(GM, FName(TEXT("DevReady")), bDevReady);
+		QaReadFloatProp(GM, FName(TEXT("WaterSurfaceZ")), WaterSurfaceZ);
 	}
-	if (WorldElapsedSec < 0.35 || (!bDevReady && WorldElapsedSec < 0.75))
+
+	TArray<UStaticMeshComponent*> ReadyTerrainComps;
+	int32 HydratedStaticMeshCount = 0;
+	const bool bTerrainCollisionReady = CheckHydrationAndTerrainCollisionReady(World, ReadyTerrainComps, HydratedStaticMeshCount);
+
+	const FVector CurPawnLoc = Pawn->GetActorLocation();
+	const double TraceX = SnapOpts.bHasX ? SnapOpts.X : static_cast<double>(CurPawnLoc.X);
+	const double TraceY = SnapOpts.bHasY ? SnapOpts.Y : static_cast<double>(CurPawnLoc.Y);
+
+	// Retry periodically for up to 6.0 s if hydration/collision is still settling or only non-terrain hits exist.
+	static constexpr double MinSettleSec = 0.35;
+	static constexpr double DevReadyFallbackSec = 2.0;
+	static constexpr double MaxSnapRetryWindowSec = 6.0;
+	static constexpr double RetryIntervalSec = 0.15;
+
+	if (WorldElapsedSec > MaxSnapRetryWindowSec)
+	{
+		if (!bSnapCandsLogged)
+		{
+			if (!bHasLastRetryTraceOutput)
+			{
+				PerformSeabedLineTrace(
+					World, TraceX, TraceY, static_cast<double>(WaterSurfaceZ), Pawn, ReadyTerrainComps, LastRetryTraceOutput);
+				LastSnapCandidateCount = LastRetryTraceOutput.Selection.TotalCandidates;
+				bHasLastRetryTraceOutput = true;
+			}
+			const TCHAR* TimeoutStatus = bTerrainCollisionReady ? TEXT("timeout_no_terrain") : TEXT("timeout_not_ready");
+			LogSnapCandidatesOnce(
+				TraceX,
+				TraceY,
+				static_cast<double>(WaterSurfaceZ),
+				bDevReady,
+				HydratedStaticMeshCount,
+				ReadyTerrainComps.Num(),
+				LastRetryTraceOutput,
+				TimeoutStatus);
+		}
+		return;
+	}
+
+	if (!SharkQaSnap::ShouldAttemptSeabedSnap(
+		bDevReady, bTerrainCollisionReady, WorldElapsedSec, MinSettleSec, DevReadyFallbackSec, MaxSnapRetryWindowSec))
 	{
 		return;
 	}
 
-	// Retry periodically for up to 6.0 s if hydrated collision is still settling.
-	static constexpr double MaxSnapRetryWindowSec = 6.0;
-	static constexpr double RetryIntervalSec = 0.15;
-	if (WorldElapsedSec > MaxSnapRetryWindowSec || (WorldElapsedSec - LastSnapTraceElapsedSec) < RetryIntervalSec)
+	if ((WorldElapsedSec - LastSnapTraceElapsedSec) < RetryIntervalSec)
 	{
 		return;
 	}
 
 	LastSnapTraceElapsedSec = WorldElapsedSec;
 	++SnapTraceAttempts;
-
-	float WaterSurfaceZ = 37.5f;
-	if (IsValid(GM))
-	{
-		QaReadFloatProp(GM, FName(TEXT("WaterSurfaceZ")), WaterSurfaceZ);
-	}
 
 	// Verify BP_Diver camera Z offset above pawn root (31.0 cm per s2_test.py:151,222 & r6/r7 QA logs).
 	double CamOffsetZ = 31.0;
@@ -858,27 +1258,44 @@ void FSharkStartMapQA::UpdateSeabedSnap(UWorld* World)
 		}
 	}
 
-	const FVector CurPawnLoc = Pawn->GetActorLocation();
-	const double TraceX = SnapOpts.bHasX ? SnapOpts.X : static_cast<double>(CurPawnLoc.X);
-	const double TraceY = SnapOpts.bHasY ? SnapOpts.Y : static_cast<double>(CurPawnLoc.Y);
+	FQaSnapTraceOutput TraceOut;
+	const bool bFoundTerrain = PerformSeabedLineTrace(
+		World, TraceX, TraceY, static_cast<double>(WaterSurfaceZ), Pawn, ReadyTerrainComps, TraceOut);
 
-	double HitZ = 0.0;
-	FString HitActorName;
-	if (!PerformSeabedLineTrace(World, TraceX, TraceY, static_cast<double>(WaterSurfaceZ), Pawn, HitZ, HitActorName))
+	LastSnapCandidateCount = TraceOut.Selection.TotalCandidates;
+	if (!bHasLastRetryTraceOutput || TraceOut.Candidates.Num() >= LastRetryTraceOutput.Candidates.Num())
+	{
+		LastRetryTraceOutput = TraceOut;
+		bHasLastRetryTraceOutput = true;
+	}
+
+	// Never lock onto non-terrain (e.g. Cube/backdrop/bounds): keep retrying until MaxSnapRetryWindowSec (~6 s).
+	if (!bFoundTerrain)
 	{
 		return;
 	}
 
+	LogSnapCandidatesOnce(
+		TraceX,
+		TraceY,
+		static_cast<double>(WaterSurfaceZ),
+		bDevReady,
+		HydratedStaticMeshCount,
+		ReadyTerrainComps.Num(),
+		TraceOut,
+		TEXT("snapped"));
+
 	const SharkQaSnap::FSnapPlacement Placement = SharkQaSnap::ComputeSnapPlacement(
-		HitZ, static_cast<double>(WaterSurfaceZ), CamOffsetZ);
+		TraceOut.HitZ, static_cast<double>(WaterSurfaceZ), CamOffsetZ);
 	const double TargetPitch = SharkQaSnap::SelectSnapPitch(SnapOpts.bHasPitch, SnapOpts.Pitch);
 	const double TargetYaw = SnapOpts.bHasYaw ? SnapOpts.Yaw : static_cast<double>(PC->GetControlRotation().Yaw);
 
 	bSnapHit = true;
 	bSnappedThisTick = true;
-	SnapHitZ = HitZ;
+	SnapHitZ = TraceOut.HitZ;
 	SnapCamOffsetZ = CamOffsetZ;
-	SnapHitActorName = HitActorName;
+	SnapHitActorName = TraceOut.HitActorName;
+	SnapHitCompName = TraceOut.HitCompName;
 	SnappedPawnLoc = FVector(TraceX, TraceY, Placement.TargetPawnZ);
 	SnappedControlRot = FRotator(TargetPitch, TargetYaw, 0.0);
 
@@ -889,14 +1306,17 @@ void FSharkStartMapQA::UpdateSeabedSnap(UWorld* World)
 		bSnapLogged = true;
 		const FString Ts = FDateTime::Now().ToIso8601();
 		AppendQaLogLine(FString::Printf(
-			TEXT("[QA_SNAP] ts=%s t=%.2fs attempts=%d xy=(%.1f,%.1f) hit_z=%.1f target_cam_z=%.1f target_pawn_z=%.1f cam_off=%.1f rot=(p=%.2f,y=%.2f) hit_actor=%s"),
-			*Ts, WorldElapsedSec, SnapTraceAttempts, TraceX, TraceY,
+			TEXT("[QA_SNAP] ts=%s t=%.2fs attempts=%d cands=%d terrain_cands=%d xy=(%.1f,%.1f) hit_z=%.1f target_cam_z=%.1f target_pawn_z=%.1f cam_off=%.1f rot=(p=%.2f,y=%.2f) hit_actor=%s hit_comp=%s"),
+			*Ts, WorldElapsedSec, SnapTraceAttempts,
+			TraceOut.Selection.TotalCandidates, TraceOut.Selection.ValidTerrainCount,
+			TraceX, TraceY,
 			SnapHitZ, Placement.TargetCamZ, Placement.TargetPawnZ, CamOffsetZ,
-			TargetPitch, TargetYaw, *SnapHitActorName));
+			TargetPitch, TargetYaw, *SnapHitActorName, *SnapHitCompName));
 		UE_LOG(LogSharkHydrator, Log,
-			TEXT("[SharkStartMap] Seabed snap succeeded (attempts=%d): xy=(%.1f,%.1f) hit_z=%.1f -> pawn_z=%.1f cam_z=%.1f rot=(p=%.2f,y=%.2f) actor=%s"),
-			SnapTraceAttempts, TraceX, TraceY, SnapHitZ, Placement.TargetPawnZ, Placement.TargetCamZ,
-			TargetPitch, TargetYaw, *SnapHitActorName);
+			TEXT("[SharkStartMap] Seabed snap succeeded (attempts=%d, cands=%d, terrain=%d): xy=(%.1f,%.1f) hit_z=%.1f -> pawn_z=%.1f cam_z=%.1f rot=(p=%.2f,y=%.2f) actor=%s comp=%s"),
+			SnapTraceAttempts, TraceOut.Selection.TotalCandidates, TraceOut.Selection.ValidTerrainCount,
+			TraceX, TraceY, SnapHitZ, Placement.TargetPawnZ, Placement.TargetCamZ,
+			TargetPitch, TargetYaw, *SnapHitActorName, *SnapHitCompName);
 	}
 }
 
@@ -1251,10 +1671,10 @@ void FSharkStartMapQA::EmitTelemetryLine(
 	const FString DevScatName = IsValid(DevScat) ? DevScat->GetName() : TEXT("NONE");
 
 	const FString Line = FString::Printf(
-		TEXT("[QA_TICK] ts=%s t=%.2fs map=%s cam=%s cam_rot=%s pawn=%s snap=%d snap_hit=%d hit_z=%s cam_z=%s hit_actor=%s bounds=[%.1f,%.1f,%.1f,%.1f] bounds_src=%s near_side=%s dist_cm=%.1f dist_m=%.2f face_yaw=%.0f murk_ctrl=%s edge_t=%.3f band_u=%.3f clamp=%d eff_wall_m=%s overhang_m=%s dev_ready=%d dev_pp=%s dev_sf=%s dev_scat=%s gm_opts=\"%s\" pp_src=%s FogEndM=%s FogStartM=%s FogTurb=%s FogRho=%s MurkPerM=%s Replace=%s EdgeDistM=%s DepthDarkenPerM=%s CamDarkPerM=%s MurkShallow=%s MurkDeep=%s WorldBriK=%s AbyssStartM=%s AbyssGradStr=%s SurfFogK=%s TorchOn=%s gamma=%.3f ea_qual=%d ppv_ae=[%s] ppv_blends=[%s] cam_blends=[%s]"),
+		TEXT("[QA_TICK] ts=%s t=%.2fs map=%s cam=%s cam_rot=%s pawn=%s snap=%d snap_hit=%d snap_cands=%d hit_z=%s cam_z=%s hit_actor=%s bounds=[%.1f,%.1f,%.1f,%.1f] bounds_src=%s near_side=%s dist_cm=%.1f dist_m=%.2f face_yaw=%.0f murk_ctrl=%s edge_t=%.3f band_u=%.3f clamp=%d eff_wall_m=%s overhang_m=%s dev_ready=%d dev_pp=%s dev_sf=%s dev_scat=%s gm_opts=\"%s\" pp_src=%s FogEndM=%s FogStartM=%s FogTurb=%s FogRho=%s MurkPerM=%s Replace=%s EdgeDistM=%s DepthDarkenPerM=%s CamDarkPerM=%s MurkShallow=%s MurkDeep=%s WorldBriK=%s AbyssStartM=%s AbyssGradStr=%s SurfFogK=%s TorchOn=%s gamma=%.3f ea_qual=%d ppv_ae=[%s] ppv_blends=[%s] cam_blends=[%s]"),
 		*Ts, WorldElapsedSec, *NormMapName,
 		*CamStr, *RotStr, *PawnStr,
-		SnapOpts.bSnapEnabled ? 1 : 0, bSnapHit ? 1 : 0, *SnapHitZStr, *SnapCamZStr, *SnapHitActorStr,
+		SnapOpts.bSnapEnabled ? 1 : 0, bSnapHit ? 1 : 0, LastSnapCandidateCount, *SnapHitZStr, *SnapCamZStr, *SnapHitActorStr,
 		MinX, MaxX, MinY, MaxY, *BoundsSrc,
 		NearSide, DistCm, DistM, FaceYaw,
 		bMurkCtrlOn ? TEXT("ON") : TEXT("OFF"), EdgeT, BandU, bClamping ? 1 : 0, *EffWallStr, *OverhangStr,

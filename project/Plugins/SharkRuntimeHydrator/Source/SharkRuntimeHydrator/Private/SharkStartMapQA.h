@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 /**
  * Pure, dependency-free QA seabed-snap option parsing, pitch selection, hit filtering,
@@ -233,14 +235,72 @@ namespace SharkQaSnap
 		return std::isfinite(HitZ) && std::isfinite(WaterSurfaceZ) && (HitZ < (WaterSurfaceZ - SurfaceMarginCm));
 	}
 
-	/** Reject non-seabed water planes, skyboxes, invisible bounds, edge mirrors, OOB backdrops, and wildlife/diver actors. */
+	/** Reject engine primitive / basic-shape static meshes (e.g. /Engine/BasicShapes/Cube) that are never seabed terrain. */
+	inline bool IsEnginePrimitiveMeshNameOrPath(const std::string& MeshName, const std::string& MeshPackagePath = std::string())
+	{
+		if (!MeshPackagePath.empty())
+		{
+			const std::string LowPkg = ToLowerAscii(TrimAscii(MeshPackagePath));
+			if (LowPkg.rfind("/engine/", 0) == 0
+				|| LowPkg.find("/engine/basicshapes") != std::string::npos
+				|| LowPkg.find("/engine/editormeshes") != std::string::npos
+				|| LowPkg.find("/engine/enginemeshes") != std::string::npos)
+			{
+				return true;
+			}
+		}
+
+		if (!MeshName.empty())
+		{
+			const std::string LowMesh = ToLowerAscii(TrimAscii(MeshName));
+			static const char* EnginePrimitiveNames[] = {
+				"cube",
+				"plane",
+				"sphere",
+				"cylinder",
+				"cone",
+				"box",
+				"editorcube",
+				"editorplane",
+				"editorsphere",
+				"editorcylinder",
+				"editorcone",
+				"shape_cube",
+				"shape_plane",
+				"shape_sphere",
+				"shape_cylinder",
+				"shape_cone",
+				"1m_cube",
+				"sm_cube",
+				"sm_plane",
+				"sm_sphere",
+				"sm_cylinder",
+				"sm_cone",
+			};
+			for (const char* Prim : EnginePrimitiveNames)
+			{
+				if (LowMesh == Prim)
+				{
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/** Reject non-seabed water planes, skyboxes, abyss/backdrops, invisible bounds, volumes, edge mirrors, OOB geometry, and wildlife/diver actors. */
 	inline bool IsIgnoredSurfaceOrNonSeabedName(const std::string& RawName)
 	{
 		if (RawName.empty())
 		{
 			return false;
 		}
-		const std::string Low = ToLowerAscii(RawName);
+		const std::string Low = ToLowerAscii(TrimAscii(RawName));
+		if (Low == "sky" || Low.rfind("sky_", 0) == 0)
+		{
+			return true;
+		}
 		static const char* IgnoredSubstrings[] = {
 			"watersurface",
 			"watertop",
@@ -248,17 +308,40 @@ namespace SharkQaSnap
 			"waterplane",
 			"skybox",
 			"skysphere",
+			"skydome",
+			"stormsky",
+			"bp_sky",
 			"edgemirror",
+			"cand75edgemirror",
 			"sharkoobbackdrop",
+			"oobbackdrop",
+			"backdrop",
+			"abyss",
+			"skirt",
 			"playerbounds",
 			"blockingvolume",
+			"postprocessvolume",
+			"triggervolume",
+			"physicsvolume",
+			"killzvolume",
+			"navmeshbounds",
+			"boundsbox",
+			"boundswall",
+			"invisiblewall",
+			"collisionbox",
 			"marinesnow",
 			"bubbles",
 			"plankton",
 			"lightshaft",
+			"diverexhale",
+			"bp_storm",
 			"bp_shark",
 			"bp_fish",
+			"bp_critter",
 			"bp_diver",
+			"previewshark",
+			"bloodcloud",
+			"hiddenthirdparty",
 		};
 		for (const char* Sub : IgnoredSubstrings)
 		{
@@ -269,6 +352,190 @@ namespace SharkQaSnap
 		}
 		return false;
 	}
+
+	/**
+	 * Positively identify hydrated seabed terrain meshes matching the hydrator / level naming conventions:
+	 *   - SM_<Map>_Terrain (all 15 standard playable maps) under /Game/Shark/Levels/<Map>/Terrain/
+	 *   - SM_CaribicWreck_TerrainNoHull / FMesh_B5_TerrainNoHull (L_CaribicWreck)
+	 * Always rejects engine primitives (Cube/Plane/etc.) and ignored non-seabed names (EdgeMirror, OobBackdrop, etc.).
+	 */
+	inline bool IsHydratedTerrainMeshNameOrPath(const std::string& MeshName, const std::string& MeshPackagePath = std::string())
+	{
+		if (IsEnginePrimitiveMeshNameOrPath(MeshName, MeshPackagePath))
+		{
+			return false;
+		}
+		if (IsIgnoredSurfaceOrNonSeabedName(MeshName) || IsIgnoredSurfaceOrNonSeabedName(MeshPackagePath))
+		{
+			return false;
+		}
+		const std::string LowName = ToLowerAscii(TrimAscii(MeshName));
+		const std::string LowPkg = ToLowerAscii(TrimAscii(MeshPackagePath));
+
+		if (LowName.find("_terrain") != std::string::npos
+			|| LowName.find("terrainnohull") != std::string::npos
+			|| LowName == "terrain")
+		{
+			return true;
+		}
+		if (LowPkg.find("/terrain/") != std::string::npos)
+		{
+			return true;
+		}
+		return false;
+	}
+
+	enum class EHitCategory
+	{
+		Ignored = 0,
+		OtherWorldGeo = 1,
+		TerrainSeabed = 2,
+	};
+
+	/** Classify a downward trace hit into Ignored, OtherWorldGeo, or TerrainSeabed. */
+	inline EHitCategory ClassifySnapHit(
+		const std::string& ActorName,
+		const std::string& ClassName,
+		const std::string& CompName,
+		const std::string& MeshName,
+		const std::string& MeshPackagePath,
+		bool bHasIgnoredTag,
+		bool bIsPawnOrVolume,
+		bool bIsHiddenOrInvisible,
+		bool bHasTerrainTag = false)
+	{
+		if (bIsPawnOrVolume || bHasIgnoredTag || bIsHiddenOrInvisible)
+		{
+			return EHitCategory::Ignored;
+		}
+		if (IsEnginePrimitiveMeshNameOrPath(MeshName, MeshPackagePath))
+		{
+			return EHitCategory::Ignored;
+		}
+		if (IsIgnoredSurfaceOrNonSeabedName(ActorName)
+			|| IsIgnoredSurfaceOrNonSeabedName(ClassName)
+			|| IsIgnoredSurfaceOrNonSeabedName(CompName)
+			|| IsIgnoredSurfaceOrNonSeabedName(MeshName)
+			|| IsIgnoredSurfaceOrNonSeabedName(MeshPackagePath))
+		{
+			return EHitCategory::Ignored;
+		}
+		if (bHasTerrainTag || IsHydratedTerrainMeshNameOrPath(MeshName, MeshPackagePath))
+		{
+			return EHitCategory::TerrainSeabed;
+		}
+		return EHitCategory::OtherWorldGeo;
+	}
+
+	struct FTraceHitCandidate
+	{
+		double HitZ = 0.0;
+		EHitCategory Category = EHitCategory::Ignored;
+		std::string ActorName;
+		std::string ComponentName;
+	};
+
+	struct FSeabedSelectionResult
+	{
+		bool bFound = false;
+		int32_t SelectedIndex = -1;
+		int32_t TotalCandidates = 0;
+		int32_t ValidBelowWaterCount = 0;
+		int32_t ValidTerrainCount = 0;
+		int32_t IgnoredCount = 0;
+	};
+
+	/**
+	 * Pick the highest (maximum Z) valid seabed hit strictly below WaterSurfaceZ - SurfaceMarginCm.
+	 * Never selects Ignored hits (Cube, abyss, backdrop, EdgeMirror, water, sky, volumes, hidden actors).
+	 * When bRequireTerrain is true (default), only accepts positively identified TerrainSeabed hits so
+	 * early ticks with only non-terrain hits keep retrying until hydrated terrain collision is hit.
+	 */
+	inline FSeabedSelectionResult SelectBestSeabedCandidate(
+		const std::vector<FTraceHitCandidate>& Candidates,
+		double WaterSurfaceZ = 37.5,
+		double SurfaceMarginCm = 10.0,
+		bool bRequireTerrain = true)
+	{
+		FSeabedSelectionResult Out;
+		Out.TotalCandidates = static_cast<int32_t>(Candidates.size());
+
+		int32_t BestTerrainIdx = -1;
+		double BestTerrainZ = -1e30;
+		int32_t BestOtherIdx = -1;
+		double BestOtherZ = -1e30;
+
+		for (size_t i = 0; i < Candidates.size(); ++i)
+		{
+			const FTraceHitCandidate& C = Candidates[i];
+			if (C.Category == EHitCategory::Ignored)
+			{
+				++Out.IgnoredCount;
+				continue;
+			}
+			if (!IsValidSeabedHitZ(C.HitZ, WaterSurfaceZ, SurfaceMarginCm))
+			{
+				continue;
+			}
+			++Out.ValidBelowWaterCount;
+			if (C.Category == EHitCategory::TerrainSeabed)
+			{
+				++Out.ValidTerrainCount;
+				if (BestTerrainIdx < 0 || C.HitZ > BestTerrainZ)
+				{
+					BestTerrainIdx = static_cast<int32_t>(i);
+					BestTerrainZ = C.HitZ;
+				}
+			}
+			else if (C.Category == EHitCategory::OtherWorldGeo)
+			{
+				if (BestOtherIdx < 0 || C.HitZ > BestOtherZ)
+				{
+					BestOtherIdx = static_cast<int32_t>(i);
+					BestOtherZ = C.HitZ;
+				}
+			}
+		}
+
+		if (BestTerrainIdx >= 0)
+		{
+			Out.bFound = true;
+			Out.SelectedIndex = BestTerrainIdx;
+		}
+		else if (!bRequireTerrain && BestOtherIdx >= 0)
+		{
+			Out.bFound = true;
+			Out.SelectedIndex = BestOtherIdx;
+		}
+		return Out;
+	}
+
+	/**
+	 * Gate seabed trace attempts until BP_SharkGameMode::DevInit (DevReady) and hydrated terrain collision
+	 * are ready, while retrying across [MinSettleSec, MaxRetryWindowSec] (~6.0 s).
+	 */
+	inline bool ShouldAttemptSeabedSnap(
+		bool bDevReady,
+		bool bTerrainCollisionReady,
+		double WorldElapsedSec,
+		double MinSettleSec = 0.35,
+		double DevReadyFallbackSec = 2.0,
+		double MaxRetryWindowSec = 6.0)
+	{
+		if (!std::isfinite(WorldElapsedSec) || WorldElapsedSec < MinSettleSec || WorldElapsedSec > MaxRetryWindowSec)
+		{
+			return false;
+		}
+		if (!bDevReady && WorldElapsedSec < DevReadyFallbackSec)
+		{
+			return false;
+		}
+		if (!bTerrainCollisionReady)
+		{
+			return false;
+		}
+		return true;
+	}
 }
 
 #ifndef SHARK_STARTMAP_QA_MATH_ONLY
@@ -278,6 +545,7 @@ namespace SharkQaSnap
 class AGameModeBase;
 class APawn;
 class APlayerController;
+class UStaticMeshComponent;
 class UWorld;
 
 /**
@@ -351,18 +619,50 @@ private:
 	static FString GetQaLogFilePath();
 	void AppendQaLogLine(const FString& Line);
 
+	struct FQaSnapCandidateLog
+	{
+		double HitZ = 0.0;
+		SharkQaSnap::EHitCategory Category = SharkQaSnap::EHitCategory::Ignored;
+		FString ActorDesc;
+		FString CompName;
+		FString ChannelTag;
+	};
+
+	struct FQaSnapTraceOutput
+	{
+		bool bFoundTerrainHit = false;
+		double HitZ = 0.0;
+		FString HitActorName;
+		FString HitCompName;
+		SharkQaSnap::FSeabedSelectionResult Selection;
+		TArray<FQaSnapCandidateLog> Candidates;
+	};
+
 	void ResetWorldSnapState();
 	void TryTriggerStartMapRedirect(UWorld* World);
 	void ApplyQaBrightnessOverrides(UWorld* World);
 	void UpdateSeabedSnap(UWorld* World);
+	bool CheckHydrationAndTerrainCollisionReady(
+		UWorld* World,
+		TArray<UStaticMeshComponent*>& OutReadyTerrainComps,
+		int32& OutHydratedStaticMeshCount) const;
 	bool PerformSeabedLineTrace(
 		UWorld* World,
 		double TraceX,
 		double TraceY,
 		double WaterSurfaceZ,
 		APawn* IgnorePawn,
-		double& OutHitZ,
-		FString& OutHitActorName) const;
+		const TArray<UStaticMeshComponent*>& ReadyTerrainComps,
+		FQaSnapTraceOutput& OutTrace) const;
+	void LogSnapCandidatesOnce(
+		double TraceX,
+		double TraceY,
+		double WaterSurfaceZ,
+		bool bDevReady,
+		int32 HydratedStaticMeshCount,
+		int32 ReadyTerrainCompCount,
+		const FQaSnapTraceOutput& TraceOut,
+		const TCHAR* StatusTag);
 	void HoldSnappedPawn(APlayerController* PC, APawn* Pawn);
 	void EmitTelemetryLine(UWorld* World, const FString& NormMapName, const FPlayableMapBoundsEntry* MapEntry, const FSharkMurkQaTelemetry* MurkTelemetry);
 
@@ -379,14 +679,19 @@ private:
 	SharkQaSnap::FQaSnapOptions SnapOpts;
 	bool bSnapHit = false;
 	bool bSnapLogged = false;
+	bool bSnapCandsLogged = false;
 	bool bSnappedThisTick = false;
 	double SnapHitZ = 0.0;
 	double SnapCamOffsetZ = 31.0;
 	FString SnapHitActorName;
+	FString SnapHitCompName;
 	FVector SnappedPawnLoc = FVector::ZeroVector;
 	FRotator SnappedControlRot = FRotator::ZeroRotator;
 	double LastSnapTraceElapsedSec = -10.0;
 	int32 SnapTraceAttempts = 0;
+	int32 LastSnapCandidateCount = 0;
+	FQaSnapTraceOutput LastRetryTraceOutput;
+	bool bHasLastRetryTraceOutput = false;
 
 	// Optional scratch-only brightness overrides (ONLY parsed when -StartMap= is active).
 	bool bHasGammaOverride = false;
