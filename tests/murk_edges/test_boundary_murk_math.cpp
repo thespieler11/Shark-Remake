@@ -670,6 +670,66 @@ namespace
 		CheckTrue(!ShouldAttemptSeabedSnap(false, false, 2.05), "still_wait_if_terrain_not_ready_after_2s");
 		CheckTrue(ShouldAttemptSeabedSnap(true, true, 5.95), "retry_active_within_6s_window");
 		CheckTrue(!ShouldAttemptSeabedSnap(true, true, 6.05), "stop_retrying_after_6s_window");
+
+		// 9. Round 8 Fix 2: ShouldAllowOtherGeoFallback & CPU double-sided segment-triangle intersection
+		CheckTrue(ShouldAllowOtherGeoFallback(true, 0.40), "other_geo_allowed_once_terrain_hydrated");
+		CheckTrue(!ShouldAllowOtherGeoFallback(false, 1.50), "other_geo_deferred_before_terrain_or_3s");
+		CheckTrue(ShouldAllowOtherGeoFallback(false, 3.05), "other_geo_allowed_after_3s_fallback");
+		{
+			const FVec3d RayStart{ -1372.0, 3207.0, 2000.0 };
+			const FVec3d RayEnd{ -1372.0, 3207.0, -20000.0 };
+
+			// Sloped seabed triangle facing upward (CCW)
+			const FVec3d A{ -1500.0, 3100.0, -500.0 };
+			const FVec3d B{ -1200.0, 3100.0, -600.0 };
+			const FVec3d C{ -1372.0, 3400.0, -400.0 };
+			double HitT = 0.0;
+			FVec3d HitPt;
+			CheckTrue(IntersectSegmentTriangleDoubleSided(RayStart, RayEnd, A, B, C, HitT, HitPt), "cpu_ray_tri_frontface_hit");
+			CheckNear(HitPt.X, -1372.0, 1e-6, "cpu_ray_tri_hit_x");
+			CheckNear(HitPt.Y, 3207.0, 1e-6, "cpu_ray_tri_hit_y");
+			CheckTrue(IsValidSeabedHitZ(HitPt.Z, 37.5) && HitPt.Z < -400.0 && HitPt.Z > -600.0, "cpu_ray_tri_hit_z_in_range");
+
+			// Reversed winding (backface) must still hit with exact same Z
+			double BackT = 0.0;
+			FVec3d BackPt;
+			CheckTrue(IntersectSegmentTriangleDoubleSided(RayStart, RayEnd, A, C, B, BackT, BackPt), "cpu_ray_tri_backface_hit");
+			CheckNear(BackPt.Z, HitPt.Z, 1e-9, "cpu_ray_tri_backface_same_z");
+
+			// Ray landing directly on a shared triangle edge must hit (edge epsilon)
+			const FVec3d EdgeStart{ -1350.0, 3100.0, 2000.0 };
+			const FVec3d EdgeEnd{ -1350.0, 3100.0, -20000.0 };
+			double EdgeT = 0.0;
+			FVec3d EdgePt;
+			CheckTrue(IntersectSegmentTriangleDoubleSided(EdgeStart, EdgeEnd, A, B, C, EdgeT, EdgePt), "cpu_ray_tri_edge_seam_hit");
+			CheckNear(EdgePt.Z, -550.0, 1e-6, "cpu_ray_tri_edge_seam_z");
+
+			// Ray missing outside triangle XY must return false
+			const FVec3d MissStart{ -500.0, 3207.0, 2000.0 };
+			const FVec3d MissEnd{ -500.0, 3207.0, -20000.0 };
+			CheckTrue(!IntersectSegmentTriangleDoubleSided(MissStart, MissEnd, A, B, C, HitT, HitPt), "cpu_ray_tri_miss_outside");
+
+			// Vertical / parallel triangle must return false cleanly (no NaN)
+			const FVec3d V0{ -1372.0, 3100.0, -100.0 };
+			const FVec3d V1{ -1372.0, 3300.0, -100.0 };
+			const FVec3d V2{ -1372.0, 3200.0, -900.0 };
+			CheckTrue(!IntersectSegmentTriangleDoubleSided(RayStart, RayEnd, V0, V1, V2, HitT, HitPt), "cpu_ray_tri_vertical_wall_no_hit");
+
+			// Triangle below segment end must not hit
+			const FVec3d DeepA{ -1500.0, 3100.0, -25000.0 };
+			const FVec3d DeepB{ -1200.0, 3100.0, -25000.0 };
+			const FVec3d DeepC{ -1372.0, 3400.0, -25000.0 };
+			CheckTrue(!IntersectSegmentTriangleDoubleSided(RayStart, RayEnd, DeepA, DeepB, DeepC, HitT, HitPt), "cpu_ray_tri_below_segment_miss");
+		}
+		{
+			// When bRequireTerrain=false (after terrain hydrated & missed at exact XY), OtherWorldGeo is accepted while Ignored is still rejected
+			const std::vector<FTraceHitCandidate> WreckOverCutout = {
+				{ -220.0, EHitCategory::OtherWorldGeo, "StaticMeshActor_12:SM_CaribicWreck_Hull", "StaticMeshComponent0" },
+				{ -2639.0, EHitCategory::Ignored,      "StaticMeshActor_494:Cube",               "StaticMeshComponent0" },
+			};
+			const FSeabedSelectionResult Res = SelectBestSeabedCandidate(WreckOverCutout, 37.5, 10.0, /*bRequireTerrain=*/false);
+			CheckTrue(Res.bFound && Res.SelectedIndex == 0, "other_geo_fallback_selects_wreck_not_cube");
+		}
 	}
 }
 

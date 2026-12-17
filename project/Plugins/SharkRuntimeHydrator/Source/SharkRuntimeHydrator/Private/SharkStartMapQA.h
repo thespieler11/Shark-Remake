@@ -511,12 +511,12 @@ namespace SharkQaSnap
 	}
 
 	/**
-	 * Gate seabed trace attempts until BP_SharkGameMode::DevInit (DevReady) and hydrated terrain collision
+	 * Gate seabed trace attempts until BP_SharkGameMode::DevInit (DevReady) and hydrated terrain geometry
 	 * are ready, while retrying across [MinSettleSec, MaxRetryWindowSec] (~6.0 s).
 	 */
 	inline bool ShouldAttemptSeabedSnap(
 		bool bDevReady,
-		bool bTerrainCollisionReady,
+		bool bTerrainReady,
 		double WorldElapsedSec,
 		double MinSettleSec = 0.35,
 		double DevReadyFallbackSec = 2.0,
@@ -530,10 +530,106 @@ namespace SharkQaSnap
 		{
 			return false;
 		}
-		if (!bTerrainCollisionReady)
+		if (!bTerrainReady)
 		{
 			return false;
 		}
+		return true;
+	}
+
+	/** Allow falling back to non-ignored OtherWorldGeo (e.g. shipwreck hull / reef rock) once terrain is hydrated or after FallbackSec. */
+	inline bool ShouldAllowOtherGeoFallback(
+		bool bHasHydratedTerrain,
+		double WorldElapsedSec,
+		double FallbackSec = 3.0)
+	{
+		if (bHasHydratedTerrain)
+		{
+			return true;
+		}
+		return std::isfinite(WorldElapsedSec) && (WorldElapsedSec >= FallbackSec);
+	}
+
+	struct FVec3d
+	{
+		double X = 0.0;
+		double Y = 0.0;
+		double Z = 0.0;
+	};
+
+	/**
+	 * Double-sided Moller-Trumbore segment-triangle intersection for CPU seabed raycasts against
+	 * hydrated static mesh LOD0 geometry. Handles arbitrary component transforms (local-space ray)
+	 * and uses a small barycentric EdgeEps so rays landing on shared triangle seams never leak through.
+	 */
+	inline bool IntersectSegmentTriangleDoubleSided(
+		const FVec3d& SegStart,
+		const FVec3d& SegEnd,
+		const FVec3d& V0,
+		const FVec3d& V1,
+		const FVec3d& V2,
+		double& OutT,
+		FVec3d& OutPoint,
+		double EdgeEps = 1e-5)
+	{
+		const double Dx = SegEnd.X - SegStart.X;
+		const double Dy = SegEnd.Y - SegStart.Y;
+		const double Dz = SegEnd.Z - SegStart.Z;
+
+		const double E1x = V1.X - V0.X;
+		const double E1y = V1.Y - V0.Y;
+		const double E1z = V1.Z - V0.Z;
+
+		const double E2x = V2.X - V0.X;
+		const double E2y = V2.Y - V0.Y;
+		const double E2z = V2.Z - V0.Z;
+
+		// P = D x E2
+		const double Px = Dy * E2z - Dz * E2y;
+		const double Py = Dz * E2x - Dx * E2z;
+		const double Pz = Dx * E2y - Dy * E2x;
+
+		const double Det = E1x * Px + E1y * Py + E1z * Pz;
+		if (!std::isfinite(Det) || std::fabs(Det) < 1e-12)
+		{
+			return false;
+		}
+
+		const double InvDet = 1.0 / Det;
+
+		// Tvec = SegStart - V0
+		const double Tx = SegStart.X - V0.X;
+		const double Ty = SegStart.Y - V0.Y;
+		const double Tz = SegStart.Z - V0.Z;
+
+		const double U = (Tx * Px + Ty * Py + Tz * Pz) * InvDet;
+		if (!std::isfinite(U) || U < -EdgeEps || U > 1.0 + EdgeEps)
+		{
+			return false;
+		}
+
+		// Q = Tvec x E1
+		const double Qx = Ty * E1z - Tz * E1y;
+		const double Qy = Tz * E1x - Tx * E1z;
+		const double Qz = Tx * E1y - Ty * E1x;
+
+		const double V = (Dx * Qx + Dy * Qy + Dz * Qz) * InvDet;
+		if (!std::isfinite(V) || V < -EdgeEps || (U + V) > 1.0 + EdgeEps)
+		{
+			return false;
+		}
+
+		const double T = (E2x * Qx + E2y * Qy + E2z * Qz) * InvDet;
+		if (!std::isfinite(T) || T < -1e-7 || T > 1.0 + 1e-7)
+		{
+			return false;
+		}
+
+		const double ClampedT = std::max(0.0, std::min(1.0, T));
+		OutT = ClampedT;
+		OutPoint.X = SegStart.X + Dx * ClampedT;
+		OutPoint.Y = SegStart.Y + Dy * ClampedT;
+		OutPoint.Z = SegStart.Z + Dz * ClampedT;
 		return true;
 	}
 }
@@ -545,6 +641,7 @@ namespace SharkQaSnap
 class AGameModeBase;
 class APawn;
 class APlayerController;
+class UPrimitiveComponent;
 class UStaticMeshComponent;
 class UWorld;
 
@@ -628,31 +725,60 @@ private:
 		FString ChannelTag;
 	};
 
+	struct FQaEnumeratedCompLog
+	{
+		FString ActorCompName;
+		FString ClassName;
+		FString MeshName;
+		SharkQaSnap::EHitCategory Category = SharkQaSnap::EHitCategory::Ignored;
+		bool bTerrainLike = false;
+		bool bVisible = false;
+		bool bPhysicsStateCreated = false;
+		bool bCpuReadable = false;
+		bool bContainsTraceXY = false;
+		FString CollisionEnabledStr;
+		FString CollisionResponsesStr;
+		FString CollisionTraceFlagStr;
+		int32 TriMeshCount = -1;
+		int32 AggGeomCount = -1;
+		int32 NumVerts = 0;
+		double MinX = 0.0;
+		double MaxX = 0.0;
+		double MinY = 0.0;
+		double MaxY = 0.0;
+		double MinZ = 0.0;
+		double MaxZ = 0.0;
+	};
+
 	struct FQaSnapTraceOutput
 	{
-		bool bFoundTerrainHit = false;
+		bool bFoundSeabedHit = false;
 		double HitZ = 0.0;
 		FString HitActorName;
 		FString HitCompName;
+		FString HitChannelTag;
 		SharkQaSnap::FSeabedSelectionResult Selection;
 		TArray<FQaSnapCandidateLog> Candidates;
+		TArray<FQaEnumeratedCompLog> EnumeratedComps;
 	};
 
 	void ResetWorldSnapState();
 	void TryTriggerStartMapRedirect(UWorld* World);
 	void ApplyQaBrightnessOverrides(UWorld* World);
 	void UpdateSeabedSnap(UWorld* World);
-	bool CheckHydrationAndTerrainCollisionReady(
+	bool CheckHydrationAndTerrainReady(
 		UWorld* World,
-		TArray<UStaticMeshComponent*>& OutReadyTerrainComps,
-		int32& OutHydratedStaticMeshCount) const;
+		TArray<UStaticMeshComponent*>& OutTerrainComps,
+		int32& OutHydratedStaticMeshCount,
+		int32& OutQueryReadyTerrainCount) const;
 	bool PerformSeabedLineTrace(
 		UWorld* World,
 		double TraceX,
 		double TraceY,
 		double WaterSurfaceZ,
 		APawn* IgnorePawn,
-		const TArray<UStaticMeshComponent*>& ReadyTerrainComps,
+		const TArray<UStaticMeshComponent*>& TerrainComps,
+		bool bAllowOtherGeoFallback,
 		FQaSnapTraceOutput& OutTrace) const;
 	void LogSnapCandidatesOnce(
 		double TraceX,
@@ -661,6 +787,7 @@ private:
 		bool bDevReady,
 		int32 HydratedStaticMeshCount,
 		int32 ReadyTerrainCompCount,
+		int32 QueryReadyTerrainCompCount,
 		const FQaSnapTraceOutput& TraceOut,
 		const TCHAR* StatusTag);
 	void HoldSnappedPawn(APlayerController* PC, APawn* Pawn);
