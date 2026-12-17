@@ -557,14 +557,22 @@ namespace
 		CheckTrue(!ZeroOpts.bSnapEnabled, "qasnap_disabled_when_0");
 		CheckTrue(ZeroOpts.bHasX, "qasnap_leading_question_mark");
 
-		// 2. SelectSnapPitch: keep [-5, 0], else 0
+		// 2. SelectSnapPitch: keep [-15, 0], clamp < -15 to -15, clamp > 0 to 0, absent/non-finite -> 0
 		CheckNear(SelectSnapPitch(true, 0.0), 0.0, 1e-12, "snap_pitch_0");
 		CheckNear(SelectSnapPitch(true, -2.5), -2.5, 1e-12, "snap_pitch_neg25");
 		CheckNear(SelectSnapPitch(true, -5.0), -5.0, 1e-12, "snap_pitch_neg5");
+		CheckNear(SelectSnapPitch(true, -8.0), -8.0, 1e-12, "snap_pitch_neg8_kept");
+		CheckNear(SelectSnapPitch(true, -10.0), -10.0, 1e-12, "snap_pitch_neg10_kept");
+		CheckNear(SelectSnapPitch(true, -12.0), -12.0, 1e-12, "snap_pitch_neg12_kept");
+		CheckNear(SelectSnapPitch(true, -15.0), -15.0, 1e-12, "snap_pitch_neg15_kept");
+		CheckNear(SelectSnapPitch(true, -15.5), -15.0, 1e-12, "snap_pitch_neg155_clamped_to_neg15");
+		CheckNear(SelectSnapPitch(true, -25.0), -15.0, 1e-12, "snap_pitch_neg25_clamped_to_neg15");
 		CheckNear(SelectSnapPitch(true, 4.0), 0.0, 1e-12, "snap_pitch_pos4_clamped_to_0");
-		CheckNear(SelectSnapPitch(true, -8.0), 0.0, 1e-12, "snap_pitch_neg8_clamped_to_0");
 		CheckNear(SelectSnapPitch(false, -3.0), 0.0, 1e-12, "snap_pitch_absent_0");
+		CheckNear(SelectSnapPitch(false, -12.0), 0.0, 1e-12, "snap_pitch_absent_neg12_0");
 		CheckNear(SelectSnapPitch(true, std::numeric_limits<double>::quiet_NaN()), 0.0, 1e-12, "snap_pitch_nan_0");
+		CheckNear(SelectSnapPitch(true, std::numeric_limits<double>::infinity()), 0.0, 1e-12, "snap_pitch_posinf_0");
+		CheckNear(SelectSnapPitch(true, -std::numeric_limits<double>::infinity()), 0.0, 1e-12, "snap_pitch_neginf_0");
 
 		// 3. ComputeSnapPlacement: camera 150 cm above seabed, pawn 31 cm below camera
 		const FSnapPlacement Deep = ComputeSnapPlacement(-900.0, 37.5, 31.0);

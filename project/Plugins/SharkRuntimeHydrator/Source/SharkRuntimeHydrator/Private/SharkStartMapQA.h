@@ -188,16 +188,25 @@ namespace SharkQaSnap
 	}
 
 	/**
-	 * Keep camera pitch level within [-5.0, 0.0] degrees:
-	 * use RequestedPitch when explicitly provided and within [-5, 0], otherwise 0.0.
+	 * Keep camera pitch within [-15.0, 0.0] degrees (allowing slight downward tilt so the seabed is in frame):
+	 * when explicitly provided and finite, keep RequestedPitch in [-15.0, 0.0], clamping < -15.0 to -15.0
+	 * and > 0.0 to 0.0; when absent or non-finite, return 0.0.
 	 */
 	inline double SelectSnapPitch(bool bHasPitch, double RequestedPitch)
 	{
-		if (bHasPitch && std::isfinite(RequestedPitch) && RequestedPitch >= -5.0 && RequestedPitch <= 0.0)
+		if (!bHasPitch || !std::isfinite(RequestedPitch))
 		{
-			return RequestedPitch;
+			return 0.0;
 		}
-		return 0.0;
+		if (RequestedPitch < -15.0)
+		{
+			return -15.0;
+		}
+		if (RequestedPitch > 0.0)
+		{
+			return 0.0;
+		}
+		return RequestedPitch;
 	}
 
 	/**

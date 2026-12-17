@@ -638,9 +638,13 @@ def parse_start_map_snap_options(opts: str) -> QaSnapOptions:
 
 def select_snap_pitch(requested_pitch: Optional[float]) -> float:
     """Mirror of `SharkQaSnap::SelectSnapPitch` in `SharkStartMapQA.h`."""
-    if requested_pitch is not None and math.isfinite(requested_pitch) and -5.0 <= requested_pitch <= 0.0:
-        return float(requested_pitch)
-    return 0.0
+    if requested_pitch is None or not math.isfinite(requested_pitch):
+        return 0.0
+    if requested_pitch < -15.0:
+        return -15.0
+    if requested_pitch > 0.0:
+        return 0.0
+    return float(requested_pitch)
 
 
 def compute_snap_placement(
