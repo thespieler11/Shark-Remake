@@ -1,5 +1,11 @@
 #pragma once
 
+#ifndef SHARK_ENABLE_STARTMAP_QA
+#define SHARK_ENABLE_STARTMAP_QA 0
+#endif
+
+#if defined(SHARK_STARTMAP_QA_MATH_ONLY) || SHARK_ENABLE_STARTMAP_QA
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -643,16 +649,11 @@ namespace SharkQaSnap
 	}
 }
 
+#endif // defined(SHARK_STARTMAP_QA_MATH_ONLY) || SHARK_ENABLE_STARTMAP_QA
+
 #ifndef SHARK_STARTMAP_QA_MATH_ONLY
 
 #include "CoreMinimal.h"
-
-class AGameModeBase;
-class APawn;
-class APlayerController;
-class UPrimitiveComponent;
-class UStaticMeshComponent;
-class UWorld;
 
 /**
  * Optional snapshot provided by FSharkBoundaryMurkController (when present on the lane branch).
@@ -675,6 +676,15 @@ struct FSharkMurkQaTelemetry
 	double EffectiveWallM = 0.0;
 	double OverhangM = 0.0;
 };
+
+#if SHARK_ENABLE_STARTMAP_QA
+
+class AGameModeBase;
+class APawn;
+class APlayerController;
+class UPrimitiveComponent;
+class UStaticMeshComponent;
+class UWorld;
 
 /**
  * Scratch-only CLI direct-map launch hook (-StartMap= / -StartMapOpts=) and 1 Hz file telemetry
@@ -841,5 +851,7 @@ private:
 	double LastLogElapsedSec = -10.0;
 	bool bQaDirCreated = false;
 };
+
+#endif // SHARK_ENABLE_STARTMAP_QA
 
 #endif // SHARK_STARTMAP_QA_MATH_ONLY

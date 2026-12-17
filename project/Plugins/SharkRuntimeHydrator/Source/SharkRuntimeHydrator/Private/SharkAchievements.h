@@ -72,7 +72,7 @@ private:
 
 private:
 	bool bInitialized = false;
-	FString GameVersion = TEXT("1.0.12");
+	FString GameVersion = TEXT("1.0.13");
 	uint64 FrameCounter = 0;
 
 	// Local unlocked IDs

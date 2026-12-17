@@ -1,4 +1,7 @@
 #include "SharkStartMapQA.h"
+
+#if SHARK_ENABLE_STARTMAP_QA
+
 #include "SharkHydratorTypes.h"
 #include "SharkRuntimeHydratorModule.h"
 
@@ -2310,3 +2313,5 @@ void FSharkStartMapQA::EmitTelemetryLine(
 
 	AppendQaLogLine(Line);
 }
+
+#endif // SHARK_ENABLE_STARTMAP_QA

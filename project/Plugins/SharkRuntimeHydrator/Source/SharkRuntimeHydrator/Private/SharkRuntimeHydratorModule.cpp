@@ -4,7 +4,9 @@
 #include "SharkBoundaryMurk.h"
 #include "SharkHydratorManifest.h"
 #include "SharkSkeletalMeshHydrator.h"
+#if SHARK_ENABLE_STARTMAP_QA
 #include "SharkStartMapQA.h"
+#endif
 #include "SharkStaticMeshHydrator.h"
 #include "SharkTextHydrator.h"
 #include "SharkTextureHydrator.h"
@@ -169,11 +171,13 @@ void FSharkRuntimeHydratorModule::StartupModule()
 	AudioOverride = MakeUnique<FSharkAudioDecoderOverride>();
 	TextHydrator = MakeUnique<FSharkTextHydrator>();
 	AchievementManager = MakeUnique<FSharkAchievementManager>();
-	AchievementManager->Initialize(TEXT("1.0.12"));
+	AchievementManager->Initialize(TEXT("1.0.13"));
 	BoundaryMurkController = MakeUnique<FSharkBoundaryMurkController>();
 	BoundaryMurkController->Initialize();
+#if SHARK_ENABLE_STARTMAP_QA
 	StartMapQA = MakeUnique<FSharkStartMapQA>();
 	StartMapQA->InitializeFromCommandLine();
+#endif
 
 	TryInitializeRuntime();
 
@@ -265,11 +269,13 @@ void FSharkRuntimeHydratorModule::ShutdownModule()
 	UnregisterScreenshotHotkey();
 	UnregisterHotfixClasses();
 
+#if SHARK_ENABLE_STARTMAP_QA
 	if (StartMapQA.IsValid())
 	{
 		StartMapQA->Shutdown();
 		StartMapQA.Reset();
 	}
+#endif
 
 	if (BoundaryMurkController.IsValid())
 	{
@@ -942,6 +948,7 @@ void FSharkRuntimeHydratorModule::HandleWorldPostActorTick(UWorld* World, ELevel
 		BoundaryMurkController->OnWorldPostActorTick(World, TickType, DeltaSeconds);
 	}
 
+#if SHARK_ENABLE_STARTMAP_QA
 	if (StartMapQA.IsValid() && StartMapQA->IsActive())
 	{
 		FSharkMurkQaTelemetry Telemetry;
@@ -953,6 +960,7 @@ void FSharkRuntimeHydratorModule::HandleWorldPostActorTick(UWorld* World, ELevel
 		}
 		StartMapQA->OnWorldPostActorTick(World, DeltaSeconds, TelemetryPtr);
 	}
+#endif
 }
 
 void FSharkRuntimeHydratorModule::HandleActorSpawned(AActor* SpawnedActor)

@@ -446,7 +446,7 @@ void FSharkAchievementManager::Initialize(const FString& InVersion)
 		return;
 	}
 	bInitialized = true;
-	GameVersion = InVersion.IsEmpty() ? TEXT("1.0.12") : InVersion;
+	GameVersion = InVersion.IsEmpty() ? TEXT("1.0.13") : InVersion;
 	FrameCounter = 0;
 
 	LoadLocalUnlocks();

@@ -1,5 +1,9 @@
 #pragma once
 
+#ifndef SHARK_ENABLE_STARTMAP_QA
+#define SHARK_ENABLE_STARTMAP_QA 0
+#endif
+
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
 #include "Engine/EngineBaseTypes.h"
@@ -18,7 +22,9 @@ class FSharkAudioDecoderOverride;
 class FSharkTextHydrator;
 class FSharkAchievementManager;
 class FSharkBoundaryMurkController;
+#if SHARK_ENABLE_STARTMAP_QA
 class FSharkStartMapQA;
+#endif
 class IInputProcessor;
 
 class SHARKRUNTIMEHYDRATOR_API FSharkRuntimeHydratorModule : public IModuleInterface
@@ -75,7 +81,9 @@ private:
 	TUniquePtr<FSharkTextHydrator> TextHydrator;
 	TUniquePtr<FSharkAchievementManager> AchievementManager;
 	TUniquePtr<FSharkBoundaryMurkController> BoundaryMurkController;
+#if SHARK_ENABLE_STARTMAP_QA
 	TUniquePtr<FSharkStartMapQA> StartMapQA;
+#endif
 	TSharedPtr<IInputProcessor> ScreenshotInputProcessor;
 
 	// Tracks UObject instances already hydrated (keyed by FObjectKey so GC/reload re-hydrates cleanly).
