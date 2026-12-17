@@ -422,38 +422,70 @@ def enforce_murk_floor(
 
 def blend_boundary_murk_color(
     interior_rgb: Tuple[float, float, float],
-    orig_2001_rgb: Tuple[float, float, float],
+    pale_wall_rgb: Tuple[float, float, float],
     t: float,
-    max_blend_weight: float = 0.60,
+    allow_pale_lift: bool = True,
+    pale_mix_weight: float = 0.75,
 ) -> Tuple[float, float, float]:
-    """Mirror of `SharkMurk::BlendBoundaryMurkColor` in `SharkBoundaryMurkMath.h`."""
-    w = clamp(t, 0.0, 1.0) * clamp(max_blend_weight, 0.0, 1.0)
-    tr = min(interior_rgb[0], orig_2001_rgb[0])
-    tg = min(interior_rgb[1], orig_2001_rgb[1])
-    tb = min(interior_rgb[2], orig_2001_rgb[2])
+    """Mirror of `SharkMurk::BlendBoundaryMurkColor` in `SharkBoundaryMurkMath.h`.
 
-    luma_int = (
-        0.2126 * max(0.0, interior_rgb[0])
-        + 0.7152 * max(0.0, interior_rgb[1])
-        + 0.0722 * max(0.0, interior_rgb[2])
-    )
-    luma_orig = (
-        0.2126 * max(0.0, orig_2001_rgb[0])
-        + 0.7152 * max(0.0, orig_2001_rgb[1])
-        + 0.0722 * max(0.0, orig_2001_rgb[2])
-    )
-    if luma_int > luma_orig and luma_orig > 1e-5:
-        luma_target = max(luma_orig, 0.70 * luma_int)
-        scale = luma_target / luma_orig
-        tr = min(interior_rgb[0], orig_2001_rgb[0] * scale)
-        tg = min(interior_rgb[1], orig_2001_rgb[1] * scale)
-        tb = min(interior_rgb[2], orig_2001_rgb[2] * scale)
+    Blends interior fog/murk RGB smoothly toward a Tahiti-calibrated bright, milky,
+    pale cyan/white boundary murk wall on daytime maps (`allow_pale_lift=True`),
+    preserving already-bright pale daytime maps (e.g. L_TahitiIsland) and leaving
+    night/storm maps (`allow_pale_lift=False`) untouched.
+    """
+    clamped_t = clamp(t, 0.0, 1.0)
+    if not allow_pale_lift or clamped_t <= 1e-6:
+        return interior_rgb
+
+    int_r = max(0.0, interior_rgb[0])
+    int_g = max(0.0, interior_rgb[1])
+    int_b = max(0.0, interior_rgb[2])
+    pale_r = max(0.0, pale_wall_rgb[0])
+    pale_g = max(0.0, pale_wall_rgb[1])
+    pale_b = max(0.0, pale_wall_rgb[2])
+
+    luma_int = 0.2126 * int_r + 0.7152 * int_g + 0.0722 * int_b
+    luma_pale = 0.2126 * pale_r + 0.7152 * pale_g + 0.0722 * pale_b
+    if luma_pale <= 1e-5:
+        return interior_rgb
+
+    bright_threshold = 0.90 * luma_pale
+    if luma_int >= bright_threshold:
+        return interior_rgb
+
+    need_lift = clamp((bright_threshold - luma_int) / max(0.60 * luma_pale, 1e-5), 0.0, 1.0)
+    mix_pale = clamp(pale_mix_weight, 0.0, 1.0)
+
+    lifted_r, lifted_g, lifted_b = pale_r, pale_g, pale_b
+    if luma_int > 1e-5:
+        scale = luma_pale / luma_int
+        max_chan = 2.0 * luma_pale
+        lifted_r = min(int_r * scale, max_chan)
+        lifted_g = min(int_g * scale, max_chan)
+        lifted_b = min(int_b * scale, max_chan)
+
+    target_r = lerp(lifted_r, pale_r, mix_pale)
+    target_g = lerp(lifted_g, pale_g, mix_pale)
+    target_b = lerp(lifted_b, pale_b, mix_pale)
+    eff_t = clamped_t * need_lift
 
     return (
-        max(0.0, lerp(interior_rgb[0], tr, w)),
-        max(0.0, lerp(interior_rgb[1], tg, w)),
-        max(0.0, lerp(interior_rgb[2], tb, w)),
+        max(0.0, lerp(int_r, target_r, eff_t)),
+        max(0.0, lerp(int_g, target_g, eff_t)),
+        max(0.0, lerp(int_b, target_b, eff_t)),
     )
+
+
+def should_allow_boundary_clamping(
+    dev_ready: bool,
+    world_elapsed_sec: float,
+    fallback_delay_sec: float = 1.5,
+) -> bool:
+    """Mirror of `SharkMurk::ShouldAllowBoundaryClamping` in `SharkBoundaryMurkMath.h`."""
+    if dev_ready:
+        return True
+    return math.isfinite(world_elapsed_sec) and (world_elapsed_sec >= fallback_delay_sec)
 
 
 def should_promote_non_mid_blendable(

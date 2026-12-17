@@ -8,7 +8,6 @@ class AActor;
 class AGameModeBase;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
-class UMaterialParameterCollection;
 class UPrimitiveComponent;
 class UStaticMeshComponent;
 class UWorld;
@@ -47,14 +46,7 @@ public:
 		double CanonicalFogEndM;       // Remake _R31_BAKED_PRESETS[lvl][13] FogEndM (m)
 		double CanonicalTurbidity;     // Remake MI_PP_Water FogTurbidity
 		double PresetMurkPerM;         // levels_presets.json preset.murk (m^-1)
-		double CanonicalAbyssStartM;     // Remake _R31_BAKED_PRESETS[lvl][32] MPC_DiveLight AbyssStartM (m)
-		double CanonicalAbyssGradStr;    // Remake _R31_BAKED_PRESETS[lvl][33] MPC_DiveLight AbyssGradStr
-		double CanonicalSurfFogK;        // Remake _R31_BAKED_PRESETS[lvl][25] MPC_DiveLight SurfFogK
-		double CanonicalDepthDarkenPerM; // Remake _R31_BAKED_PRESETS[lvl][14] DepthDarkenPerM
-		double CanonicalWorldBriK;       // Remake _R31_BAKED_PRESETS[lvl][16] MPC_DiveLight WorldBriK
-		double Orig2001FogR;             // 2001 world.scr water_bell linear fog_color R
-		double Orig2001FogG;             // 2001 world.scr water_bell linear fog_color G
-		double Orig2001FogB;             // 2001 world.scr water_bell linear fog_color B
+		bool bIsDaytime;               // True on sunlit daytime maps (eligible for pale milky boundary murk lift); false on night/storm maps
 	};
 
 	FSharkBoundaryMurkController();
@@ -106,8 +98,6 @@ private:
 		bool bHasMurkPerM = false;
 		bool bHasReplace = false;
 		bool bHasEdgeDistM = false;
-		bool bHasDepthDarkenPerM = false;
-		bool bHasCamDarkPerM = false;
 		bool bHasMurkShallow = false;
 		bool bHasMurkDeep = false;
 
@@ -118,8 +108,6 @@ private:
 		float BaseMurkPerM = 0.075f;
 		float BaseReplace = 0.80f;
 		float BaseEdgeDistM = 90.0f;
-		float BaseDepthDarkenPerM = 0.012f;
-		float BaseCamDarkPerM = 0.0054f;
 		FLinearColor BaseMurkShallow = FLinearColor(0.05f, 0.25f, 0.30f, 1.0f);
 		FLinearColor BaseMurkDeep = FLinearColor(0.02f, 0.12f, 0.16f, 1.0f);
 	};
@@ -136,17 +124,13 @@ private:
 	void UpdateOobBackdropVisibility(bool bSubmerged);
 	void MeasureTerrainOverhangBounds(UWorld* World);
 
-	void RefreshTrackedMids(UWorld* World, AGameModeBase* GM, bool bScanPostProcessVolumes);
+	void RefreshTrackedMids(UWorld* World, AGameModeBase* GM, bool bScanPostProcessVolumes, bool bAllowPromoteNonMids);
 	void TrackMidIfRelevant(UMaterialInstanceDynamic* Mid, bool bIsGmDevMid, bool bIsSurfaceMid, bool bPromotedByMurk = false);
 	void DisableMurkPromotedDuplicates(UWorld* World);
 	static bool MaterialHasAnyFogParam(const UMaterialInterface* Mat);
 	static void SnapshotMidBaseline(FTrackedMidState& State);
 	void SnapshotAllTrackedMids();
-	void RestoreInteriorParameters(UWorld* World, AGameModeBase* GM);
-
-	void RefreshDevMpc(AGameModeBase* GM);
-	void SnapshotDevMpc(UWorld* World);
-	void RestoreDevMpc(UWorld* World, AGameModeBase* GM);
+	void RestoreInteriorParameters(AGameModeBase* GM);
 
 	bool ReadGameModeDevVal(const AGameModeBase* GM, int32 Index, float& OutVal) const;
 	bool ReadGameModeDevMurkColors(const AGameModeBase* GM, FLinearColor& OutShallow, FLinearColor& OutDeep) const;
@@ -157,7 +141,6 @@ private:
 	static bool ReadFloatProp(const UObject* Obj, FName PropName, float& OutVal);
 	static bool ReadFloatArrayElem(const UObject* Obj, FName ArrayPropName, int32 Index, float& OutVal);
 	static UMaterialInstanceDynamic* ReadMidProp(const UObject* Obj, FName PropName);
-	static UMaterialParameterCollection* ReadMpcProp(const UObject* Obj, FName PropName);
 
 private:
 	bool bInitialized = false;
@@ -169,7 +152,6 @@ private:
 	bool bSeenDevReady = false;
 	bool bHasOobBackdropVisibilityState = false;
 	bool bLastOobBackdropHidden = true;
-	bool bHasMpcSnapshot = false;
 	uint32 TickCounter = 0;
 	double WorldElapsedSec = 0.0;
 
@@ -182,12 +164,6 @@ private:
 	SharkMurk::FBlendFactor LastBlendFactor;
 	double MeasuredMinOpenOverhangM = 0.0;
 	double LastEffectiveWallM = 0.0;
-
-	TWeakObjectPtr<UMaterialParameterCollection> CachedDevMpc;
-	float BaseAbyssStartM = 14.0f;
-	float BaseAbyssGradStr = 0.75f;
-	float BaseSurfFogK = 0.0f;
-	float BaseWorldBriK = 1.0f;
 
 	TArray<TWeakObjectPtr<AActor>> CachedEdgeMirrorActors;
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> CachedEdgeMirrorComponents;

@@ -114,14 +114,14 @@ Each tracked MID (`DevPPMid`, `ModMID`, `DevSFMid`, `DevScatMid`, plus any activ
 |---|---|---|---|
 | `FogEndM` | Distance | `EffectiveWallM * max(FogTurbidity, 0.2)` | `DevPPMid`, `ModMID`, `DevSFMid`, `DevScatMid`, PPV/camera MIDs |
 | `FogTurbidity` | Density | `>= CanonicalTurbidity` | `DevPPMid`, `ModMID`, `DevSFMid`, `DevScatMid`, PPV/camera MIDs |
-| `FogStartM` | Distance | `min(1.5, 0.25 * OrigFogEndM)` (clamped `< FogEndM - 0.5`) | `DevPPMid`, `ModMID`, `DevSFMid` |
+| `FogStartM` | Distance | `min(1.5 * CanonTurb, 0.25 * OrigFogEndM)` (clamped `< FogEndM - 0.5`) | `DevPPMid`, `ModMID`, `DevSFMid` |
 | `FogRhoPerM` | Density | `sqrt(3) / EffectiveWallM` m⁻¹ | `DevPPMid`, `ModMID`, `DevSFMid` |
 | `MurkPerM` | Density | `3.5 / EffectiveWallM` m⁻¹ | `DevPPMid`, `ModMID`, `DevSFMid` |
 | `Replace` | Density | `1.0` (100% murk replacement) | `DevPPMid`, `ModMID` |
 | `EdgeDistM` | Distance | `EffectiveWallM` m | `DevPPMid`, `ModMID`, `DevSFMid` |
-| `AbyssStartM` | Distance | `0.0` m | `MPC_DiveLight` (`DevMPC`) |
-| `AbyssGradStr` | Density | `max(CanonAbyssGradStr, 1.65)` | `MPC_DiveLight` (`DevMPC`) |
-| `SurfFogK` | Density | `max(CanonSurfFogK, 0.15)` | `MPC_DiveLight` (`DevMPC`) |
+| `MurkShallow` / `MurkDeep` | Color | Tahiti-matched bright milky pale cyan/white lift on daytime maps (`PaleWallShallow=(0.26,0.58,0.70)`, `PaleWallDeep=(0.18,0.38,0.46)`); untouched on `L_TahitiIsland` and night/storm maps | `DevPPMid`, `ModMID`, `DevSFMid` |
+
+*(Not driven at the boundary: `DepthDarkenPerM`, `CamDarkPerM`, and all `MPC_DiveLight` parameters — `WorldBriK`, `AbyssStartM`, `AbyssGradStr`, `SurfFogK` — remain 100% untouched so nearby seabed brightness and interior lighting never darken.)*
 
 Where `EffectiveWallM = ComputeEffectiveBoundaryWallM(RawOrigD95M, MeasuredMinOpenOverhangM, 8.25, 7.0)` keeps maps with `RawOrigD95M <= 8.25 m` (including `L_TahitiIsland` `8.12 m` and `L_CaribicReef` `8.12 m`) unchanged, caps clearer 2001 maps (`RawOrigD95M > 8.25 m`) at `8.25 m`, and tightens further down to `[7.0 m, 8.25 m]` when hydrated terrain overhang past `PlayerBounds_Orig` is narrower than `8.25 m` (e.g. `L_RockGate` `6.95 m` overhang -> `7.00 m` wall).
 
@@ -247,6 +247,14 @@ Excluded maps: `L_MainMenu` (`map_ui`), `L_SunkenCity` (cut/hidden map).
 - **`L_AfricaReef` Persistent Brown Slab at `POS (-1372, 3207, -95)` (`d = 154 cm`, near surface)**:
   - `SharkStaticMeshHydrator.cpp` previously skipped 100% of non-`properties_*` terrain slots (`if (!bIsBackdropSlot) continue;`) and only tested triangle centroids (`SignedDistanceToEdge <= 50 cm`) on `properties_stone*`/`properties_trees*` slots, missing both straddling coastal backdrop quads and out-of-bounds coastal island/bank slabs built on ground/coral/sand slots (`0..29`, rising above `-60 cm` outside `+Y = 3361`).
   - Upgraded to `SharkMurk::IsOutOfBoundsTerrainBackdropTriangle` (3-vertex straddling test for `properties_stone*`/`properties_trees*` slots + strictly OOB `CentroidDist <= -15 cm && MaxZ >= -60 cm` coastal slab split for non-backdrop terrain slots while preserving all underwater seabed overhang and interior geometry), added `.gdt` empty-recipe & `material_interfaces` manifest fallbacks matching `tools/extractor/src/main.cpp`, tightened the underwater backdrop hide threshold from `WaterSurfaceZ - 35 cm` to `WaterSurfaceZ - 5 cm` (`IsSubmergedForOobBackdrop`), and added per-terrain OOB split diagnostic logs.
+
+### 8.4 Round 6 Fixes (Tahiti-Matched Bright Milky Pale Edge Wall & Strict Interior Invariance)
+
+- **`L_RockGate` Dark Blue & Dark Overall Edge (`POS (3300, 1386, -470)`, `edge_t=1.000`)**:
+  - Round 3/5 drove `WorldBriK` down from `2.7926` to `1.1500` (cutting seabed albedo 59% and `M_LvlMaster_Ground` emissive lift 91.6%), raised `DepthDarkenPerM`/`CamDarkPerM` (`0 -> 0.015/0.007`), turned on `AbyssStartM=0/AbyssGradStr=1.65`, pulled `FogStartM` to `0.50 m`, and darkened `MurkDeep` to `(0.0064, 0.0758, 0.1068)` (5.3× darker than approved `L_TahitiIsland`'s `(0.0715, 0.3935, 0.5492)`).
+  - **Fix**: Stopped driving `DepthDarkenPerM`, `CamDarkPerM`, and all `MPC_DiveLight` channels (`WorldBriK`, `AbyssStartM`, `AbyssGradStr`, `SurfFogK`); restored `FogStartM` to `min(1.5 * CanonTurb, 0.25 * OrigFogEndM)` (`1.50 m` on `L_RockGate`); and replaced `BlendBoundaryMurkColor` with a Tahiti-calibrated bright milky pale cyan/white wall lift on daytime maps (`PaleWallDeep=(0.18,0.38,0.46)`, `PaleWallShallow=(0.26,0.58,0.70)`), preserving approved `L_TahitiIsland` and all 5 night/storm maps unchanged.
+- **Strict Interior (`t == 0`) Invariance**:
+  - Deferred boundary clamping until `BP_SharkGameMode::DevReady` (`ShouldAllowBoundaryClamping`, with `1.5 s` fallback) so pre-`DevInit` ticks never clamp stale cross-level values or race with `?qax/?qay/?qaz` centre teleports; removed all `MPC_DiveLight` writes; gated non-MID PPV/camera blendable promotion strictly on `bShouldClamp` (zero promotions in the interior); and prevented `DevReady` transitions from re-snapshotting already-clamped MIDs.
 
 ---
 

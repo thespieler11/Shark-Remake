@@ -26,6 +26,7 @@ from murk_blend import (
     is_submerged_for_oob_backdrop,
     normalize_boundary_target,
     recommended_band_width,
+    should_allow_boundary_clamping,
     should_promote_non_mid_blendable,
     smoothstep01,
 )
@@ -508,59 +509,91 @@ class TestBoundaryMurkBlend(unittest.TestCase):
             murk_per_m=3.5 / 6.0,
             fog_rho_per_m=math.sqrt(3.0) / 6.0,
             fog_end_m=6.0,
+            fog_start_m=1.5,
             murk_replace=1.0,
-            depth_darken_per_m=0.045,
-            cam_dark_per_m=0.020,
+            depth_darken_per_m=0.0,
+            cam_dark_per_m=0.0,
             edge_dist_m=6.0,
-            abyss_start_m=0.0,
-            abyss_grad_str=1.65,
-            surf_fog_k=0.15,
-            world_bri_k=1.15,
+            abyss_start_m=14.0,
+            abyss_grad_str=0.75,
+            surf_fog_k=0.0,
+            world_bri_k=2.7926,
         )
         rock_cheat = VisibilityParams(
             murk_per_m=0.01,
             fog_rho_per_m=0.01,
             fog_end_m=50.0,
+            fog_start_m=10.0,
             depth_darken_per_m=0.0,
             cam_dark_per_m=0.0,
-            abyss_start_m=60.0,
-            abyss_grad_str=0.0,
+            abyss_start_m=14.0,
+            abyss_grad_str=0.75,
             surf_fog_k=0.0,
-            world_bri_k=5.5,
+            world_bri_k=2.7926,
         )
         rock_bounds = PlayableBounds(-1489.0, 3433.0, -1441.0, 3865.0)
-        # Round 3 seabed shot POS (3300, 1386, -470): d = 133 cm from +X bound 3433
+        # Seabed edge shot POS (3300, 1386, -470): d = 133 cm from +X bound 3433
         edge = blend_boundary_murk(
             (3433.0, 1386.0), rock_bounds, rock_interior, rock_orig, 1600.0, user_params=rock_cheat
         )
         self.assertAlmostEqual(edge.blended.fog_end_m, 6.0, places=9)
-        self.assertAlmostEqual(edge.blended.depth_darken_per_m, 0.045, places=9)
-        self.assertAlmostEqual(edge.blended.cam_dark_per_m, 0.020, places=9)
-        self.assertAlmostEqual(edge.blended.abyss_start_m, 0.0, places=9)
-        self.assertAlmostEqual(edge.blended.abyss_grad_str, 1.65, places=9)
-        self.assertAlmostEqual(edge.blended.surf_fog_k, 0.15, places=9)
-        self.assertAlmostEqual(edge.blended.world_bri_k, 1.15, places=9)
+        self.assertAlmostEqual(edge.blended.fog_start_m, 1.5, places=9)
+        self.assertAlmostEqual(edge.blended.murk_replace, 1.0, places=9)
+        # Darkening & seabed brightness stay completely untouched at the edge
+        self.assertAlmostEqual(edge.blended.depth_darken_per_m, 0.0, places=9)
+        self.assertAlmostEqual(edge.blended.cam_dark_per_m, 0.0, places=9)
+        self.assertAlmostEqual(edge.blended.abyss_start_m, 14.0, places=9)
+        self.assertAlmostEqual(edge.blended.abyss_grad_str, 0.75, places=9)
+        self.assertAlmostEqual(edge.blended.surf_fog_k, 0.0, places=9)
+        self.assertAlmostEqual(edge.blended.world_bri_k, 2.7926, places=9)
 
-        # Murk color shifts RockGate's clear royal blue toward authentic 2001 murky green-teal at t=1
-        # while preserving >= 70% luminance (avoiding dark navy collapse) and never brightening dark night maps.
+        # Round 6 bright milky pale cyan/white murk color lift:
+        #   - RockGate dark royal-blue deep/shallow lifts to Tahiti-bright pale milky cyan
+        #   - Approved TahitiIsland stays 100% unchanged
+        #   - Night/storm maps (allow_pale_lift=False) stay 100% unchanged (never brightened)
+        pale_deep = (0.18, 0.38, 0.46)
+        pale_shallow = (0.26, 0.58, 0.70)
         rg_deep_int = (0.0257, 0.0899, 0.1643)
-        rg_2001 = (0.0000, 0.0343, 0.0423)
-        self.assertEqual(blend_boundary_murk_color(rg_deep_int, rg_2001, 0.0), rg_deep_int)
-        rg_edge_col = blend_boundary_murk_color(rg_deep_int, rg_2001, 1.0, 0.75)
-        self.assertLess(rg_edge_col[2] / rg_edge_col[1], rg_deep_int[2] / rg_deep_int[1])  # shifted from royal blue -> teal
-        self.assertGreater(rg_edge_col[1], 0.070)  # stays visibly murky (not dark navy void)
-        self.assertLessEqual(rg_edge_col[0], rg_deep_int[0])
-        self.assertLessEqual(rg_edge_col[1], rg_deep_int[1])
-        self.assertLessEqual(rg_edge_col[2], rg_deep_int[2])
-        # Night map (FloridaPlatform) already darker than 2001 -> exact identity, never brightened
-        night_col = (0.0005, 0.0010, 0.0020)
-        self.assertEqual(blend_boundary_murk_color(night_col, (0.01, 0.02, 0.03), 1.0, 0.75), night_col)
+        rg_shallow_int = (0.0540, 0.1891, 0.3457)
+        self.assertEqual(blend_boundary_murk_color(rg_deep_int, pale_deep, 0.0, True), rg_deep_int)
+        rg_edge_dp = blend_boundary_murk_color(rg_deep_int, pale_deep, 1.0, True, 0.75)
+        rg_edge_sh = blend_boundary_murk_color(rg_shallow_int, pale_shallow, 1.0, True, 0.75)
+        rg_edge_dp_luma = 0.2126 * rg_edge_dp[0] + 0.7152 * rg_edge_dp[1] + 0.0722 * rg_edge_dp[2]
+        rg_edge_sh_luma = 0.2126 * rg_edge_sh[0] + 0.7152 * rg_edge_sh[1] + 0.0722 * rg_edge_sh[2]
+        self.assertGreater(rg_edge_dp_luma, 0.32)   # Matches Tahiti deep murk brightness (~0.336)
+        self.assertGreater(rg_edge_sh_luma, 0.48)   # Matches Tahiti shallow murk brightness (~0.563)
+        self.assertGreater(rg_edge_dp[0], 0.14)     # Milky pale desaturation (not dark saturated blue)
+        self.assertLess(rg_edge_dp[2] / rg_edge_dp[1], 1.45)  # Pale cyan (~Tahiti 1.40), not royal blue (1.83)
 
-        # Delay(0.2) PPV promotion guard prevents racing BP_SharkGameMode::DevInit
+        # Approved TahitiIsland is already bright pale cyan -> exact identity
+        tahiti_dp = (0.0715, 0.3935, 0.5492)
+        tahiti_sh = (0.1197, 0.6588, 0.9196)
+        self.assertEqual(blend_boundary_murk_color(tahiti_dp, pale_deep, 1.0, True, 0.75), tahiti_dp)
+        self.assertEqual(blend_boundary_murk_color(tahiti_sh, pale_shallow, 1.0, True, 0.75), tahiti_sh)
+
+        # Night/storm map (FloridaPlatform) -> exact identity, never brightened
+        night_col = (0.0012, 0.0044, 0.0080)
+        self.assertEqual(blend_boundary_murk_color(night_col, pale_deep, 1.0, False, 0.75), night_col)
+
+        # Centre interior QA points give exact t == 0 on RockGate, AfricaReef, CaribicReef
+        africa_bounds = PlayableBounds(-3073.0, 2641.0, -2041.0, 3361.0)
+        caribic_bounds = PlayableBounds(-1993.0, 5485.0, -1177.0, 6289.0)
+        self.assertEqual(compute_blend_factor((972.0, 1212.0), rock_bounds, 1600.0)[2], 0.0)
+        self.assertEqual(compute_blend_factor((-216.0, 660.0), africa_bounds, 1756.0)[2], 0.0)
+        self.assertEqual(compute_blend_factor((1746.0, 2556.0), caribic_bounds, 2200.0)[2], 0.0)
+        # CaribicReef edge shot (5355, 2556) is 130 cm inside +X bound 5485
+        d_cr, _, _ = compute_blend_factor((5355.0, 2556.0), caribic_bounds, 2200.0)
+        self.assertAlmostEqual(d_cr, 130.0, places=9)
+
+        # Delay(0.2) clamping & PPV promotion guards prevent racing BP_SharkGameMode::DevInit
+        self.assertFalse(should_allow_boundary_clamping(False, 0.01))  # Tick 1 during Delay(0.2)
+        self.assertFalse(should_allow_boundary_clamping(False, 0.19))
+        self.assertTrue(should_allow_boundary_clamping(True, 0.21))    # DevInit complete
+        self.assertTrue(should_allow_boundary_clamping(False, 1.50))   # Fallback timeout reached
         self.assertFalse(should_promote_non_mid_blendable(False, 0.05, False))  # Tick 4 during Delay(0.2)
         self.assertFalse(should_promote_non_mid_blendable(False, 0.25, False))  # Still < 1.5s fallback
         self.assertFalse(should_promote_non_mid_blendable(True, 0.25, True))    # GM owns DevPPMid
-        self.assertTrue(should_promote_non_mid_blendable(True, 0.25, False))    # DevReady but no GM MID
+        self.assertTrue(should_promote_non_mid_blendable(True, 0.25, False))  # DevReady without GM MID
         self.assertTrue(should_promote_non_mid_blendable(False, 1.50, False))   # Fallback timeout reached
 
     def test_africa_reef_oob_coastal_backdrop_classification(self) -> None:

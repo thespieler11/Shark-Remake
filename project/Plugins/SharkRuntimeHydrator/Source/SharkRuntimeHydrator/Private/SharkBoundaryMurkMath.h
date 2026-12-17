@@ -286,45 +286,92 @@ namespace SharkMurk
 		return Out;
 	}
 
-	// Blend interior fog/murk RGB smoothly toward the map's 2001 world.scr water_bell
-	// murk hue as T -> 1, without over-darkening bright daytime maps into dark navy blue
-	// and without ever brightening any channel on already-dark night presets.
+	// Blend interior fog/murk RGB smoothly toward a bright, milky, pale cyan/white
+	// boundary murk wall (matching approved L_TahitiIsland) on daytime maps as T -> 1,
+	// without darkening the water and without brightening dark night/storm maps.
+	//
+	// - Night / storm maps (bAllowPaleLift == false): returns InteriorColor unchanged
+	//   so dark maps never glow white at the boundary.
+	// - Already-bright pale daytime maps (e.g. L_TahitiIsland, LumaInt >= 0.90 * LumaPale):
+	//   returns InteriorColor unchanged so approved Tahiti stays identical.
+	// - Deeper-blue / dimmer daytime maps (e.g. L_RockGate, L_CaribicReef, L_AfricaReef):
+	//   smoothly lifts luminance to the pale milky wall target and mixes PaleMixWeight
+	//   of PaleWallColor with (1 - PaleMixWeight) of luminance-lifted map hue so far water
+	//   fades into an opaque, bright milky pale cyan/white murk wall rather than dark blue.
 	inline FLinearRgb BlendBoundaryMurkColor(
 		const FLinearRgb& InteriorColor,
-		const FLinearRgb& Orig2001Color,
+		const FLinearRgb& PaleWallColor,
 		double T,
-		double MaxBlendWeight = 0.60)
+		bool bAllowPaleLift = true,
+		double PaleMixWeight = 0.75)
 	{
-		const double W = Clamp(T, 0.0, 1.0) * Clamp(MaxBlendWeight, 0.0, 1.0);
-		double TargetR = std::min(InteriorColor.R, Orig2001Color.R);
-		double TargetG = std::min(InteriorColor.G, Orig2001Color.G);
-		double TargetB = std::min(InteriorColor.B, Orig2001Color.B);
-
-		const double LumaInt = 0.2126 * std::max(0.0, InteriorColor.R)
-			+ 0.7152 * std::max(0.0, InteriorColor.G)
-			+ 0.0722 * std::max(0.0, InteriorColor.B);
-		const double LumaOrig = 0.2126 * std::max(0.0, Orig2001Color.R)
-			+ 0.7152 * std::max(0.0, Orig2001Color.G)
-			+ 0.0722 * std::max(0.0, Orig2001Color.B);
-
-		// On bright daytime presets (LumaInt > LumaOrig), preserve >= 70% of interior luminance
-		// while adopting 2001's murky green-teal chromaticity (clamped <= Interior per channel so
-		// no channel ever brightens), preventing clear-blue maps like L_RockGate from collapsing
-		// into dark navy void under UE5 ACES tonemapping and -0.5 EV exposure.
-		if (LumaInt > LumaOrig && LumaOrig > 1e-5)
+		const double ClampedT = Clamp(T, 0.0, 1.0);
+		if (!bAllowPaleLift || ClampedT <= 1e-6)
 		{
-			const double LumaTarget = std::max(LumaOrig, 0.70 * LumaInt);
-			const double Scale = LumaTarget / LumaOrig;
-			TargetR = std::min(InteriorColor.R, Orig2001Color.R * Scale);
-			TargetG = std::min(InteriorColor.G, Orig2001Color.G * Scale);
-			TargetB = std::min(InteriorColor.B, Orig2001Color.B * Scale);
+			return InteriorColor;
 		}
 
+		const double IntR = std::max(0.0, InteriorColor.R);
+		const double IntG = std::max(0.0, InteriorColor.G);
+		const double IntB = std::max(0.0, InteriorColor.B);
+		const double PaleR = std::max(0.0, PaleWallColor.R);
+		const double PaleG = std::max(0.0, PaleWallColor.G);
+		const double PaleB = std::max(0.0, PaleWallColor.B);
+
+		const double LumaInt = 0.2126 * IntR + 0.7152 * IntG + 0.0722 * IntB;
+		const double LumaPale = 0.2126 * PaleR + 0.7152 * PaleG + 0.0722 * PaleB;
+		if (LumaPale <= 1e-5)
+		{
+			return InteriorColor;
+		}
+
+		// Preserve already-bright pale daytime water (e.g. L_TahitiIsland) unchanged.
+		const double BrightThreshold = 0.90 * LumaPale;
+		if (LumaInt >= BrightThreshold)
+		{
+			return InteriorColor;
+		}
+
+		const double NeedLift = Clamp((BrightThreshold - LumaInt) / std::max(0.60 * LumaPale, 1e-5), 0.0, 1.0);
+		const double MixPale = Clamp(PaleMixWeight, 0.0, 1.0);
+
+		double LiftedR = PaleR;
+		double LiftedG = PaleG;
+		double LiftedB = PaleB;
+		if (LumaInt > 1e-5)
+		{
+			const double Scale = LumaPale / LumaInt;
+			const double MaxChan = 2.0 * LumaPale;
+			LiftedR = std::min(IntR * Scale, MaxChan);
+			LiftedG = std::min(IntG * Scale, MaxChan);
+			LiftedB = std::min(IntB * Scale, MaxChan);
+		}
+
+		const double TargetR = Lerp(LiftedR, PaleR, MixPale);
+		const double TargetG = Lerp(LiftedG, PaleG, MixPale);
+		const double TargetB = Lerp(LiftedB, PaleB, MixPale);
+		const double EffT = ClampedT * NeedLift;
+
 		return {
-			std::max(0.0, Lerp(InteriorColor.R, TargetR, W)),
-			std::max(0.0, Lerp(InteriorColor.G, TargetG, W)),
-			std::max(0.0, Lerp(InteriorColor.B, TargetB, W))
+			std::max(0.0, Lerp(IntR, TargetR, EffT)),
+			std::max(0.0, Lerp(IntG, TargetG, EffT)),
+			std::max(0.0, Lerp(IntB, TargetB, EffT))
 		};
+	}
+
+	// Defer boundary murk clamping until BP_SharkGameMode::DevInit finishes (bDevReady == true)
+	// or the fallback timeout elapses (default 1.5 s), so pre-DevInit ticks never clamp stale
+	// cross-level parameters, corrupt pre-band snapshots, or race with ?qax/?qay/?qaz interior teleports.
+	inline bool ShouldAllowBoundaryClamping(
+		bool bDevReady,
+		double WorldElapsedSec,
+		double FallbackDelaySec = 1.5)
+	{
+		if (bDevReady)
+		{
+			return true;
+		}
+		return std::isfinite(WorldElapsedSec) && (WorldElapsedSec >= FallbackDelaySec);
 	}
 
 	// Guard PPV/camera non-MID promotion against BP_SharkGameMode::hunt()'s Delay(0.2) -> DevInit race.
